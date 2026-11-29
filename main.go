@@ -200,7 +200,9 @@ func (c *apiClient) request(ctx context.Context, method, url string, body io.Rea
 	if retry := resp.Header.Get("Retry-After"); retry != "" && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden) {
 		if seconds, parseErr := strconv.Atoi(retry); parseErr == nil {
 			until := time.Now().Add(time.Duration(seconds) * time.Second)
-			if until.After(c.rateLimitUntil) { c.rateLimitUntil = until }
+			if until.After(c.rateLimitUntil) {
+				c.rateLimitUntil = until
+			}
 		}
 	}
 	c.mu.Unlock()
