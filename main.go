@@ -253,7 +253,7 @@ const repoQuery = `query($after:String) {
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:100) {
+        refs(refPrefix:"refs/heads/", first:1) {
           totalCount
           nodes { name target { ... on Commit { oid committedDate messageHeadline } } }
           pageInfo { hasNextPage endCursor }
