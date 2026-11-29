@@ -94,12 +94,12 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 ## Refresh and network behavior
 
 - Repository metadata, branch heads, open PR/review summaries, and issue counts refresh every 3 minutes.
-- GitHub Actions runs refresh every 60 seconds, with at most four concurrent repository requests. In repository detail, the selected repository's Actions data refreshes every 20 seconds.
+- GitHub Actions runs refresh every 5 minutes by default, with at most four concurrent repository requests. Repositories with no push in 14 days are polled every 15 minutes; the selected repository in detail is polled every 60 seconds.
 - The overview does not fetch commit history or expanded branch history. The optional `a` identity diagnostic loads 30-day commit history and sampled feature-branch history on demand, at most four repositories concurrently; that history refreshes every 5 minutes while the diagnostic is open.
 - A selected run's log view refreshes every 15 seconds while live polling is enabled.
 - The UI checks refresh schedules every 15 seconds; this is not a real-time agent-state guarantee.
-- Actions requests use ETags when GitHub provides them. Failed requests use exponential backoff and cached data remains visible.
-- The account overview reads up to 100 branch heads per repository and paginates when needed. Diagnostic activity counts deduplicate commits by SHA across branches.
+- Actions requests use ETags when GitHub provides them. Failed requests use exponential backoff and cached data remains visible. When GitHub reports an exhausted primary/GraphQL budget or a `Retry-After` delay, the API client pauses all queued requests until the reset instead of generating a burst of guaranteed failures.
+- The account overview fetches only one branch-head preview per repository while using GraphQL `totalCount` for the full branch count; complete branch history is fetched only when the optional activity diagnostic is opened. Diagnostic activity counts deduplicate commits by SHA across branches.
 
 Press `r` for an immediate refresh, `R` to bypass cached ETags, or `C` to remove the persisted local snapshot and fetch a fresh one. A manual refresh fetches the repository snapshot first, then refreshes Actions for that snapshot; older in-flight Actions responses are discarded so they cannot overwrite newer list state. Clearing the cache keeps the currently rendered snapshot visible until the replacement fetch succeeds. For multi-machine, near-real-time agent status, use an authenticated event relay; a GitHub-only terminal client cannot observe work that has not produced a GitHub event.
 

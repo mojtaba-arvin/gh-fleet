@@ -34,10 +34,11 @@ const (
 	idlePanelMaxHeight        = 8
 	apiRoot                   = "https://api.github.com"
 	graphQLURL                = "https://api.github.com/graphql"
-	allRefreshInterval        = 60 * time.Second
+	allRefreshInterval        = 5 * time.Minute
+	staleRepoRefreshInterval  = 15 * time.Minute
 	refsRefreshInterval       = 180 * time.Second
 	activityRefreshInterval   = 5 * time.Minute
-	selectedInterval          = 20 * time.Second
+	selectedInterval          = 60 * time.Second
 	logRefreshInterval        = 15 * time.Second
 	maxLogBytes               = 2 << 20
 	activityHistoryDays       = 30
@@ -133,11 +134,12 @@ type diskCache struct {
 }
 
 type apiClient struct {
-	token string
-	http  *http.Client
-	mu    sync.Mutex
-	etags map[string]string
-	cache map[string][]run
+	token          string
+	http           *http.Client
+	mu             sync.Mutex
+	etags          map[string]string
+	cache          map[string][]run
+	rateLimitUntil time.Time
 }
 
 func newAPIClient() (*apiClient, error) {
@@ -166,23 +168,44 @@ func (c *apiClient) request(ctx context.Context, method, url string, body io.Rea
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	c.mu.Lock()
+	pauseUntil := c.rateLimitUntil
 	if etagKey != "" {
-		c.mu.Lock()
-		etag := c.etags[etagKey]
-		c.mu.Unlock()
-		if etag != "" {
+		if etag := c.etags[etagKey]; etag != "" {
 			req.Header.Set("If-None-Match", etag)
 		}
+	}
+	c.mu.Unlock()
+	if time.Now().Before(pauseUntil) {
+		return nil, fmt.Errorf("GitHub API rate limit reached; requests paused until %s", pauseUntil.Local().Format("15:04:05"))
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err
 	}
+	c.mu.Lock()
 	if etagKey != "" && resp.Header.Get("ETag") != "" {
-		c.mu.Lock()
 		c.etags[etagKey] = resp.Header.Get("ETag")
-		c.mu.Unlock()
 	}
+	// Stop the whole client before another queued request burns the exhausted
+	// primary/GraphQL budget. GitHub sends reset as Unix seconds.
+	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		if reset, parseErr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); parseErr == nil {
+			until := time.Unix(reset, 0)
+			if until.After(c.rateLimitUntil) {
+				c.rateLimitUntil = until
+			}
+		}
+	}
+	if retry := resp.Header.Get("Retry-After"); retry != "" && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden) {
+		if seconds, parseErr := strconv.Atoi(retry); parseErr == nil {
+			until := time.Now().Add(time.Duration(seconds) * time.Second)
+			if until.After(c.rateLimitUntil) {
+				c.rateLimitUntil = until
+			}
+		}
+	}
+	c.mu.Unlock()
 	return resp, nil
 }
 
@@ -234,7 +257,7 @@ const repoQuery = `query($after:String) {
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:100) {
+        refs(refPrefix:"refs/heads/", first:1) {
           totalCount
           nodes { name target { ... on Commit { oid committedDate messageHeadline } } }
           pageInfo { hasNextPage endCursor }
@@ -1595,6 +1618,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if selected {
 				interval = selectedInterval
+			} else if pushed := parseTime(r.PushedAt); !pushed.IsZero() && now.Sub(pushed) > 14*24*time.Hour {
+				// Quiet repositories rarely produce new workflow runs. Keep them
+				// visible, but spend 3x fewer Actions requests on them.
+				interval = staleRepoRefreshInterval
 			}
 			if (r.Fetched.IsZero() || now.Sub(r.Fetched) >= interval) && !now.Before(m.retryAt["runs:"+r.FullName]) {
 				m.queueRun(r.FullName, selected)
@@ -4271,7 +4298,8 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Repository and PR summaries refresh every 3 minutes; Actions refresh every 60 seconds.",
+		"  Repository/PR summaries refresh every 3 minutes; Actions: 5 minutes (quiet repos: 15 minutes).",
+		"  Selected repository detail refreshes Actions every 60 seconds; rate-limit resets pause all requests.",
 		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
 		"  r refreshes; R bypasses ETags; C clears local cache and refreshes.",
