@@ -134,10 +134,10 @@ type diskCache struct {
 }
 
 type apiClient struct {
-	token string
-	http  *http.Client
-	mu    sync.Mutex
-	etags map[string]string
+	token          string
+	http           *http.Client
+	mu             sync.Mutex
+	etags          map[string]string
 	cache          map[string][]run
 	rateLimitUntil time.Time
 }
@@ -192,7 +192,9 @@ func (c *apiClient) request(ctx context.Context, method, url string, body io.Rea
 	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		if reset, parseErr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); parseErr == nil {
 			until := time.Unix(reset, 0)
-			if until.After(c.rateLimitUntil) { c.rateLimitUntil = until }
+			if until.After(c.rateLimitUntil) {
+				c.rateLimitUntil = until
+			}
 		}
 	}
 	if retry := resp.Header.Get("Retry-After"); retry != "" && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden) {
