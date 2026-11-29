@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,7 +17,7 @@ func TestRequestPausesAllEndpointsAfterRateLimitExhaustion(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		w.Header().Set("X-RateLimit-Remaining", "0")
-		w.Header().Set("X-RateLimit-Reset", fmtInt64(reset))
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
