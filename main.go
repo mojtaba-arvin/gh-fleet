@@ -234,33 +234,15 @@ const repoQuery = `query($after:String) {
     repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
       nodes {
         nameWithOwner name url isPrivate isFork stargazerCount forkCount pushedAt
-        defaultBranchRef { name }
-        pullRequests(states:OPEN, first:10, orderBy:{field:UPDATED_AT,direction:DESC}) {
-          totalCount
-          nodes {
-            number title url isDraft createdAt updatedAt reviewDecision mergeStateStatus headRefName
-            author { login }
-            reviewRequests(first:5) {
-              nodes {
-                requestedReviewer {
-                  __typename
-                  ... on User { login }
-                  ... on Bot { login }
-                  ... on Mannequin { login }
-                  ... on Team { name }
-                  ... on EnterpriseTeam { combinedSlug }
-                }
+        defaultBranchRef {
+          name
+          target {
+            ... on Commit {
+              checkSuites(last:1) {
+                nodes { status conclusion createdAt updatedAt url app { name } }
               }
-              pageInfo { hasNextPage }
             }
           }
-          pageInfo { hasNextPage }
-        }
-        issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:1) {
-          totalCount
-          nodes { name target { ... on Commit { oid committedDate messageHeadline } } }
-          pageInfo { hasNextPage endCursor }
         }
       }
       pageInfo { hasNextPage endCursor }
@@ -271,82 +253,41 @@ const repoQuery = `query($after:String) {
 type repoResponse struct {
 	Data struct {
 		Viewer struct {
-			Login        string `json:"login"`
+			Login string `json:"login"`
 			Repositories struct {
 				Nodes []struct {
 					NameWithOwner string `json:"nameWithOwner"`
-					Name          string `json:"name"`
-					URL           string `json:"url"`
-					Private       bool   `json:"isPrivate"`
-					Fork          bool   `json:"isFork"`
-					Stars         int    `json:"stargazerCount"`
-					Forks         int    `json:"forkCount"`
-					PushedAt      string `json:"pushedAt"`
-					Default       *struct {
+					Name string `json:"name"`
+					URL string `json:"url"`
+					Private bool `json:"isPrivate"`
+					Fork bool `json:"isFork"`
+					Stars int `json:"stargazerCount"`
+					Forks int `json:"forkCount"`
+					PushedAt string `json:"pushedAt"`
+					Default *struct {
 						Name string `json:"name"`
-					} `json:"defaultBranchRef"`
-					PRs struct {
-						Total int `json:"totalCount"`
-						Nodes []struct {
-							Number           int    `json:"number"`
-							Title            string `json:"title"`
-							URL              string `json:"url"`
-							IsDraft          bool   `json:"isDraft"`
-							CreatedAt        string `json:"createdAt"`
-							UpdatedAt        string `json:"updatedAt"`
-							ReviewDecision   string `json:"reviewDecision"`
-							MergeStateStatus string `json:"mergeStateStatus"`
-							HeadRefName      string `json:"headRefName"`
-							Author           struct {
-								Login string `json:"login"`
-							} `json:"author"`
-							ReviewRequests struct {
+						Target struct {
+							CheckSuites struct {
 								Nodes []struct {
-									RequestedReviewer struct {
-										Typename     string `json:"__typename"`
-										Login        string `json:"login"`
-										Name         string `json:"name"`
-										CombinedSlug string `json:"combinedSlug"`
-									} `json:"requestedReviewer"`
+									Status string `json:"status"`
+									Conclusion string `json:"conclusion"`
+									CreatedAt string `json:"createdAt"`
+									UpdatedAt string `json:"updatedAt"`
+									URL string `json:"url"`
+									App struct { Name string `json:"name"` } `json:"app"`
 								} `json:"nodes"`
-								Page struct {
-									HasNext bool `json:"hasNextPage"`
-								} `json:"pageInfo"`
-							} `json:"reviewRequests"`
-						} `json:"nodes"`
-						Page struct {
-							HasNext bool `json:"hasNextPage"`
-						} `json:"pageInfo"`
-					} `json:"pullRequests"`
-					Issues struct {
-						Total int `json:"totalCount"`
-					} `json:"issues"`
-					Refs struct {
-						Total int `json:"totalCount"`
-						Nodes []struct {
-							Name   string `json:"name"`
-							Target struct {
-								OID     string `json:"oid"`
-								Date    string `json:"committedDate"`
-								Message string `json:"messageHeadline"`
-							} `json:"target"`
-						} `json:"nodes"`
-						Page struct {
-							HasNext bool   `json:"hasNextPage"`
-							End     string `json:"endCursor"`
-						} `json:"pageInfo"`
-					} `json:"refs"`
+							} `json:"checkSuites"`
+						} `json:"target"`
+					} `json:"defaultBranchRef"`
 				} `json:"nodes"`
 				Page struct {
-					HasNext bool   `json:"hasNextPage"`
-					End     string `json:"endCursor"`
+					HasNext bool `json:"hasNextPage"`
+					End string `json:"endCursor"`
 				} `json:"pageInfo"`
 			} `json:"repositories"`
 		} `json:"viewer"`
 	} `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+	Errors []struct { Message string `json:"message"` } `json:"errors"`
 }
 
 func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository, error) {
@@ -355,67 +296,34 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 	for {
 		payload, _ := json.Marshal(map[string]any{"query": repoQuery, "variables": map[string]any{"after": nullable(after)}})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
-		if err != nil {
-			return login, nil, err
-		}
+		if err != nil { return login, nil, err }
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return login, nil, err
+			err = responseError(resp); resp.Body.Close(); return login, nil, err
 		}
 		var result repoResponse
-		err = json.NewDecoder(resp.Body).Decode(&result)
-		resp.Body.Close()
-		if err != nil {
-			return login, nil, fmt.Errorf("decode repository snapshot: %w", err)
-		}
-		if len(result.Errors) > 0 {
-			return login, nil, errors.New(result.Errors[0].Message)
-		}
+		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
+		if err != nil { return login, nil, fmt.Errorf("decode repository snapshot: %w", err) }
+		if len(result.Errors) > 0 { return login, nil, errors.New(result.Errors[0].Message) }
 		login = result.Data.Viewer.Login
 		for _, n := range result.Data.Viewer.Repositories.Nodes {
-			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: time.Now()}
+			r := repository{FullName:n.NameWithOwner, Name:n.Name, URL:n.URL, Private:n.Private, Fork:n.Fork, Stars:n.Stars, Forks:n.Forks, PushedAt:n.PushedAt, Fetched:time.Now()}
 			if n.Default != nil {
 				r.Default = n.Default.Name
-			}
-			r.PRsTruncated = n.PRs.Page.HasNext
-			for _, p := range n.PRs.Nodes {
-				pr := pullRequestSummary{
-					Number: p.Number, Title: p.Title, URL: p.URL, IsDraft: p.IsDraft,
-					CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, ReviewDecision: p.ReviewDecision,
-					MergeStateStatus: p.MergeStateStatus, HeadRefName: p.HeadRefName, AuthorLogin: p.Author.Login,
-					RequestedReviewersTruncated: p.ReviewRequests.Page.HasNext,
+				for _, suite := range n.Default.Target.CheckSuites.Nodes {
+					status := strings.ToLower(suite.Status)
+					if status == "in_progress" { status = "in_progress" }
+					if status == "queued" || status == "requested" || status == "pending" { status = "queued" }
+					conclusion := strings.ToLower(suite.Conclusion)
+					r.Runs = append(r.Runs, run{Name:suite.App.Name, Title:suite.App.Name, Status:status, Conclusion:conclusion, CreatedAt:suite.CreatedAt, UpdatedAt:suite.UpdatedAt, StartedAt:suite.CreatedAt, URL:suite.URL})
 				}
-				for _, request := range p.ReviewRequests.Nodes {
-					reviewer := request.RequestedReviewer.Login
-					if reviewer == "" {
-						reviewer = request.RequestedReviewer.Name
-					}
-					if reviewer == "" {
-						reviewer = request.RequestedReviewer.CombinedSlug
-					}
-					if reviewer == "" {
-						reviewer = strings.ToLower(request.RequestedReviewer.Typename)
-					}
-					if reviewer != "" {
-						pr.RequestedReviewers = append(pr.RequestedReviewers, reviewer)
-					}
-				}
-				r.PullRequests = append(r.PullRequests, pr)
-			}
-			for _, b := range n.Refs.Nodes {
-				br := branch{Name: b.Name, SHA: b.Target.OID, Date: b.Target.Date, Msg: b.Target.Message}
-				r.Branches = append(r.Branches, br)
 			}
 			all = append(all, r)
 		}
 		page := result.Data.Viewer.Repositories.Page
-		if !page.HasNext {
-			break
-		}
+		if !page.HasNext { break }
 		after = page.End
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
+	sort.Slice(all, func(i,j int) bool { return all[i].Name < all[j].Name })
 	return login, all, nil
 }
 
@@ -1448,17 +1356,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastErr = ""
 			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
 			saveCache(m)
-			var cmds []tea.Cmd
-			for _, r := range m.repos {
-				if m.refreshRunsAfterRepos || r.Fetched.IsZero() || time.Since(r.Fetched) > allRefreshInterval {
-					m.queueRun(r.FullName, false)
-				}
-			}
-			m.refreshRunsAfterRepos = false
-			cmds = append(cmds, m.drainRunQueue()...)
-			if len(cmds) > 0 {
-				return m, tea.Batch(cmds...)
-			}
 		}
 	case runsMsg:
 		delete(m.busyRuns, msg.repo)
@@ -1610,24 +1507,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.busyBranchHistory = true
 			cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
 		}
-		for _, r := range m.repos {
-			interval := allRefreshInterval
-			selected := m.detail && m.selectedRepo() != nil && r.FullName == m.selectedRepo().FullName
-			if m.detail && !selected {
-				continue
-			}
-			if selected {
-				interval = selectedInterval
-			} else if pushed := parseTime(r.PushedAt); !pushed.IsZero() && now.Sub(pushed) > 14*24*time.Hour {
-				// Quiet repositories rarely produce new workflow runs. Keep them
-				// visible, but spend 3x fewer Actions requests on them.
-				interval = staleRepoRefreshInterval
-			}
-			if (r.Fetched.IsZero() || now.Sub(r.Fetched) >= interval) && !now.Before(m.retryAt["runs:"+r.FullName]) {
-				m.queueRun(r.FullName, selected)
-			}
-		}
-		cmds = append(cmds, m.drainRunQueue()...)
+
 		if m.logMode && m.logWatch && !m.logBusy && now.Sub(m.lastLog) >= logRefreshInterval {
 			m.logBusy = true
 			m.lastLog = now
@@ -2278,14 +2158,7 @@ func (m model) viewContent() string {
 	if m.height < 10 {
 		return fit("Increase terminal height to at least 10 rows.", m.width)
 	}
-	switch m.focus {
-	case 1:
-		return m.repositoriesView()
-	case 2:
-		return m.ciQueueView()
-	default:
-		return m.overviewView()
-	}
+	return m.overviewView()
 }
 
 func (m model) copyTemplateView() string {
@@ -2522,16 +2395,15 @@ func (m model) renderAttentionRows(w, h int) []string {
 				push = ageLabel(age) + " ago"
 				pushStyle = repositoryPushAgeStyle(age)
 			}
-			state := repoPortfolioState(*repo, now)
 			ci := repoCI(*repo)
-			nameStyle, labelStyle, stateStyle := repoNameStyle(repo, now), mutedStyle, repoStateStyle(state)
-			ciTextStyle, prTextStyle, issueTextStyle := ciStyle(ci), prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
+			nameStyle, labelStyle := repoNameStyle(repo, now), mutedStyle
+			ciTextStyle := ciStyle(ci)
 			if stale {
-				nameStyle, labelStyle, stateStyle = mutedStyle, mutedStyle, mutedStyle
-				pushStyle, ciTextStyle, prTextStyle, issueTextStyle = mutedStyle, mutedStyle, mutedStyle, mutedStyle
+				nameStyle, labelStyle = mutedStyle, mutedStyle
+				pushStyle, ciTextStyle = mutedStyle, mutedStyle
 			}
-			first := nameStyle.Render(m.repoLabel(repo)) + labelStyle.Render("  ·  PUSH ") + pushStyle.Render(push) + labelStyle.Render("  ·  ") + stateStyle.Render(state)
-			second := ciTextStyle.Render("CI "+ci) + labelStyle.Render("  ·  PR ") + prTextStyle.Render(strconv.Itoa(repo.PRs)) + labelStyle.Render("  ·  ISSUES ") + issueTextStyle.Render(strconv.Itoa(repo.Issues))
+			first := nameStyle.Render(m.repoLabel(repo)) + labelStyle.Render("  ·  PUSH ") + pushStyle.Render(push)
+			second := ciTextStyle.Render("CI "+ci)
 			first, second = fit(first, w), fit(second, w)
 			if i == m.cursor && m.overviewPane == 0 {
 				first, second = selectedRow(first, w), selectedRow(second, w)
@@ -2706,25 +2578,10 @@ func (m model) renderInFlightRows(w, h int) []string {
 
 func (m model) overviewView() string {
 	w, h := m.width, m.height
-	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	summary, footer, ciChart := m.renderOverviewSummary(), m.renderFooter(w), m.renderCIHealthChart(w)
-	if h >= 22 {
-		bodyH := max(5, h-lipgloss.Height(header)-5)
-		if w >= 108 {
-			leftW := int(float64(w) * 0.61)
-			rightW := w - leftW - 1
-			left := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(leftW-2, bodyH-2), leftW, bodyH, m.overviewPane == 0)
-			right := box("IN FLIGHT / WAITING", m.renderInFlightRows(rightW-2, bodyH-2), rightW, bodyH, m.overviewPane == 1)
-			return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right), footer)
-		}
-		attentionH := max(3, h-lipgloss.Height(header)-11)
-		attention := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, attentionH-2), w, attentionH, m.overviewPane == 0)
-		waiting := box("IN FLIGHT / WAITING", m.renderInFlightRows(w-2, 3), w, 5, m.overviewPane == 1)
-		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", attention, waiting, footer)
-	}
-	bodyH := max(3, h-7)
-	attention := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, m.overviewPane == 0)
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", attention, footer)
+	header, footer := m.renderHeader(w), m.renderFooter(w)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(footer)-2)
+	health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	return lipgloss.JoinVertical(lipgloss.Left, header, health, footer)
 }
 
 func repoGroupRank(repo repository, now time.Time) int {
