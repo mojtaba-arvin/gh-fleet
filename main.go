@@ -1174,24 +1174,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "?":
 			m.showHelp = true
-		case "1":
+		case "1", "2", "3", "left", "right", "tab", "shift+tab":
 			m.focus = 0
-		case "2":
-			m.focus = 1
-		case "3":
-			m.focus = 2
-		case "left":
-			if m.focus == 0 {
-				m.overviewPane = (m.overviewPane + 1) % 2
-			}
-		case "right":
-			if m.focus == 0 {
-				m.overviewPane = (m.overviewPane + 1) % 2
-			}
-		case "tab":
-			m.focus = (m.focus + 1) % 3
-		case "shift+tab":
-			m.focus = (m.focus + 2) % 3
+			m.overviewPane = 0
 		case "esc", "delete":
 			if m.filter != "" {
 				m.filter = ""
@@ -4033,7 +4018,7 @@ func (m model) renderFooter(w int) string {
 	left := "↑↓ select · ←/→ queues · Enter open · l logs · r refresh · R force · C clear cache · ? help"
 	switch m.focus {
 	case 0:
-		left = "↑↓ select · ←/→ panels · " + copyHint + " · Space refresh · Delete back · r/R/C controls"
+		left = "↑↓ select · " + copyHint + " · r refresh · R force · C cache · ? help"
 	case 1:
 		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · R force · C cache · o browser"
 		if m.detail {
@@ -4045,7 +4030,7 @@ func (m model) renderFooter(w int) string {
 	if w < 70 {
 		switch m.focus {
 		case 0:
-			left = "↑↓ select · ←/→ panels · " + copyHint + " · Space refresh · Delete back"
+			left = "↑↓ select · c copy · t template · r refresh"
 		case 1:
 			left = "↑↓ select · Enter detail · Space refresh · Delete back"
 			if m.detail {
@@ -4117,42 +4102,30 @@ func (m model) logView() string {
 }
 func (m model) helpView() string {
 	lines := []string{
-		"A human-facing console for delivery state across GitHub repositories.", "",
-		"NAVIGATION",
-		"  Tab / Shift+Tab     Next / previous view",
-		"  1 / 2 / 3           Jump directly to Overview, Repositories, CI queue",
-		"  ↑ / ↓ or j / k     Select an item in the focused list",
-		"  ← / →              Switch between Overview attention and in-flight queues",
-		"  Enter               Open selected item, enter repository detail, or open CI logs",
-		"  l                   Open logs for a selected workflow run",
-		"  o                   Open selected GitHub destination in browser",
+		"Repository health across your GitHub account.",
+		"",
+		"REPOSITORY HEALTH",
+		"  Each row shows the repository, last push age, and latest default-branch CI CheckSuite.",
+		"  CI is read from the same GraphQL snapshot as repository push timestamps.",
+		"  A missing CheckSuite is shown as NO RECENT CI.",
+		"",
+		"KEYS",
+		"  ↑ / ↓ or j / k     Select a repository",
+		"  Enter / o           Open the selected repository in a browser",
 		"  c                   Copy selected repository URL or template output",
-		"  t                   Paste a hidden copy template (Ctrl+S save, Esc cancel)",
-		"  a                   Optional activity diagnostic (not a people ranking)",
-		"  Esc                 Return from detail or filter",
-		"  /                   Filter repositories", "",
-		"CI OPERATIONS",
-		"  RUNNING              GitHub Actions workflow is in progress",
-		"  QUEUED               Workflow is waiting for a runner",
-		"  FAILED               Workflow completed with a failure in the last 24h",
-		"  r                    Refresh repository and Actions data (conditional)",
-		"  R                    Force refresh; bypass cached ETags",
-		"  C                    Clear local cache and force a fresh snapshot",
-		"  l / Enter on run     Open its logs; w toggles live log polling",
-		"  u                    Refresh the current log immediately", "",
-		"SOURCES + FRESHNESS",
-		m.agentRuntimeNotice(),
-		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
-		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Repository/PR summaries refresh every 3 minutes; Actions: 5 minutes (quiet repos: 15 minutes).",
-		"  Selected repository detail refreshes Actions every 60 seconds; rate-limit resets pause all requests.",
-		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
-		"  Cached data remains visible during API outages; stale data is labelled.",
-		"  r refreshes; R bypasses ETags; C clears local cache and refreshes.",
-		"  Agent events are read-only from --agent-events or GH_FLEET_AGENT_EVENTS.",
-		"  Agent telemetry is not written to the GitHub metadata cache.",
+		"  t                   Edit the hidden copy template (Ctrl+S save, Esc cancel)",
+		"  r                   Refresh the consolidated repository snapshot",
+		"  R                   Force refresh and bypass cached ETags",
+		"  C                   Clear local cache and refresh",
+		"  ?                   Show this help",
+		"  q                   Quit",
+		"",
+		"NETWORK",
+		"  Startup and refresh fetch push age + latest default-branch CheckSuite in one GraphQL query per 100 repositories.",
+		"  No per-repository Actions polling, PR/review, branch-history, or workflow-log requests are made.",
+		"  Cached data remains visible while a replacement snapshot is loading or if GitHub is unavailable.",
 	}
-	return box("HELP", lines, m.width-4, m.height-2, true)
+	return box("GH-FLEET HELP", lines, m.width-4, m.height-2, true)
 }
 
 func main() {
