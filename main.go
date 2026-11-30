@@ -1339,8 +1339,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			for i := range msg.repos {
 				if v, ok := old[msg.repos[i].FullName]; ok {
-					msg.repos[i].Runs = v.Runs
-					msg.repos[i].Fetched = v.Fetched
 					msg.repos[i].Branches = v.Branches
 					msg.repos[i].BranchesFetched = v.BranchesFetched
 					msg.repos[i].Branches = v.Branches
