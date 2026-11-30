@@ -2390,7 +2390,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		return rows[:min(len(rows), h)]
 	}
 
-	rows := []string{mutedStyle.Render(fit("REPOSITORY                 LAST PUSH       CI STATE          PR   ISSUES", w))}
+	rows := []string{mutedStyle.Render(fit("REPOSITORY                 LAST PUSH       CI STATE", w))}
 	if len(repos) == 0 {
 		message := "Waiting for the first GitHub repository snapshot…"
 		if len(m.repos) > 0 {
@@ -2411,17 +2411,13 @@ func (m model) renderAttentionRows(w, h int) []string {
 			pushStyle = repositoryPushAgeStyle(age)
 		}
 		ci := repoCI(*repo)
-		nameW, pushW, ciW, countW := max(10, w/4), 12, 15, 5
+		nameW, pushW, ciW := max(10, w/3), 14, 20
 		nameStyle, ciTextStyle := repoNameStyle(repo, now), ciStyle(ci)
-		prTextStyle, issueTextStyle := prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
 		if stale {
 			nameStyle, pushStyle, ciTextStyle = mutedStyle, mutedStyle, mutedStyle
-			prTextStyle, issueTextStyle = mutedStyle, mutedStyle
 		}
 		line := nameStyle.Render(fit(m.repoLabel(repo), nameW)) + " " +
-			pushStyle.Render(fit(push, pushW)) + " " + ciTextStyle.Render(fit(ci, ciW)) + " " +
-			prTextStyle.Render(fit(strconv.Itoa(repo.PRs), countW)) + " " +
-			issueTextStyle.Render(fit(strconv.Itoa(repo.Issues), countW))
+			pushStyle.Render(fit(push, pushW)) + " " + ciTextStyle.Render(fit(ci, ciW))
 		if i == m.cursor && m.overviewPane == 0 {
 			line = selectedRow(line, w)
 		}
