@@ -904,9 +904,9 @@ func TestViewRequestsRightShiftKeyEvents(t *testing.T) {
 
 func TestOverviewShowsOnlyRepositoryHealthAndPushAgePlusCI(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{width:120, height:30, repos:[]repository{
-		{FullName:"acme/older", URL:"https://github.com/acme/older", PushedAt:now.Add(-time.Hour).Format(time.RFC3339)},
-		{FullName:"acme/newer", URL:"https://github.com/acme/newer", PushedAt:now.Add(-30*time.Minute).Format(time.RFC3339)},
+	m := model{width: 120, height: 30, repos: []repository{
+		{FullName: "acme/older", URL: "https://github.com/acme/older", PushedAt: now.Add(-time.Hour).Format(time.RFC3339)},
+		{FullName: "acme/newer", URL: "https://github.com/acme/newer", PushedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
 	}}
 	view := m.viewContent()
 	if !strings.Contains(view, "REPOSITORY HEALTH · PUSH AGE + CI") {
