@@ -6,17 +6,14 @@ The GitHub-only mode does not claim to know whether an external coding agent is 
 
 ## Operations dashboard
 
-The default screen is a human-oriented command center. It puts work that may need a decision ahead of historical activity:
+The default screen is intentionally a single-purpose repository health view:
 
-- **Needs attention:** recent CI failures, requested changes, PRs requiring review without a requested reviewer, reported merge conflicts, and CI/review waits that have crossed an inspection threshold. Each item shows why it surfaced and the next useful action.
-- **In flight / waiting:** running or queued workflows and PRs with an explicitly requested reviewer.
-- **Repository portfolio:** a plain-language state for each repository, open PR / issue counts, last push age, and latest CI result.
-- **CI queue:** active and recent failed workflows with direct log access.
-- **Repository detail:** the ten most recently updated open PRs with review state and requested reviewers, plus current CI context. Repositories with more than ten open PRs also produce a visible sample-coverage warning; uninspected PR states are not treated as healthy.
+- **Repository Health · Push Age + CI:** one row per accessible repository, showing the last push age and the latest CheckSuite attached to the default branch's current commit.
+- No In Flight / Waiting, Needs Attention, CI queue, PR detail, activity history, or workflow logs are loaded or shown on the home screen.
 
-The first screen does not rank repositories or people by commit volume. The optional `a` diagnostic view groups GitHub-observed identities; it does not establish whether an identity is a person, bot, or coding agent.
+The screen does not rank repositories or people by commit volume. It reports GitHub-observed repository timestamps and CheckSuite state only. The CI indicator is not a complete list of all workflow runs across branches.
 
-See [Human-centered dashboard design](docs/HUMAN_CENTERED_DASHBOARD.md) for the information architecture, state rules, layout, keyboard model, accessibility, and acceptance criteria. See [UX research and interaction decisions](docs/UX_RESEARCH.md) for the comparative review, keyboard model, semantic colors, and restrained motion policy.
+See [UX research and interaction decisions](docs/UX_RESEARCH.md) for the interaction model and network boundary.
 
 ## What the dashboard can and cannot know
 
@@ -64,26 +61,13 @@ The interface uses a dark, high-contrast operator palette with distinct colors f
 
 | Key | Action |
 | --- | --- |
-| Tab / Shift+Tab | Switch between Overview, Repositories, and CI queue |
-| 1 / 2 / 3 | Jump directly to Overview, Repositories, or CI queue |
-| ↑ / ↓, j / k | Move through the focused list |
-| ← / → on Overview | Switch between repository health and in-flight / waiting panels |
-| Enter on an Overview item | Open its GitHub PR or workflow page |
-| l on a workflow item | Open live workflow logs |
-| Enter on a repository | Open repository detail; use ↑ / ↓ to select a PR |
-| Enter on a selected PR in repository detail | Open the PR; Esc returns to the repository list |
-| Enter on a CI run | Open live workflow logs |
-| a | Open the optional GitHub identity diagnostic (not agent identity) |
-| Esc | Return from repository or log detail |
-| / | Filter repositories |
-| w | Pause or resume live log refresh |
-| u | Refresh selected workflow logs now |
-| r | Refresh repository and Actions data using normal freshness/ETag behavior |
+| ↑ / ↓, j / k | Move through repositories |
+| Enter / o | Open the selected repository in a browser |
+| r | Refresh the consolidated repository health snapshot |
 | R | Force refresh and bypass cached ETags |
 | C | Clear the local disk cache and fetch a fresh snapshot |
-| o | Open the selected GitHub page in a browser |
-| c | Copy the selected repository URL or template output in Repository Health; a ✓ confirmation is shown in the footer |
-| t | Open a hidden paste prompt for the repository copy template; paste any length, use `@@@` for the URL, Ctrl+S to save, Esc to cancel |
+| c | Copy the selected repository URL or template output |
+| t | Open the hidden copy-template editor; Ctrl+S saves, Esc cancels |
 | ? | Show help |
 | q | Quit |
 
@@ -93,15 +77,13 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 
 ## Refresh and network behavior
 
-- Repository metadata, branch heads, open PR/review summaries, and issue counts refresh every 3 minutes.
-- GitHub Actions runs refresh every 5 minutes by default, with at most four concurrent repository requests. Repositories with no push in 14 days are polled every 15 minutes; the selected repository in detail is polled every 60 seconds.
-- The overview does not fetch commit history or expanded branch history. The optional `a` identity diagnostic loads 30-day commit history and sampled feature-branch history on demand, at most four repositories concurrently; that history refreshes every 5 minutes while the diagnostic is open.
-- A selected run's log view refreshes every 15 seconds while live polling is enabled.
-- The UI checks refresh schedules every 15 seconds; this is not a real-time agent-state guarantee.
-- Actions requests use ETags when GitHub provides them. Failed requests use exponential backoff and cached data remains visible. When GitHub reports an exhausted primary/GraphQL budget or a `Retry-After` delay, the API client pauses all queued requests until the reset instead of generating a burst of guaranteed failures.
-- The account overview fetches only one branch-head preview per repository while using GraphQL `totalCount` for the full branch count; complete branch history is fetched only when the optional activity diagnostic is opened. Diagnostic activity counts deduplicate commits by SHA across branches.
+- Startup, manual refresh, and the periodic refresh use one consolidated GraphQL repository snapshot.
+- Each query requests up to 100 repositories and includes both `pushedAt` and the latest CheckSuite on the current default-branch commit. Accounts with more than 100 accessible repositories require one additional GraphQL page request per 100 repositories.
+- The dashboard does not issue one Actions REST request per repository. It does not poll PRs, reviews, branch history, workflow jobs, or workflow logs from the health screen.
+- The CI indicator describes the latest CheckSuite attached to the default-branch tip. It is not a complete inventory of all active or historical Actions workflow runs across branches.
+- Cached data remains visible while a replacement snapshot is loading or if GitHub is unavailable. GitHub rate-limit cooldowns continue to pause requests until the reset time.
 
-Press `r` for an immediate refresh, `R` to bypass cached ETags, or `C` to remove the persisted local snapshot and fetch a fresh one. A manual refresh fetches the repository snapshot first, then refreshes Actions for that snapshot; older in-flight Actions responses are discarded so they cannot overwrite newer list state. Clearing the cache keeps the currently rendered snapshot visible until the replacement fetch succeeds. For multi-machine, near-real-time agent status, use an authenticated event relay; a GitHub-only terminal client cannot observe work that has not produced a GitHub event.
+Press `r` for a normal refresh, `R` to bypass cached ETags, or `C` to remove the persisted local snapshot and fetch a fresh one.
 
 ## Agent runtime telemetry (optional)
 
