@@ -253,41 +253,45 @@ const repoQuery = `query($after:String) {
 type repoResponse struct {
 	Data struct {
 		Viewer struct {
-			Login string `json:"login"`
+			Login        string `json:"login"`
 			Repositories struct {
 				Nodes []struct {
 					NameWithOwner string `json:"nameWithOwner"`
-					Name string `json:"name"`
-					URL string `json:"url"`
-					Private bool `json:"isPrivate"`
-					Fork bool `json:"isFork"`
-					Stars int `json:"stargazerCount"`
-					Forks int `json:"forkCount"`
-					PushedAt string `json:"pushedAt"`
-					Default *struct {
-						Name string `json:"name"`
+					Name          string `json:"name"`
+					URL           string `json:"url"`
+					Private       bool   `json:"isPrivate"`
+					Fork          bool   `json:"isFork"`
+					Stars         int    `json:"stargazerCount"`
+					Forks         int    `json:"forkCount"`
+					PushedAt      string `json:"pushedAt"`
+					Default       *struct {
+						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
 								Nodes []struct {
-									Status string `json:"status"`
+									Status     string `json:"status"`
 									Conclusion string `json:"conclusion"`
-									CreatedAt string `json:"createdAt"`
-									UpdatedAt string `json:"updatedAt"`
-									URL string `json:"url"`
-									App struct { Name string `json:"name"` } `json:"app"`
+									CreatedAt  string `json:"createdAt"`
+									UpdatedAt  string `json:"updatedAt"`
+									URL        string `json:"url"`
+									App        struct {
+										Name string `json:"name"`
+									} `json:"app"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
 						} `json:"target"`
 					} `json:"defaultBranchRef"`
 				} `json:"nodes"`
 				Page struct {
-					HasNext bool `json:"hasNextPage"`
-					End string `json:"endCursor"`
+					HasNext bool   `json:"hasNextPage"`
+					End     string `json:"endCursor"`
 				} `json:"pageInfo"`
 			} `json:"repositories"`
 		} `json:"viewer"`
 	} `json:"data"`
-	Errors []struct { Message string `json:"message"` } `json:"errors"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
 }
 
 func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository, error) {
@@ -296,34 +300,55 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 	for {
 		payload, _ := json.Marshal(map[string]any{"query": repoQuery, "variables": map[string]any{"after": nullable(after)}})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
-		if err != nil { return login, nil, err }
+		if err != nil {
+			return login, nil, err
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp); resp.Body.Close(); return login, nil, err
+			err = responseError(resp)
+			resp.Body.Close()
+			return login, nil, err
 		}
 		var result repoResponse
-		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
-		if err != nil { return login, nil, fmt.Errorf("decode repository snapshot: %w", err) }
-		if len(result.Errors) > 0 { return login, nil, errors.New(result.Errors[0].Message) }
+		err = json.NewDecoder(resp.Body).Decode(&result)
+		resp.Body.Close()
+		if err != nil {
+			return login, nil, fmt.Errorf("decode repository snapshot: %w", err)
+		}
+		if len(result.Errors) > 0 {
+			return login, nil, errors.New(result.Errors[0].Message)
+		}
 		login = result.Data.Viewer.Login
 		for _, n := range result.Data.Viewer.Repositories.Nodes {
-			r := repository{FullName:n.NameWithOwner, Name:n.Name, URL:n.URL, Private:n.Private, Fork:n.Fork, Stars:n.Stars, Forks:n.Forks, PushedAt:n.PushedAt, Fetched:time.Now()}
+			r := repository{
+				FullName: n.NameWithOwner, Name: n.Name, URL: n.URL,
+				Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks,
+				PushedAt: n.PushedAt, Fetched: time.Now(),
+			}
 			if n.Default != nil {
 				r.Default = n.Default.Name
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
 					status := strings.ToLower(suite.Status)
-					if status == "in_progress" { status = "in_progress" }
-					if status == "queued" || status == "requested" || status == "pending" { status = "queued" }
+					if status == "queued" || status == "requested" || status == "pending" {
+						status = "queued"
+					}
 					conclusion := strings.ToLower(suite.Conclusion)
-					r.Runs = append(r.Runs, run{Name:suite.App.Name, Title:suite.App.Name, Status:status, Conclusion:conclusion, CreatedAt:suite.CreatedAt, UpdatedAt:suite.UpdatedAt, StartedAt:suite.CreatedAt, URL:suite.URL})
+					r.Runs = append(r.Runs, run{
+						Name: suite.App.Name, Title: suite.App.Name,
+						Status: status, Conclusion: conclusion,
+						CreatedAt: suite.CreatedAt, UpdatedAt: suite.UpdatedAt,
+						StartedAt: suite.CreatedAt, URL: suite.URL,
+					})
 				}
 			}
 			all = append(all, r)
 		}
 		page := result.Data.Viewer.Repositories.Page
-		if !page.HasNext { break }
+		if !page.HasNext {
+			break
+		}
 		after = page.End
 	}
-	sort.Slice(all, func(i,j int) bool { return all[i].Name < all[j].Name })
+	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 	return login, all, nil
 }
 
