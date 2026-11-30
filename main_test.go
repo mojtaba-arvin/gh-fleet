@@ -902,28 +902,41 @@ func TestViewRequestsRightShiftKeyEvents(t *testing.T) {
 	}
 }
 
-func TestOverviewHasTwoPanesAndHighlightsCIIdleRepositories(t *testing.T) {
+func TestOverviewShowsOnlyRepositoryHealthAndPushAgePlusCI(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{width: 120, height: 30, repos: []repository{
-		{FullName: "acme/older", URL: "https://github.com/acme/older", PushedAt: now.Add(-time.Hour).Format(time.RFC3339)},
-		{FullName: "acme/newer", URL: "https://github.com/acme/newer", PushedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
+	m := model{width:120, height:30, repos:[]repository{
+		{FullName:"acme/older", URL:"https://github.com/acme/older", PushedAt:now.Add(-time.Hour).Format(time.RFC3339)},
+		{FullName:"acme/newer", URL:"https://github.com/acme/newer", PushedAt:now.Add(-30*time.Minute).Format(time.RFC3339)},
 	}}
-	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	m = updated.(model)
-	if m.overviewPane != 1 {
-		t.Fatalf("right navigation selected pane %d, want in-flight pane 1", m.overviewPane)
+	view := m.viewContent()
+	if !strings.Contains(view, "REPOSITORY HEALTH · PUSH AGE + CI") {
+		t.Fatalf("overview omitted repository health: %s", view)
 	}
-	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	m = updated.(model)
-	if m.overviewPane != 0 {
-		t.Fatalf("right navigation did not wrap to repository health: %d", m.overviewPane)
+	for _, hidden := range []string{"IN FLIGHT / WAITING", "NEEDS ATTENTION", "CI QUEUE", "OPEN PRs", "ATTENTION"} {
+		if strings.Contains(view, hidden) {
+			t.Errorf("overview unexpectedly renders %q: %s", hidden, view)
+		}
 	}
-	view := strings.Join(m.renderAttentionRows(118, 10), "\n")
-	if !strings.Contains(view, activeStyle.Render("acme/newer")) || !strings.Contains(view, activeStyle.Render("acme/older")) {
-		t.Fatalf("recently pushed repositories are not highlighted in repository health:\n%s", view)
+	rows := strings.Join(m.renderAttentionRows(118, 10), "\n")
+	if !strings.Contains(rows, activeStyle.Render("acme/newer")) || !strings.Contains(rows, activeStyle.Render("acme/older")) {
+		t.Fatalf("recently pushed repositories are not highlighted in repository health:\n%s", rows)
 	}
-	if view := m.viewContent(); strings.Contains(view, "RECENT PUSHES") || strings.Contains(view, "PUSHED ≤3D") {
-		t.Fatalf("overview still renders the removed idle panel:\n%s", view)
+	if strings.Contains(rows, "PR ") || strings.Contains(rows, "ISSUES") {
+		t.Fatalf("health rows should contain only push age and CI: %s", rows)
+	}
+}
+
+func TestRepositorySnapshotUsesOneGraphQLQueryForPushAndCI(t *testing.T) {
+	if !strings.Contains(repoQuery, "checkSuites(last:1)") {
+		t.Fatal("repository snapshot must include latest CI check suite")
+	}
+	for _, excluded := range []string{"pullRequests(", "issues(", "refs("} {
+		if strings.Contains(repoQuery, excluded) {
+			t.Errorf("health snapshot should not request unrelated data %q", excluded)
+		}
+	}
+	if !strings.Contains(repoQuery, "pushedAt") || !strings.Contains(repoQuery, "checkSuites") {
+		t.Fatal("snapshot must include both push age and CI")
 	}
 }
 
