@@ -1143,23 +1143,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if msg.String() == "a" {
-			m.agentWorkloadMode = true
-			m.workloadScroll = 0
-			var cmds []tea.Cmd
-			if !m.busyCommitHistory && len(m.repos) > 0 && (m.lastCommitHistory.IsZero() || time.Since(m.lastCommitHistory) >= activityRefreshInterval) {
-				m.busyCommitHistory = true
-				cmds = append(cmds, fetchCommitHistoryCmd(m.api, m.repos))
-			}
-			if !m.busyBranchHistory && len(m.repos) > 0 && (m.lastBranchHistory.IsZero() || time.Since(m.lastBranchHistory) >= activityRefreshInterval) {
-				m.busyBranchHistory = true
-				cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
-			}
-			if len(cmds) > 0 {
-				return m, tea.Batch(cmds...)
-			}
-			return m, nil
-		}
 		if msg.String() == "ctrl+c" || msg.String() == "q" {
 			return m, tea.Quit
 		}
@@ -1262,23 +1245,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case 2:
 				if r := m.selectedRun(); r != nil {
 					_ = openURL(r.item.URL)
-				}
-			}
-		case "l":
-			if m.focus == 0 {
-				if m.overviewPane == 1 {
-					if item := m.selectedInFlight(); item != nil && item.RunID != 0 {
-						return m, m.openRunLogs(item.Repo, item.RunID)
-					}
-				} else if repo := m.selectedRepo(); repo != nil {
-					if item := latestRun(*repo); item != nil && item.ID != 0 {
-						return m, m.openRunLogs(repo.FullName, item.ID)
-					}
-				}
-			}
-			if m.focus == 2 {
-				if r := m.selectedRun(); r != nil {
-					return m, m.openRunLogs(r.repo, r.item.ID)
 				}
 			}
 		case "up", "k":
