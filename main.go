@@ -234,7 +234,16 @@ const repoQuery = `query($after:String) {
     repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
       nodes {
         nameWithOwner name url isPrivate isFork stargazerCount forkCount pushedAt
-        defaultBranchRef { name }
+        defaultBranchRef {
+          name
+          target {
+            ... on Commit {
+              checkSuites(last:1) {
+                nodes { status conclusion createdAt updatedAt url app { name } }
+              }
+            }
+          }
+        }
         pullRequests(states:OPEN, first:10, orderBy:{field:UPDATED_AT,direction:DESC}) {
           totalCount
           nodes {
@@ -283,7 +292,21 @@ type repoResponse struct {
 					Forks         int    `json:"forkCount"`
 					PushedAt      string `json:"pushedAt"`
 					Default       *struct {
-						Name string `json:"name"`
+						Name   string `json:"name"`
+						Target struct {
+							CheckSuites struct {
+								Nodes []struct {
+									Status     string `json:"status"`
+									Conclusion string `json:"conclusion"`
+									CreatedAt  string `json:"createdAt"`
+									UpdatedAt  string `json:"updatedAt"`
+									URL        string `json:"url"`
+									App        struct {
+										Name string `json:"name"`
+									} `json:"app"`
+								} `json:"nodes"`
+							} `json:"checkSuites"`
+						} `json:"target"`
 					} `json:"defaultBranchRef"`
 					PRs struct {
 						Total int `json:"totalCount"`
@@ -377,6 +400,21 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: time.Now()}
 			if n.Default != nil {
 				r.Default = n.Default.Name
+				for _, suite := range n.Default.Target.CheckSuites.Nodes {
+					status := strings.ToLower(suite.Status)
+					if status == "queued" || status == "requested" || status == "pending" {
+						status = "queued"
+					}
+					r.Runs = append(r.Runs, run{
+						Name: suite.App.Name, Title: suite.App.Name,
+						Status: status, Conclusion: strings.ToLower(suite.Conclusion),
+						CreatedAt: suite.CreatedAt, StartedAt: suite.CreatedAt,
+						UpdatedAt: suite.UpdatedAt, URL: suite.URL,
+					})
+				}
+				if len(r.Runs) > 0 {
+					r.Fetched = time.Now()
+				}
 			}
 			r.PRsTruncated = n.PRs.Page.HasNext
 			for _, p := range n.PRs.Nodes {
@@ -733,6 +771,7 @@ type model struct {
 	configPath                string
 	refreshGeneration         uint64
 	refreshRunsAfterRepos     bool
+	refreshRunsRequested      bool
 	attentionCursor           int
 	overviewPane              int // 0: repository health, 1: in flight / waiting
 	inFlightCursor            int
@@ -743,7 +782,7 @@ type model struct {
 	agentWorkloadMode         bool
 	runScroll                 int
 	logOffset                 int
-	focus                     int // overview, repositories, CI queue
+	focus                     int // overview, repositories, CI queue, in-flight / waiting
 	detail                    bool
 	filter                    string
 	filtering                 bool
@@ -1033,7 +1072,7 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 	if needsActivityHistory {
 		commitsAt = time.Time{}
 	}
-	return model{api: client, login: c.Login, repos: c.Repos, cachePath: cachePath, configPath: configPath, copyTemplate: config.CopyTemplate, busyRepos: true,
+	return model{api: client, login: c.Login, repos: c.Repos, cachePath: cachePath, configPath: configPath, copyTemplate: config.CopyTemplate, busyRepos: false,
 		animationEnabled: os.Getenv("GH_FLEET_NO_ANIMATION") != "1" && os.Getenv("TERM") != "dumb",
 		animationActive:  os.Getenv("GH_FLEET_NO_ANIMATION") != "1" && os.Getenv("TERM") != "dumb",
 		agentEventsPath:  agentEventsPath, agentTasks: make(map[string]agentTask),
@@ -1043,13 +1082,15 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{fetchReposCmd(m.api), tickCmd(m.agentEventsPath != ""), keyboardSupportTimeoutCmd()}
+	// Startup is deliberately GitHub-network-silent. Cached state is rendered
+	// as-is; the optional agent event spool is a local JSONL file source.
+	cmds := []tea.Cmd{keyboardSupportTimeoutCmd()}
+	if m.agentEventsPath != "" {
+		cmds = append(cmds, agentPollCmd(m.agentEventsPath, m.agentCursor), tickCmd(true))
+	}
 	if m.animationEnabled {
 		m.animationActive = true
 		cmds = append(cmds, animationCmd())
-	}
-	if m.agentEventsPath != "" {
-		cmds = append(cmds, agentPollCmd(m.agentEventsPath, m.agentCursor))
 	}
 	return tea.Batch(cmds...)
 }
@@ -1155,30 +1196,55 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Code == tea.KeySpace {
-			return m, tea.Batch(m.refreshAll(false)...)
+			if m.logMode {
+				m.logBusy = true
+				m.lastLog = time.Now()
+				return m, fetchLogCmd(m.api, m.logRepo, m.logRun)
+			}
+			if m.agentWorkloadMode {
+				var cmds []tea.Cmd
+				if !m.busyCommitHistory && len(m.repos) > 0 {
+					m.busyCommitHistory = true
+					cmds = append(cmds, fetchCommitHistoryCmd(m.api, m.repos))
+				}
+				if !m.busyBranchHistory && len(m.repos) > 0 {
+					m.busyBranchHistory = true
+					cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
+				}
+				return m, tea.Batch(cmds...)
+			}
+			return m, tea.Batch(m.refreshActiveTab(false)...)
 		}
 		if msg.String() == "R" {
-			return m, tea.Batch(m.refreshAll(true)...)
+			m.lastErr = "No request sent. Press Space in the active tab to refresh."
+			return m, nil
 		}
 		if msg.String() == "c" && m.focus == 0 && m.overviewPane == 0 {
 			m.copySelectedRepository()
 			return m, nil
 		}
 		if msg.String() == "C" {
-			return m, tea.Batch(m.clearCacheAndRefresh()...)
+			if m.cachePath != "" {
+				if err := os.Remove(m.cachePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+					m.lastErr = "Could not clear cache: " + err.Error()
+					return m, nil
+				}
+			}
+			m.api.mu.Lock()
+			m.api.etags = make(map[string]string)
+			m.api.cache = make(map[string][]run)
+			m.api.mu.Unlock()
+			m.lastErr = "Local cache cleared. No request sent; press Space to fetch this tab."
+			return m, nil
 		}
 		if m.logMode {
 			switch msg.String() {
 			case "esc", "backspace", "delete":
 				m.logMode = false
 				m.logWatch = false
-			case "u":
-				m.logBusy = true
-				m.lastLog = time.Now()
-				return m, fetchLogCmd(m.api, m.logRepo, m.logRun)
-			case "w":
-				m.logWatch = !m.logWatch
-				m.lastLog = time.Time{}
+			case "u", "w":
+				m.lastErr = "Live log polling is disabled. Press Space to fetch logs once."
+				m.logWatch = false
 			case "up", "k":
 				m.logScroll(8)
 			case "down", "j":
@@ -1195,22 +1261,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc", "backspace", "delete", "a":
 				m.agentWorkloadMode = false
 			case "r":
-				var cmds []tea.Cmd
-				if !m.busyCommitHistory && len(m.repos) > 0 {
-					m.busyCommitHistory = true
-					cmds = append(cmds, fetchCommitHistoryCmd(m.api, m.repos))
-				}
-				if !m.busyBranchHistory && len(m.repos) > 0 {
-					m.busyBranchHistory = true
-					cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
-				}
-				for _, repo := range m.repos {
-					m.queueRun(repo.FullName, false)
-				}
-				cmds = append(cmds, m.drainRunQueue()...)
-				if len(cmds) > 0 {
-					return m, tea.Batch(cmds...)
-				}
+				m.lastErr = "No request sent. Press Space to refresh this diagnostic view."
 			case "up", "k":
 				m.workloadScroll = max(0, m.workloadScroll-1)
 			case "down", "j":
@@ -1238,18 +1289,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "a" {
 			m.agentWorkloadMode = true
 			m.workloadScroll = 0
-			var cmds []tea.Cmd
-			if !m.busyCommitHistory && len(m.repos) > 0 && (m.lastCommitHistory.IsZero() || time.Since(m.lastCommitHistory) >= activityRefreshInterval) {
-				m.busyCommitHistory = true
-				cmds = append(cmds, fetchCommitHistoryCmd(m.api, m.repos))
-			}
-			if !m.busyBranchHistory && len(m.repos) > 0 && (m.lastBranchHistory.IsZero() || time.Since(m.lastBranchHistory) >= activityRefreshInterval) {
-				m.busyBranchHistory = true
-				cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
-			}
-			if len(cmds) > 0 {
-				return m, tea.Batch(cmds...)
-			}
 			return m, nil
 		}
 		if msg.String() == "ctrl+c" || msg.String() == "q" {
@@ -1264,18 +1303,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = 1
 		case "3":
 			m.focus = 2
-		case "left":
-			if m.focus == 0 {
-				m.overviewPane = (m.overviewPane + 1) % 2
-			}
-		case "right":
-			if m.focus == 0 {
-				m.overviewPane = (m.overviewPane + 1) % 2
-			}
-		case "tab":
-			m.focus = (m.focus + 1) % 3
-		case "shift+tab":
-			m.focus = (m.focus + 2) % 3
+		case "4":
+			m.focus = 3
+		case "left", "shift+tab":
+			m.focus = (m.focus + 3) % 4
+		case "right", "tab":
+			m.focus = (m.focus + 1) % 4
 		case "esc", "delete":
 			if m.filter != "" {
 				m.filter = ""
@@ -1300,35 +1333,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else if len(m.visibleRepos()) > 0 {
 					m.detail = true
 					m.prCursor = 0
-					if m.detail {
-						r := m.selectedRepo()
-						var cmds []tea.Cmd
-						if r != nil {
-							if m.queuedRuns[r.FullName] {
-								filtered := m.runQueue[:0]
-								for _, name := range m.runQueue {
-									if name != r.FullName {
-										filtered = append(filtered, name)
-									}
-								}
-								m.runQueue = filtered
-								delete(m.queuedRuns, r.FullName)
-							}
-							m.queueRun(r.FullName, true)
-						}
-						cmds = append(cmds, m.drainRunQueue()...)
-						if len(cmds) > 0 {
-							return m, tea.Batch(cmds...)
-						}
-					}
+					// Opening detail is local navigation only; Space performs refreshes.
 				}
 			case 2:
 				if r := m.selectedRun(); r != nil {
-					return m, m.openRunLogs(r.repo, r.item.ID)
+					m.openRunLogs(r.repo, r.item.ID)
+				}
+			case 3:
+				if item := m.selectedInFlight(); item != nil && item.URL != "" {
+					_ = openURL(item.URL)
 				}
 			}
 		case "r":
-			return m, tea.Batch(m.refreshAll(false)...)
+			m.lastErr = "No request sent. Press Space in the active tab to refresh."
 		case "/":
 			m.focus = 1
 			m.filtering = true
@@ -1355,22 +1372,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if r := m.selectedRun(); r != nil {
 					_ = openURL(r.item.URL)
 				}
-			}
-		case "l":
-			if m.focus == 0 {
-				if m.overviewPane == 1 {
-					if item := m.selectedInFlight(); item != nil && item.RunID != 0 {
-						return m, m.openRunLogs(item.Repo, item.RunID)
-					}
-				} else if repo := m.selectedRepo(); repo != nil {
-					if item := latestRun(*repo); item != nil && item.ID != 0 {
-						return m, m.openRunLogs(repo.FullName, item.ID)
-					}
+			case 3:
+				if item := m.selectedInFlight(); item != nil {
+					_ = openURL(item.URL)
 				}
 			}
+		case "l":
 			if m.focus == 2 {
 				if r := m.selectedRun(); r != nil {
-					return m, m.openRunLogs(r.repo, r.item.ID)
+					m.openRunLogs(r.repo, r.item.ID)
+				}
+			}
+			if m.focus == 3 {
+				if item := m.selectedInFlight(); item != nil && item.RunID != 0 {
+					m.openRunLogs(item.Repo, item.RunID)
 				}
 			}
 		case "up", "k":
@@ -1394,6 +1409,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case 2:
 				m.runCursor = 0
+			case 3:
+				m.inFlightCursor = 0
 			}
 		case "end", "G":
 			switch m.focus {
@@ -1414,6 +1431,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case 2:
 				m.runCursor = max(0, len(m.visibleRuns())-1)
+			case 3:
+				m.inFlightCursor = max(0, len(m.inFlightItems())-1)
 			}
 		case "backspace":
 			// Search input is handled above while filter mode is active.
@@ -1431,8 +1450,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			for i := range msg.repos {
 				if v, ok := old[msg.repos[i].FullName]; ok {
-					msg.repos[i].Runs = v.Runs
-					msg.repos[i].Fetched = v.Fetched
+					if len(msg.repos[i].Runs) == 0 {
+						msg.repos[i].Runs = v.Runs
+						msg.repos[i].Fetched = v.Fetched
+					}
 					msg.repos[i].Branches = v.Branches
 					msg.repos[i].BranchesFetched = v.BranchesFetched
 					msg.repos[i].Branches = v.Branches
@@ -1448,27 +1469,36 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastErr = ""
 			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
 			saveCache(m)
-			var cmds []tea.Cmd
-			for _, r := range m.repos {
-				if m.refreshRunsAfterRepos || r.Fetched.IsZero() || time.Since(r.Fetched) > allRefreshInterval {
+			if m.refreshRunsAfterRepos {
+				m.refreshRunsAfterRepos = false
+				for _, r := range m.repos {
 					m.queueRun(r.FullName, false)
 				}
-			}
-			m.refreshRunsAfterRepos = false
-			cmds = append(cmds, m.drainRunQueue()...)
-			if len(cmds) > 0 {
-				return m, tea.Batch(cmds...)
+				if cmds := m.drainRunQueue(); len(cmds) > 0 {
+					return m, tea.Batch(cmds...)
+				}
+				if m.inFlightRuns == 0 {
+					m.refreshRunsRequested = false
+				}
 			}
 		}
 	case runsMsg:
 		delete(m.busyRuns, msg.repo)
 		m.inFlightRuns = max(0, m.inFlightRuns-1)
 		if msg.generation != m.refreshGeneration {
-			if !m.refreshRunsAfterRepos {
-				m.queueRun(msg.repo, false)
-			}
-			if cmds := m.drainRunQueue(); len(cmds) > 0 {
-				return m, tea.Batch(cmds...)
+			// Discard the stale result. If the newer explicit refresh is for
+			// CI or In Flight / Waiting, use this completion slot to drain only
+			// the queue already created by that refresh.
+			if m.refreshRunsRequested {
+				if m.repoByName(msg.repo) != nil {
+					m.queueRun(msg.repo, false)
+				}
+				if cmds := m.drainRunQueue(); len(cmds) > 0 {
+					return m, tea.Batch(cmds...)
+				}
+				if len(m.runQueue) == 0 && m.inFlightRuns == 0 {
+					m.refreshRunsRequested = false
+				}
 			}
 			return m, nil
 		}
@@ -1487,6 +1517,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if cmds := m.drainRunQueue(); len(cmds) > 0 {
 			return m, tea.Batch(cmds...)
+		}
+		if len(m.runQueue) == 0 && m.inFlightRuns == 0 {
+			m.refreshRunsRequested = false
 		}
 	case branchesMsg:
 		delete(m.busyBranches, msg.repo)
@@ -1579,60 +1612,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		var cmds []tea.Cmd
 		now := time.Now()
+		// Agent telemetry is a local JSONL source, not a GitHub request.
 		if m.agentEventsPath != "" && !m.busyAgentPoll &&
 			(m.lastAgentPoll.IsZero() || now.Sub(m.lastAgentPoll) >= agentPollInterval) {
 			m.busyAgentPoll = true
 			cmds = append(cmds, agentPollCmd(m.agentEventsPath, m.agentCursor))
 		}
-		if len(m.repos) == 0 && !m.busyRepos && !now.Before(m.retryAt["repos"]) {
-			m.busyRepos = true
-			cmds = append(cmds, fetchReposCmd(m.api))
-		}
-		if !m.detail && now.Sub(m.lastRepos) >= refsRefreshInterval && !m.busyRepos && !now.Before(m.retryAt["repos"]) {
-			m.busyRepos = true
-			cmds = append(cmds, fetchReposCmd(m.api))
-		}
-		if m.agentWorkloadMode && !m.detail && len(m.repos) > 0 && !m.busyCommitHistory &&
-			(m.lastCommitHistory.IsZero() || now.Sub(m.lastCommitHistory) >= activityRefreshInterval) {
-			m.busyCommitHistory = true
-			cmds = append(cmds, fetchCommitHistoryCmd(m.api, m.repos))
-		}
-		needsBranchHistory := false
-		for _, repo := range m.repos {
-			if repo.BranchHistoryDays < activityHistoryDays {
-				needsBranchHistory = true
-				break
-			}
-		}
-		if m.agentWorkloadMode && !m.detail && len(m.repos) > 0 && !m.busyBranchHistory &&
-			(needsBranchHistory || m.lastBranchHistory.IsZero() || now.Sub(m.lastBranchHistory) >= activityRefreshInterval) &&
-			!now.Before(m.retryAt["branch-history"]) {
-			m.busyBranchHistory = true
-			cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
-		}
-		for _, r := range m.repos {
-			interval := allRefreshInterval
-			selected := m.detail && m.selectedRepo() != nil && r.FullName == m.selectedRepo().FullName
-			if m.detail && !selected {
-				continue
-			}
-			if selected {
-				interval = selectedInterval
-			} else if pushed := parseTime(r.PushedAt); !pushed.IsZero() && now.Sub(pushed) > 14*24*time.Hour {
-				// Quiet repositories rarely produce new workflow runs. Keep them
-				// visible, but spend 3x fewer Actions requests on them.
-				interval = staleRepoRefreshInterval
-			}
-			if (r.Fetched.IsZero() || now.Sub(r.Fetched) >= interval) && !now.Before(m.retryAt["runs:"+r.FullName]) {
-				m.queueRun(r.FullName, selected)
-			}
-		}
-		cmds = append(cmds, m.drainRunQueue()...)
-		if m.logMode && m.logWatch && !m.logBusy && now.Sub(m.lastLog) >= logRefreshInterval {
-			m.logBusy = true
-			m.lastLog = now
-			cmds = append(cmds, fetchLogCmd(m.api, m.logRepo, m.logRun))
-		}
+		// Timer messages never refresh GitHub data or workflow logs.
 		cmds = append(cmds, tickCmd(m.agentEventsPath != ""))
 		if len(cmds) > 1 {
 			return m, tea.Batch(cmds...)
@@ -1643,45 +1629,46 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // refreshAll bypasses the normal refresh schedule. A forced refresh clears ETags
 // so GitHub returns fresh representations instead of responding with HTTP 304.
-func (m *model) refreshAll(force bool) []tea.Cmd {
-	if m.busyRepos {
-		m.lastErr = "Repository refresh already in progress; keeping the current snapshot"
-		return nil
-	}
-	m.refreshGeneration++
-	m.refreshRunsAfterRepos = true
-	m.runQueue = nil
-	m.queuedRuns = make(map[string]bool)
+func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 	if force {
 		m.api.mu.Lock()
 		m.api.etags = make(map[string]string)
 		m.api.cache = make(map[string][]run)
 		m.api.mu.Unlock()
 	}
-	m.lastErr = "Refreshing GitHub snapshot…"
-	if force {
-		m.lastErr = "Force-refreshing GitHub snapshot…"
+	if m.focus == 0 || m.focus == 1 || m.focus == 3 || len(m.repos) == 0 {
+		if m.busyRepos {
+			m.lastErr = "Refresh already in progress"
+			return nil
+		}
+		m.refreshGeneration++
+		m.runQueue = nil
+		m.queuedRuns = make(map[string]bool)
+		m.refreshRunsAfterRepos = m.focus == 2 || m.focus == 3
+		m.refreshRunsRequested = m.focus == 2 || m.focus == 3
+		m.busyRepos = true
+		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
+		m.lastErr = "Refreshing " + labels[m.focus] + "…"
+		return []tea.Cmd{fetchReposCmd(m.api)}
 	}
-	delete(m.retryAt, "repos")
-	m.busyRepos = true
-	for _, repo := range m.repos {
-		delete(m.retryAt, "runs:"+repo.FullName)
-		delete(m.retryAt, "branches:"+repo.FullName)
+	if m.focus == 2 {
+		m.refreshGeneration++
+		m.refreshRunsAfterRepos = false
+		m.refreshRunsRequested = true
+		m.runQueue = nil
+		m.queuedRuns = make(map[string]bool)
+		for _, repo := range m.repos {
+			delete(m.retryAt, "runs:"+repo.FullName)
+			m.queueRun(repo.FullName, false)
+		}
+		m.lastErr = "Refreshing CI queue…"
+		return m.drainRunQueue()
 	}
-	cmds := []tea.Cmd{fetchReposCmd(m.api)}
-	if cmd := m.animationCmdIfNeeded(); cmd != nil {
-		cmds = append(cmds, cmd)
-	}
-	return cmds
+	return nil
 }
 
-// clearCacheAndRefresh removes the on-disk snapshot and ETags while retaining
-// the currently rendered data until a replacement snapshot has been fetched.
+// clearCacheAndRefresh clears local state only; it never initiates a request.
 func (m *model) clearCacheAndRefresh() []tea.Cmd {
-	if m.busyRepos {
-		m.lastErr = "Repository refresh already in progress; cache was not cleared"
-		return nil
-	}
 	if m.cachePath != "" {
 		if err := os.Remove(m.cachePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			m.lastErr = "Could not clear cache: " + err.Error()
@@ -1692,8 +1679,8 @@ func (m *model) clearCacheAndRefresh() []tea.Cmd {
 	m.api.etags = make(map[string]string)
 	m.api.cache = make(map[string][]run)
 	m.api.mu.Unlock()
-	m.lastErr = "Local cache cleared; fetching a fresh GitHub snapshot…"
-	return m.refreshAll(true)
+	m.lastErr = "Local cache cleared. Press Space in the active tab to fetch data."
+	return nil
 }
 
 func (m *model) logScroll(n int) {
@@ -1702,12 +1689,7 @@ func (m *model) logScroll(n int) {
 func (m *model) move(n int) {
 	switch m.focus {
 	case 0:
-		switch m.overviewPane {
-		case 1:
-			m.inFlightCursor = max(0, min(len(m.inFlightItems())-1, m.inFlightCursor+n))
-		default:
-			m.cursor = max(0, min(len(m.visibleRepos())-1, m.cursor+n))
-		}
+		m.cursor = max(0, min(len(m.visibleRepos())-1, m.cursor+n))
 	case 1:
 		if m.detail {
 			if r := m.selectedRepo(); r != nil {
@@ -1718,6 +1700,8 @@ func (m *model) move(n int) {
 		}
 	case 2:
 		m.runCursor = max(0, min(len(m.visibleRuns())-1, m.runCursor+n))
+	case 3:
+		m.inFlightCursor = max(0, min(len(m.inFlightItems())-1, m.inFlightCursor+n))
 	}
 }
 
@@ -1824,17 +1808,15 @@ func (m model) selectedInFlight() *inFlightItem {
 	return &item
 }
 
-func (m *model) openRunLogs(repo string, id int64) tea.Cmd {
+func (m *model) openRunLogs(repo string, id int64) {
 	m.logMode = true
 	m.logRepo = repo
 	m.logRun = id
 	m.logText = ""
 	m.logErr = ""
-	m.logBusy = true
-	m.logWatch = true
+	m.logBusy = false
+	m.logWatch = false
 	m.logOffset = 0
-	m.lastLog = time.Now()
-	return fetchLogCmd(m.api, repo, id)
 }
 
 func (m *model) queueRun(name string, priority bool) {
@@ -2283,6 +2265,8 @@ func (m model) viewContent() string {
 		return m.repositoriesView()
 	case 2:
 		return m.ciQueueView()
+	case 3:
+		return m.inFlightView()
 	default:
 		return m.overviewView()
 	}
@@ -2303,7 +2287,7 @@ func (m model) copyTemplateView() string {
 }
 
 func (m model) renderTabs(w int) string {
-	labels := []string{"Overview", "Repositories", "CI queue"}
+	labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 	var parts []string
 	for i, label := range labels {
 		label = strconv.Itoa(i+1) + " " + label
@@ -2693,7 +2677,7 @@ func (m model) renderInFlightRows(w, h int) []string {
 				mutedStyle.Render(fmt.Sprintf("  ·  RUN #%d", item.RunID))
 		}
 		primary, metadata = fit(primary, w), fit(metadata, w)
-		if i == selected && m.overviewPane == 1 {
+		if i == selected && m.focus == 3 {
 			primary, metadata = selectedRow(primary, w), selectedRow(metadata, w)
 		}
 		rows = append(rows, primary, metadata)
@@ -2708,23 +2692,17 @@ func (m model) overviewView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
 	summary, footer, ciChart := m.renderOverviewSummary(), m.renderFooter(w), m.renderCIHealthChart(w)
-	if h >= 22 {
-		bodyH := max(5, h-lipgloss.Height(header)-5)
-		if w >= 108 {
-			leftW := int(float64(w) * 0.61)
-			rightW := w - leftW - 1
-			left := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(leftW-2, bodyH-2), leftW, bodyH, m.overviewPane == 0)
-			right := box("IN FLIGHT / WAITING", m.renderInFlightRows(rightW-2, bodyH-2), rightW, bodyH, m.overviewPane == 1)
-			return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right), footer)
-		}
-		attentionH := max(3, h-lipgloss.Height(header)-11)
-		attention := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, attentionH-2), w, attentionH, m.overviewPane == 0)
-		waiting := box("IN FLIGHT / WAITING", m.renderInFlightRows(w-2, 3), w, 5, m.overviewPane == 1)
-		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", attention, waiting, footer)
-	}
-	bodyH := max(3, h-7)
-	attention := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, m.overviewPane == 0)
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", attention, footer)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(ciChart)-lipgloss.Height(footer)-3)
+	health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", health, footer)
+}
+
+func (m model) inFlightView() string {
+	w, h := m.width, m.height
+	header, tabs := m.renderHeader(w), m.renderTabs(w)
+	bodyH := max(5, h-lipgloss.Height(header)-lipgloss.Height(tabs)-3)
+	body := box("IN FLIGHT / WAITING", m.renderInFlightRows(w-2, bodyH-2), w, bodyH, true)
+	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, m.renderFooter(w))
 }
 
 func repoGroupRank(repo repository, now time.Time) int {
@@ -3123,7 +3101,7 @@ func fallback(value, otherwise string) string {
 }
 
 func (m model) renderHeader(w int) string {
-	state := "SYNCING"
+	state := "READY · PRESS SPACE"
 	if m.busyRepos && len(m.repos) > 0 {
 		state = "CACHE · REFRESHING"
 	} else if m.busyRepos {
@@ -3159,9 +3137,9 @@ func (m model) renderHeader(w int) string {
 		agentLine = "\n" + fit(agentStyle.Render(m.agentRuntimeNotice()), w)
 	}
 	if w < 70 {
-		smallState := "● SYNCING"
+		smallState := "● READY · SPACE"
 		if m.animationEnabled {
-			smallState = spinnerFrames[m.animationFrame] + " SYNCING"
+			smallState = pulseFrames[m.animationFrame%len(pulseFrames)] + " READY · SPACE"
 		}
 		smallStyle := lipgloss.NewStyle().Foreground(spinnerColors[m.animationFrame]).Bold(true)
 		if !m.lastRepos.IsZero() {
@@ -4187,19 +4165,21 @@ func (m model) renderFooter(w int) string {
 	left := "↑↓ select · ←/→ queues · Enter open · l logs · r refresh · R force · C clear cache · ? help"
 	switch m.focus {
 	case 0:
-		left = "↑↓ select · ←/→ panels · " + copyHint + " · Space refresh · Delete back · r/R/C controls"
+		left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
 	case 1:
-		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · R force · C cache · o browser"
+		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · o browser"
 		if m.detail {
-			left = "↑↓ PRs · Enter/o open · Space refresh · Delete back · R force · C cache"
+			left = "↑↓ PRs · Enter/o open · Space refresh · Delete back"
 		}
 	case 2:
-		left = "↑↓ runs · Enter/l logs · o browser · Space refresh · Delete back · R force · C cache · q quit"
+		left = "↑↓ runs · Enter/l logs · o browser · Space refresh · Delete back"
+	case 3:
+		left = "↑↓ workflows · Enter open · l logs · Space refresh · Delete back"
 	}
 	if w < 70 {
 		switch m.focus {
 		case 0:
-			left = "↑↓ select · ←/→ panels · " + copyHint + " · Space refresh · Delete back"
+			left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
 		case 1:
 			left = "↑↓ select · Enter detail · Space refresh · Delete back"
 			if m.detail {
@@ -4207,6 +4187,8 @@ func (m model) renderFooter(w int) string {
 			}
 		case 2:
 			left = "↑↓ runs · Enter logs · Space refresh · Delete back"
+		case 3:
+			left = "↑↓ workflows · Enter open · Space refresh · Delete back"
 		}
 	}
 	if m.templateEditing {
@@ -4261,7 +4243,7 @@ func (m model) logView() string {
 	for len(body) < maxLines {
 		body = append(body, "")
 	}
-	footer := "u refresh logs  w live polling  R force data  C clear cache  ↑↓/PgUp/PgDn scroll  Esc back"
+	footer := "Space fetch logs once  ↑↓/PgUp/PgDn scroll  Esc back"
 	if m.logBusy {
 		footer = activeStyle.Render("Fetching latest logs…  " + footer)
 	} else if m.logErr != "" {
@@ -4274,9 +4256,9 @@ func (m model) helpView() string {
 		"A human-facing console for delivery state across GitHub repositories.", "",
 		"NAVIGATION",
 		"  Tab / Shift+Tab     Next / previous view",
-		"  1 / 2 / 3           Jump directly to Overview, Repositories, CI queue",
-		"  ↑ / ↓ or j / k     Select an item in the focused list",
-		"  ← / →              Switch between Overview attention and in-flight queues",
+		"  1 / 2 / 3 / 4       Jump to Overview, Repositories, CI queue, In Flight / Waiting",
+		"  ↑ / ↓ or j / k     Select an item in the active list",
+		"  ← / → or Tab       Switch tabs without network requests",
 		"  Enter               Open selected item, enter repository detail, or open CI logs",
 		"  l                   Open logs for a selected workflow run",
 		"  o                   Open selected GitHub destination in browser",
@@ -4289,11 +4271,9 @@ func (m model) helpView() string {
 		"  RUNNING              GitHub Actions workflow is in progress",
 		"  QUEUED               Workflow is waiting for a runner",
 		"  FAILED               Workflow completed with a failure in the last 24h",
-		"  r                    Refresh repository and Actions data (conditional)",
-		"  R                    Force refresh; bypass cached ETags",
-		"  C                    Clear local cache and force a fresh snapshot",
-		"  l / Enter on run     Open its logs; w toggles live log polling",
-		"  u                    Refresh the current log immediately", "",
+		"  Space                Fetch only the active tab (or current logs)",
+		"  r / R / C            No network action; Space is the only refresh trigger",
+		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
 		"SOURCES + FRESHNESS",
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
