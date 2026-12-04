@@ -6,13 +6,7 @@ The GitHub-only mode does not claim to know whether an external coding agent is 
 
 ## Operations dashboard
 
-The default screen is a human-oriented command center. It puts work that may need a decision ahead of historical activity:
-
-- **Needs attention:** recent CI failures, requested changes, PRs requiring review without a requested reviewer, reported merge conflicts, and CI/review waits that have crossed an inspection threshold. Each item shows why it surfaced and the next useful action.
-- **In flight / waiting:** running or queued workflows and PRs with an explicitly requested reviewer.
-- **Repository portfolio:** a plain-language state for each repository, open PR / issue counts, last push age, and latest CI result.
-- **CI queue:** active and recent failed workflows with direct log access.
-- **Repository detail:** the ten most recently updated open PRs with review state and requested reviewers, plus current CI context. Repositories with more than ten open PRs also produce a visible sample-coverage warning; uninspected PR states are not treated as healthy.
+The default screen is **Overview**, a repository-health view showing push age and CI state. **In Flight / Waiting** is a separate tab for running or queued workflows and PRs with an explicitly requested reviewer. **Repositories** contains the repository portfolio and PR details; **CI queue** contains active and recent failed workflows. Opening any tab is local-only and never refreshes data.
 
 The first screen does not rank repositories or people by commit volume. The optional `a` diagnostic view groups GitHub-observed identities; it does not establish whether an identity is a person, bot, or coding agent.
 
@@ -29,9 +23,9 @@ True agent lifecycle state requires explicit events from the agent runner/orches
 - **Human decisions first:** show a reason and next action, not just a count or chart.
 - **Evidence before inference:** distinguish GitHub facts, future runner-reported facts, and threshold-based hints.
 - **No productivity leaderboard:** commit, PR, and workflow actor counts are not measures of individual productivity.
-- **Progressive disclosure:** overview first; detailed PRs, CI runs, and logs on demand.
-- **Quiet by default:** motion appears only during active work; no idle animation or background redraw timer.
-- **Bounded resource use:** bounded concurrency, explicit refresh cadence, cached data during errors, and detailed history loaded only on demand.
+- **Progressive disclosure:** Overview first; In Flight / Waiting, repository details, CI runs, and logs live in independent views.
+- **Quiet by default:** startup and tab navigation never contact GitHub. Space is the only key that starts a GitHub request.
+- **Bounded resource use:** bounded concurrency, explicit user-triggered refreshes, cached data during errors, and detailed history loaded only on demand.
 - **Local-first security:** credentials never enter the cache; private repository metadata remains in an owner-only local cache.
 
 ## Requirements
@@ -64,23 +58,18 @@ The interface uses a dark, high-contrast operator palette with distinct colors f
 
 | Key | Action |
 | --- | --- |
-| Tab / Shift+Tab | Switch between Overview, Repositories, and CI queue |
-| 1 / 2 / 3 | Jump directly to Overview, Repositories, or CI queue |
-| ↑ / ↓, j / k | Move through the focused list |
-| ← / → on Overview | Switch between repository health and in-flight / waiting panels |
-| Enter on an Overview item | Open its GitHub PR or workflow page |
-| l on a workflow item | Open live workflow logs |
-| Enter on a repository | Open repository detail; use ↑ / ↓ to select a PR |
-| Enter on a selected PR in repository detail | Open the PR; Esc returns to the repository list |
-| Enter on a CI run | Open live workflow logs |
-| a | Open the optional GitHub identity diagnostic (not agent identity) |
+| Tab / Shift+Tab | Switch between Overview, Repositories, CI queue, and In Flight / Waiting (no request) |
+| 1 / 2 / 3 / 4 | Jump directly to the corresponding tab (no request) |
+| ↑ / ↓, j / k | Move through the active tab's list |
+| Enter on a repository | Open repository detail locally; use ↑ / ↓ to select a PR |
+| Enter on a workflow run | Open its log view locally; Space fetches logs |
+| l on a workflow item | Open its log view locally; Space fetches logs |
+| a | Open the optional GitHub identity diagnostic locally; Space fetches its history |
 | Esc | Return from repository or log detail |
 | / | Filter repositories |
-| w | Pause or resume live log refresh |
-| u | Refresh selected workflow logs now |
-| r | Refresh repository and Actions data using normal freshness/ETag behavior |
-| R | Force refresh and bypass cached ETags |
-| C | Clear the local disk cache and fetch a fresh snapshot |
+| Space | Fetch data for the active tab only; in log view, fetch the selected log once |
+| r / R | No network action; use Space to refresh |
+| C | Clear the local cache only; no network action |
 | o | Open the selected GitHub page in a browser |
 | c | Copy the selected repository URL or template output in Repository Health; a ✓ confirmation is shown in the footer |
 | t | Open a hidden paste prompt for the repository copy template; paste any length, use `@@@` for the URL, Ctrl+S to save, Esc to cancel |
@@ -93,15 +82,29 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 
 ## Refresh and network behavior
 
-- Repository metadata, branch heads, open PR/review summaries, and issue counts refresh every 3 minutes.
-- GitHub Actions runs refresh every 5 minutes by default, with at most four concurrent repository requests. Repositories with no push in 14 days are polled every 15 minutes; the selected repository in detail is polled every 60 seconds.
-- The overview does not fetch commit history or expanded branch history. The optional `a` identity diagnostic loads 30-day commit history and sampled feature-branch history on demand, at most four repositories concurrently; that history refreshes every 5 minutes while the diagnostic is open.
-- A selected run's log view refreshes every 15 seconds while live polling is enabled.
-- The UI checks refresh schedules every 15 seconds; this is not a real-time agent-state guarantee.
-- Actions requests use ETags when GitHub provides them. Failed requests use exponential backoff and cached data remains visible. When GitHub reports an exhausted primary/GraphQL budget or a `Retry-After` delay, the API client pauses all queued requests until the reset instead of generating a burst of guaranteed failures.
-- The account overview fetches only one branch-head preview per repository while using GraphQL `totalCount` for the full branch count; complete branch history is fetched only when the optional activity diagnostic is opened. Diagnostic activity counts deduplicate commits by SHA across branches.
+**The application is network-silent until Space is pressed.** This applies to cold starts, warm-cache starts, first display of every tab, tab switches, opening repository detail, and opening a workflow-log view.
 
-Press `r` for an immediate refresh, `R` to bypass cached ETags, or `C` to remove the persisted local snapshot and fetch a fresh one. A manual refresh fetches the repository snapshot first, then refreshes Actions for that snapshot; older in-flight Actions responses are discarded so they cannot overwrite newer list state. Clearing the cache keeps the currently rendered snapshot visible until the replacement fetch succeeds. For multi-machine, near-real-time agent status, use an authenticated event relay; a GitHub-only terminal client cannot observe work that has not produced a GitHub event.
+| User action / view | GitHub requests |
+| --- | ---: |
+| App startup (cold or warm cache) | **0** |
+| Any tab navigation / first tab display | **0** |
+| Overview + Space | GraphQL: one request per page of up to 100 repositories |
+| Repositories + Space | GraphQL: one request per page of up to 100 repositories |
+| CI queue + Space | One Actions REST request per cached repository; max 4 concurrent |
+| In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository |
+| Workflow log view opened | **0** |
+| Workflow log view + Space | One `gh run view --log` operation for the selected run |
+
+For an account with **N accessible repositories**, the expected request counts for a normal Space refresh are:
+
+- Overview: `ceil(N / 100)` GraphQL requests.
+- Repositories: `ceil(N / 100)` GraphQL requests.
+- CI queue with a populated local repository cache: `N` Actions REST requests.
+- In Flight / Waiting: `ceil(N / 100) + N` requests (GraphQL pages plus Actions REST requests).
+
+If the CI queue has no cached repository list, it first discovers repositories with GraphQL, then fetches Actions data. GitHub API pagination is capped at 100 repositories per GraphQL page. Actions requests use ETags when available and are bounded to four concurrent repositories. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
+
+Timer messages never refresh GitHub metadata, Actions runs, or workflow logs. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
 
 ## Agent runtime telemetry (optional)
 
