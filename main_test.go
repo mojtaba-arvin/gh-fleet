@@ -149,13 +149,67 @@ func TestRefreshCommandsAreScopedToTheActiveTab(t *testing.T) {
 	}
 
 	ci := newModelFor(2)
-	if cmds := ci.refreshActiveTab(false); len(cmds) != 2 || !ci.refreshRunsRequested || ci.refreshRunsAfterRepos {
-		t.Fatalf("CI refresh should issue one Actions request per cached repository: commands=%d runsRequested=%v afterRepos=%v", len(cmds), ci.refreshRunsRequested, ci.refreshRunsAfterRepos)
+	if cmds := ci.refreshActiveTab(false); len(cmds) != 1 || !ci.refreshRunsRequested || !ci.refreshRunsAfterRepos {
+		t.Fatalf("CI refresh should fetch a GraphQL snapshot before filtering Actions requests: commands=%d runsRequested=%v afterRepos=%v", len(cmds), ci.refreshRunsRequested, ci.refreshRunsAfterRepos)
 	}
 
 	inFlight := newModelFor(3)
 	if cmds := inFlight.refreshActiveTab(false); len(cmds) != 1 || !inFlight.refreshRunsRequested || !inFlight.refreshRunsAfterRepos {
 		t.Fatalf("In Flight refresh should fetch GraphQL first, then its Actions data: commands=%d runsRequested=%v afterRepos=%v", len(cmds), inFlight.refreshRunsRequested, inFlight.refreshRunsAfterRepos)
+	}
+}
+
+func TestCIRefreshQueuesOnlyRepositoriesWithWorkflowEvidence(t *testing.T) {
+	m := model{
+		refreshRunsAfterRepos: true, refreshRunsRequested: true,
+		busyRuns: map[string]bool{}, queuedRuns: map[string]bool{},
+		retryAt: map[string]time.Time{}, failures: map[string]int{},
+		repos: []repository{
+			{FullName: "acme/has-ci", CIKnown: true, HasCI: true},
+			{FullName: "acme/no-ci", CIKnown: true, HasCI: false, Runs: []run{{Status: "in_progress"}}},
+			{FullName: "acme/legacy-cache", Runs: []run{{Status: "completed"}}},
+		},
+	}
+	updated, cmd := m.Update(reposMsg{login: "acme", repos: m.repos})
+	got := updated.(model)
+	if cmd == nil || got.inFlightRuns != 1 || len(got.runQueue) != 0 {
+		t.Fatalf("CI queue should start only the one known CI repository: cmd=%v inFlight=%d queued=%v", cmd != nil, got.inFlightRuns, got.runQueue)
+	}
+	if got.busyRuns["acme/no-ci"] || got.busyRuns["acme/legacy-cache"] {
+		t.Fatal("repositories without current workflow evidence were queued")
+	}
+}
+
+func TestLatestRunUsesNewestTimestampNotSliceOrder(t *testing.T) {
+	now := time.Now().UTC()
+	repo := repository{Runs: []run{
+		{ID: 10, Status: "in_progress", UpdatedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), CreatedAt: now.Add(-48 * time.Hour).Format(time.RFC3339)},
+		{ID: 11, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-time.Minute).Format(time.RFC3339), CreatedAt: now.Add(-2 * time.Minute).Format(time.RFC3339)},
+	}}
+	latest := latestRun(repo)
+	if latest == nil || latest.ID != 11 {
+		t.Fatalf("latest run = %+v, want newest completed run ID 11", latest)
+	}
+	if got := repoCI(repo); got != "✓ OK" {
+		t.Fatalf("repo CI state = %q, want latest successful run", got)
+	}
+}
+
+func TestStaleInProgressRunsDoNotInflateLiveRunningCounts(t *testing.T) {
+	now := time.Now().UTC()
+	stale := run{ID: 1, Status: "in_progress", UpdatedAt: now.Add(-staleRunningRunAfter - time.Minute).Format(time.RFC3339)}
+	fresh := run{ID: 2, Status: "in_progress", UpdatedAt: now.Add(-time.Minute).Format(time.RFC3339)}
+	if isCurrentRunning(stale, now) {
+		t.Fatal("stale in-progress run was counted as live")
+	}
+	if !isCurrentRunning(fresh, now) {
+		t.Fatal("fresh in-progress run was not counted as live")
+	}
+	if got := runningRuns(repository{Runs: []run{stale, fresh}}); got != 1 {
+		t.Fatalf("running run count = %d, want 1", got)
+	}
+	if got := repoCI(repository{Runs: []run{stale}}); got != "STALE RUN" {
+		t.Fatalf("stale-only repository state = %q, want STALE RUN", got)
 	}
 }
 
