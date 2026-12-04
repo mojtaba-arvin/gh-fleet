@@ -234,7 +234,16 @@ const repoQuery = `query($after:String) {
     repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
       nodes {
         nameWithOwner name url isPrivate isFork stargazerCount forkCount pushedAt
-        defaultBranchRef { name }
+        defaultBranchRef {
+          name
+          target {
+            ... on Commit {
+              checkSuites(last:1) {
+                nodes { status conclusion createdAt updatedAt url app { name } }
+              }
+            }
+          }
+        }
         pullRequests(states:OPEN, first:10, orderBy:{field:UPDATED_AT,direction:DESC}) {
           totalCount
           nodes {
@@ -282,8 +291,20 @@ type repoResponse struct {
 					Stars         int    `json:"stargazerCount"`
 					Forks         int    `json:"forkCount"`
 					PushedAt      string `json:"pushedAt"`
-					Default       *struct {
+					Default *struct {
 						Name string `json:"name"`
+						Target struct {
+							CheckSuites struct {
+								Nodes []struct {
+									Status string `json:"status"`
+									Conclusion string `json:"conclusion"`
+									CreatedAt string `json:"createdAt"`
+									UpdatedAt string `json:"updatedAt"`
+									URL string `json:"url"`
+									App struct { Name string `json:"name"` } `json:"app"`
+								} `json:"nodes"`
+							} `json:"checkSuites"`
+						} `json:"target"`
 					} `json:"defaultBranchRef"`
 					PRs struct {
 						Total int `json:"totalCount"`
@@ -377,6 +398,21 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: time.Now()}
 			if n.Default != nil {
 				r.Default = n.Default.Name
+				for _, suite := range n.Default.Target.CheckSuites.Nodes {
+					status := strings.ToLower(suite.Status)
+					if status == "queued" || status == "requested" || status == "pending" {
+						status = "queued"
+					}
+					r.Runs = append(r.Runs, run{
+						Name: suite.App.Name, Title: suite.App.Name,
+						Status: status, Conclusion: strings.ToLower(suite.Conclusion),
+						CreatedAt: suite.CreatedAt, StartedAt: suite.CreatedAt,
+						UpdatedAt: suite.UpdatedAt, URL: suite.URL,
+					})
+				}
+				if len(r.Runs) > 0 {
+					r.Fetched = time.Now()
+				}
 			}
 			r.PRsTruncated = n.PRs.Page.HasNext
 			for _, p := range n.PRs.Nodes {
@@ -1407,8 +1443,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			for i := range msg.repos {
 				if v, ok := old[msg.repos[i].FullName]; ok {
-					msg.repos[i].Runs = v.Runs
-					msg.repos[i].Fetched = v.Fetched
+					if len(msg.repos[i].Runs) == 0 {
+						msg.repos[i].Runs = v.Runs
+						msg.repos[i].Fetched = v.Fetched
+					}
 					msg.repos[i].Branches = v.Branches
 					msg.repos[i].BranchesFetched = v.BranchesFetched
 					msg.repos[i].Branches = v.Branches
