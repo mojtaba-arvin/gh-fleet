@@ -37,7 +37,7 @@ func TestCIHealthChartShowsCopyableStatusBreakdown(t *testing.T) {
 	}
 }
 
-func TestForceRefreshAndCacheClearKeys(t *testing.T) {
+func TestRefreshKeysNeverStartNetworkRequests(t *testing.T) {
 	dir := t.TempDir()
 	cachePath := filepath.Join(dir, "cache.json")
 	if err := os.WriteFile(cachePath, []byte("cached"), 0600); err != nil {
@@ -55,21 +55,23 @@ func TestForceRefreshAndCacheClearKeys(t *testing.T) {
 	}
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'R', Text: "R"})
 	got := updated.(model)
-	if cmd == nil || !got.busyRepos {
-		t.Fatal("R did not start a force refresh")
+	if cmd != nil || got.busyRepos {
+		t.Fatal("R must not start a network refresh")
 	}
-	if len(client.etags) != 0 || len(client.cache) != 0 {
-		t.Fatalf("force refresh retained ETags/cache: etags=%v cache=%v", client.etags, client.cache)
+	if len(client.etags) != 1 || len(client.cache) != 1 {
+		t.Fatalf("R unexpectedly mutated cache state: etags=%v cache=%v", client.etags, client.cache)
 	}
 
-	got.busyRepos = false
 	updated, cmd = got.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 	got = updated.(model)
-	if cmd == nil || !got.busyRepos {
-		t.Fatal("C did not start a cache-clearing refresh")
+	if cmd != nil || got.busyRepos {
+		t.Fatal("C must clear local cache without starting a network request")
 	}
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("cache file still exists after C: err=%v", err)
+	}
+	if len(client.etags) != 0 || len(client.cache) != 0 {
+		t.Fatalf("C did not clear local ETags/cache: etags=%v cache=%v", client.etags, client.cache)
 	}
 }
 
