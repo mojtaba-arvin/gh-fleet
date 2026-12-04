@@ -1478,12 +1478,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		delete(m.busyRuns, msg.repo)
 		m.inFlightRuns = max(0, m.inFlightRuns-1)
 		if msg.generation != m.refreshGeneration {
-			if !m.refreshRunsAfterRepos {
-				m.queueRun(msg.repo, false)
-			}
-			if cmds := m.drainRunQueue(); len(cmds) > 0 {
-				return m, tea.Batch(cmds...)
-			}
+			// A newer explicit Space refresh superseded this response. Never
+			// requeue it: doing so could fetch CI while another tab is active.
 			return m, nil
 		}
 		if msg.err != nil {
