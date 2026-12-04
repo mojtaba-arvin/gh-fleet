@@ -303,7 +303,7 @@ type repoResponse struct {
 							Type string `json:"type"`
 						} `json:"entries"`
 					} `json:"object"`
-					Default       *struct {
+					Default *struct {
 						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
@@ -3084,7 +3084,9 @@ func (m model) renderCIHealthChart(w int) string {
 			case "failure", "startup_failure", "action_required":
 				failed++
 			case "in_progress":
-				running++
+				if isCurrentRunning(item, time.Now()) {
+					running++
+				}
 			case "queued", "waiting", "requested", "pending":
 				waiting++
 			}
