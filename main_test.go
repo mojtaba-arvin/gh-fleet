@@ -73,10 +73,16 @@ func TestInFlightWaitingIsAnIndependentTab(t *testing.T) {
 	}}}
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	m = updated.(model)
-	if cmd != nil { t.Fatal("list navigation issued a request") }
-	if m.inFlightCursor != 1 { t.Fatalf("in-flight cursor = %d, want 1", m.inFlightCursor) }
+	if cmd != nil {
+		t.Fatal("list navigation issued a request")
+	}
+	if m.inFlightCursor != 1 {
+		t.Fatalf("in-flight cursor = %d, want 1", m.inFlightCursor)
+	}
 	selected := m.selectedInFlight()
-	if selected == nil || selected.Kind != "REVIEW" { t.Fatalf("selected item = %+v, want requested review", selected) }
+	if selected == nil || selected.Kind != "REVIEW" {
+		t.Fatalf("selected item = %+v, want requested review", selected)
+	}
 	if strings.Contains((model{width: 120, height: 30, repos: m.repos}).overviewView(), "IN FLIGHT / WAITING") {
 		t.Fatal("Overview still contains the in-flight panel")
 	}
@@ -896,12 +902,16 @@ func TestOverviewHasNoInFlightPanelAndHighlightsCIIdleRepositories(t *testing.T)
 	}
 	updated, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	m = updated.(model)
-	if cmd != nil || m.focus != 0 { t.Fatalf("left navigation focus=%d cmd=%v; want Overview", m.focus, cmd != nil) }
+	if cmd != nil || m.focus != 0 {
+		t.Fatalf("left navigation focus=%d cmd=%v; want Overview", m.focus, cmd != nil)
+	}
 	view := strings.Join(m.renderAttentionRows(118, 10), "\n")
 	if !strings.Contains(view, activeStyle.Render("acme/newer")) || !strings.Contains(view, activeStyle.Render("acme/older")) {
 		t.Fatalf("recently pushed repositories are not highlighted in repository health:\n%s", view)
 	}
-	if strings.Contains(m.viewContent(), "IN FLIGHT / WAITING") { t.Fatal("Overview still renders the in-flight panel") }
+	if strings.Contains(m.viewContent(), "IN FLIGHT / WAITING") {
+		t.Fatal("Overview still renders the in-flight panel")
+	}
 }
 
 func TestRightShiftCapabilityIsDetectedOrTimesOutCleanly(t *testing.T) {
