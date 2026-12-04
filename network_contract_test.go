@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -15,15 +14,17 @@ import (
 
 func TestStartupAndTabNavigationIssueNoGitHubRequests(t *testing.T) {
 	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-
 	client := &apiClient{
 		token: "test",
-		http:  server.Client(),
+		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests.Add(1)
+			return &http.Response{
+				StatusCode: http.StatusNoContent,
+				Header: make(http.Header),
+				Body: io.NopCloser(strings.NewReader("")),
+				Request: req,
+			}, nil
+		})},
 		etags: map[string]string{},
 		cache: map[string][]run{},
 	}
