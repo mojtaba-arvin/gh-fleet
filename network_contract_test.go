@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -23,7 +24,8 @@ func TestStartupAndTabNavigationIssueNoGitHubRequests(t *testing.T) {
 		etags: map[string]string{},
 		cache: map[string][]run{},
 	}
-	m := model{api: client, animationEnabled: false, agentTasks: map[string]agentTask{}}
+	m := newModel(client, filepath.Join(t.TempDir(), "cache.json"))
+	m.animationEnabled = false
 
 	if cmd := m.Init(); cmd == nil {
 		t.Fatal("Init should retain its local keyboard-capability timeout")
