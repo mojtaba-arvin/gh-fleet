@@ -128,6 +128,37 @@ func TestStaleActionsResponseDoesNotStartRequestsForAnotherTab(t *testing.T) {
 	}
 }
 
+func TestRefreshCommandsAreScopedToTheActiveTab(t *testing.T) {
+	newModelFor := func(focus int) model {
+		return model{
+			api: &apiClient{}, focus: focus,
+			repos: []repository{{FullName: "acme/one"}, {FullName: "acme/two"}},
+			busyRuns: map[string]bool{}, queuedRuns: map[string]bool{},
+			retryAt: map[string]time.Time{}, failures: map[string]int{},
+		}
+	}
+
+	overview := newModelFor(0)
+	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || overview.refreshRunsRequested || overview.refreshRunsAfterRepos {
+		t.Fatalf("Overview refresh should issue only its GraphQL snapshot: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
+	}
+
+	repositories := newModelFor(1)
+	if cmds := repositories.refreshActiveTab(false); len(cmds) != 1 || repositories.refreshRunsRequested || repositories.refreshRunsAfterRepos {
+		t.Fatalf("Repositories refresh should issue only its GraphQL snapshot: commands=%d runsRequested=%v afterRepos=%v", len(cmds), repositories.refreshRunsRequested, repositories.refreshRunsAfterRepos)
+	}
+
+	ci := newModelFor(2)
+	if cmds := ci.refreshActiveTab(false); len(cmds) != 2 || !ci.refreshRunsRequested || ci.refreshRunsAfterRepos {
+		t.Fatalf("CI refresh should issue one Actions request per cached repository: commands=%d runsRequested=%v afterRepos=%v", len(cmds), ci.refreshRunsRequested, ci.refreshRunsAfterRepos)
+	}
+
+	inFlight := newModelFor(3)
+	if cmds := inFlight.refreshActiveTab(false); len(cmds) != 1 || !inFlight.refreshRunsRequested || !inFlight.refreshRunsAfterRepos {
+		t.Fatalf("In Flight refresh should fetch GraphQL first, then its Actions data: commands=%d runsRequested=%v afterRepos=%v", len(cmds), inFlight.refreshRunsRequested, inFlight.refreshRunsAfterRepos)
+	}
+}
+
 func TestNumberKeysJumpToPrimaryViews(t *testing.T) {
 	m := model{width: 120, height: 30}
 	for _, tc := range []struct {
