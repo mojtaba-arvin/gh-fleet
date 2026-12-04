@@ -167,7 +167,7 @@ func TestCIRefreshQueuesOnlyRepositoriesWithWorkflowEvidence(t *testing.T) {
 		repos: []repository{
 			{FullName: "acme/has-ci", CIKnown: true, HasCI: true},
 			{FullName: "acme/no-ci", CIKnown: true, HasCI: false, Runs: []run{{Status: "in_progress"}}},
-			{FullName: "acme/legacy-cache", Runs: []run{{Status: "completed"}}},
+			{FullName: "acme/legacy-cache", CIKnown: true, HasCI: false, Runs: []run{{Status: "completed"}}},
 		},
 	}
 	updated, cmd := m.Update(reposMsg{login: "acme", repos: m.repos})
