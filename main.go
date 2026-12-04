@@ -291,17 +291,19 @@ type repoResponse struct {
 					Stars         int    `json:"stargazerCount"`
 					Forks         int    `json:"forkCount"`
 					PushedAt      string `json:"pushedAt"`
-					Default *struct {
-						Name string `json:"name"`
+					Default       *struct {
+						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
 								Nodes []struct {
-									Status string `json:"status"`
+									Status     string `json:"status"`
 									Conclusion string `json:"conclusion"`
-									CreatedAt string `json:"createdAt"`
-									UpdatedAt string `json:"updatedAt"`
-									URL string `json:"url"`
-									App struct { Name string `json:"name"` } `json:"app"`
+									CreatedAt  string `json:"createdAt"`
+									UpdatedAt  string `json:"updatedAt"`
+									URL        string `json:"url"`
+									App        struct {
+										Name string `json:"name"`
+									} `json:"app"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
 						} `json:"target"`
