@@ -31,7 +31,7 @@ True agent lifecycle state requires explicit events from the agent runner/orches
 ## Requirements
 
 - GitHub CLI installed and authenticated with gh auth login.
-- Go 1.25 or newer to build or install from source.
+- Go 1.26 or newer to build or install from source.
 - A terminal with at least 80 columns is recommended for the side-by-side overview. The layout stacks vertically at narrower widths and supports terminals down to 40 columns.
 
 The authenticated GitHub CLI account needs access to the repositories and Actions data you want to monitor.
