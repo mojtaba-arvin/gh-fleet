@@ -67,8 +67,8 @@ func TestNarrowDashboardShowsOperatorAttentionAndReviewQueue(t *testing.T) {
 func TestInFlightWaitingIsAnIndependentTab(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, focus: 3, repos: []repository{{
-		FullName: "acme/ops",
-		Runs: []run{{ID: 41, Name: "unit-tests", Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)}},
+		FullName:     "acme/ops",
+		Runs:         []run{{ID: 41, Name: "unit-tests", Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)}},
 		PullRequests: []pullRequestSummary{{Number: 22, Title: "Tighten permissions", ReviewDecision: "REVIEW_REQUIRED", RequestedReviewers: []string{"reviewer-a"}, UpdatedAt: now.Add(-time.Hour).Format(time.RFC3339)}},
 	}}}
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
