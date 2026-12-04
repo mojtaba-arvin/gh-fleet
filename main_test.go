@@ -110,6 +110,24 @@ func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
 	}
 }
 
+func TestStaleActionsResponseDoesNotStartRequestsForAnotherTab(t *testing.T) {
+	m := model{
+		refreshGeneration: 2,
+		busyRuns: map[string]bool{"acme/api": true},
+		queuedRuns: map[string]bool{},
+		runQueue: []string{"acme/other"},
+		inFlightRuns: 1,
+	}
+	updated, cmd := m.Update(runsMsg{repo: "acme/api", generation: 1})
+	got := updated.(model)
+	if cmd != nil {
+		t.Fatal("stale Actions response started another request after a newer tab refresh")
+	}
+	if len(got.runQueue) != 1 || got.runQueue[0] != "acme/other" {
+		t.Fatalf("stale response changed the pending queue: %v", got.runQueue)
+	}
+}
+
 func TestNumberKeysJumpToPrimaryViews(t *testing.T) {
 	m := model{width: 120, height: 30}
 	for _, tc := range []struct {
