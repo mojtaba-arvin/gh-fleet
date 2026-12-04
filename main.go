@@ -104,6 +104,9 @@ type run struct {
 type repository struct {
 	FullName          string               `json:"full_name"`
 	Name              string               `json:"name"`
+	WorkflowCount     int                  `json:"workflow_count,omitempty"`
+	HasCI             bool                 `json:"has_ci"`
+	CIKnown           bool                 `json:"ci_known,omitempty"`
 	URL               string               `json:"url"`
 	Private           bool                 `json:"private"`
 	Fork              bool                 `json:"fork"`
@@ -234,6 +237,9 @@ const repoQuery = `query($after:String) {
     repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
       nodes {
         nameWithOwner name url isPrivate isFork stargazerCount forkCount pushedAt
+        object(expression:"HEAD:.github/workflows") {
+          ... on Tree { entries { name type } }
+        }
         defaultBranchRef {
           name
           target {
@@ -291,7 +297,13 @@ type repoResponse struct {
 					Stars         int    `json:"stargazerCount"`
 					Forks         int    `json:"forkCount"`
 					PushedAt      string `json:"pushedAt"`
-					Default       *struct {
+					WorkflowFiles struct {
+						Entries []struct {
+							Name string `json:"name"`
+							Type string `json:"type"`
+						} `json:"entries"`
+					} `json:"object"`
+					Default *struct {
 						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
@@ -397,10 +409,18 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 		}
 		login = result.Data.Viewer.Login
 		for _, n := range result.Data.Viewer.Repositories.Nodes {
-			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: time.Now()}
+			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: time.Now(), CIKnown: true}
+			for _, entry := range n.WorkflowFiles.Entries {
+				name := strings.ToLower(entry.Name)
+				if entry.Type == "blob" && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
+					r.WorkflowCount++
+				}
+			}
+			r.HasCI = r.WorkflowCount > 0
 			if n.Default != nil {
 				r.Default = n.Default.Name
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
+					r.HasCI = true
 					status := strings.ToLower(suite.Status)
 					if status == "queued" || status == "requested" || status == "pending" {
 						status = "queued"
@@ -1450,13 +1470,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			for i := range msg.repos {
 				if v, ok := old[msg.repos[i].FullName]; ok {
-					if len(msg.repos[i].Runs) == 0 {
+					if msg.repos[i].HasCI && len(msg.repos[i].Runs) == 0 && len(v.Runs) > 0 {
 						msg.repos[i].Runs = v.Runs
 						msg.repos[i].Fetched = v.Fetched
 					}
 					msg.repos[i].Branches = v.Branches
 					msg.repos[i].BranchesFetched = v.BranchesFetched
-					msg.repos[i].Branches = v.Branches
 					msg.repos[i].BranchHistoryDays = v.BranchHistoryDays
 					msg.repos[i].Commits = v.Commits
 					msg.repos[i].CommitHistoryDays = v.CommitHistoryDays
@@ -1472,7 +1491,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.refreshRunsAfterRepos {
 				m.refreshRunsAfterRepos = false
 				for _, r := range m.repos {
-					m.queueRun(r.FullName, false)
+					if repoHasCI(r) {
+						delete(m.retryAt, "runs:"+r.FullName)
+						m.queueRun(r.FullName, false)
+					}
 				}
 				if cmds := m.drainRunQueue(); len(cmds) > 0 {
 					return m, tea.Batch(cmds...)
@@ -1490,7 +1512,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// CI or In Flight / Waiting, use this completion slot to drain only
 			// the queue already created by that refresh.
 			if m.refreshRunsRequested {
-				if m.repoByName(msg.repo) != nil {
+				if repo := m.repoByName(msg.repo); repo != nil && repoHasCI(*repo) {
 					m.queueRun(msg.repo, false)
 				}
 				if cmds := m.drainRunQueue(); len(cmds) > 0 {
@@ -1636,7 +1658,7 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		m.api.cache = make(map[string][]run)
 		m.api.mu.Unlock()
 	}
-	if m.focus == 0 || m.focus == 1 || m.focus == 3 || len(m.repos) == 0 {
+	if m.focus == 0 || m.focus == 1 || m.focus == 2 || m.focus == 3 {
 		if m.busyRepos {
 			m.lastErr = "Refresh already in progress"
 			return nil
@@ -1650,19 +1672,6 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
 		return []tea.Cmd{fetchReposCmd(m.api)}
-	}
-	if m.focus == 2 {
-		m.refreshGeneration++
-		m.refreshRunsAfterRepos = false
-		m.refreshRunsRequested = true
-		m.runQueue = nil
-		m.queuedRuns = make(map[string]bool)
-		for _, repo := range m.repos {
-			delete(m.retryAt, "runs:"+repo.FullName)
-			m.queueRun(repo.FullName, false)
-		}
-		m.lastErr = "Refreshing CI queue…"
-		return m.drainRunQueue()
 	}
 	return nil
 }
@@ -1819,6 +1828,14 @@ func (m *model) openRunLogs(repo string, id int64) {
 	m.logOffset = 0
 }
 
+func repoHasCI(repo repository) bool {
+	if repo.CIKnown {
+		return repo.HasCI
+	}
+	// Backward compatibility for cache files written before CI capability tracking.
+	return repo.WorkflowCount > 0 || len(repo.Runs) > 0
+}
+
 func (m *model) queueRun(name string, priority bool) {
 	if m.busyRuns[name] || m.queuedRuns[name] {
 		return
@@ -1939,7 +1956,8 @@ func (m model) visibleRuns() []runRef {
 			}
 		}
 		for _, v := range r.Runs {
-			if !isActive(v) && !(v.Status == "completed" && v.Conclusion == "failure" && time.Since(parseTime(v.UpdatedAt)) <= 24*time.Hour) {
+			if (v.Status == "in_progress" && !isCurrentRunning(v, time.Now())) ||
+				(!isActive(v) && !(v.Status == "completed" && v.Conclusion == "failure" && time.Since(parseTime(v.UpdatedAt)) <= 24*time.Hour)) {
 				continue
 			}
 			out = append(out, runRef{r.FullName, m.repoLabel(&r), v})
@@ -1989,16 +2007,38 @@ func repoPriority(r *repository) int {
 func latestRepoDate(r repository) time.Time {
 	return parseTime(r.PushedAt)
 }
+func runUpdatedAt(item run) time.Time {
+	if updated := parseTime(item.UpdatedAt); !updated.IsZero() {
+		return updated
+	}
+	return parseTime(item.CreatedAt)
+}
+
+// latestRun selects by timestamps rather than trusting API or cache slice order.
 func latestRun(r repository) *run {
-	for i := range r.Runs {
-		if r.Runs[i].Status != "completed" {
-			return &r.Runs[i]
+	if len(r.Runs) == 0 {
+		return nil
+	}
+	latest := 0
+	for i := 1; i < len(r.Runs); i++ {
+		candidate, current := runUpdatedAt(r.Runs[i]), runUpdatedAt(r.Runs[latest])
+		if candidate.After(current) || (candidate.Equal(current) && r.Runs[i].ID > r.Runs[latest].ID) {
+			latest = i
 		}
 	}
-	if len(r.Runs) > 0 {
-		return &r.Runs[0]
+	return &r.Runs[latest]
+}
+
+const staleRunningRunAfter = 24 * time.Hour
+
+// isCurrentRunning excludes old in_progress records that can linger in a warm cache
+// or remain stuck in GitHub; they must not inflate live running counters.
+func isCurrentRunning(item run, now time.Time) bool {
+	if item.Status != "in_progress" {
+		return false
 	}
-	return nil
+	updated := runUpdatedAt(item)
+	return updated.IsZero() || now.Sub(updated) <= staleRunningRunAfter
 }
 func runPriority(r run) int {
 	if r.Status == "in_progress" {
@@ -2016,8 +2056,9 @@ func isActive(r run) bool { return r.Status != "completed" && r.Status != "" }
 
 func runningRuns(r repository) int {
 	n := 0
+	now := time.Now()
 	for _, item := range r.Runs {
-		if item.Status == "in_progress" {
+		if isCurrentRunning(item, now) {
 			n++
 		}
 	}
@@ -3043,7 +3084,9 @@ func (m model) renderCIHealthChart(w int) string {
 			case "failure", "startup_failure", "action_required":
 				failed++
 			case "in_progress":
-				running++
+				if isCurrentRunning(item, time.Now()) {
+					running++
+				}
 			case "queued", "waiting", "requested", "pending":
 				waiting++
 			}
@@ -3192,7 +3235,7 @@ func (m model) renderMetrics(w int) string {
 			active++
 		}
 		for _, item := range repo.Runs {
-			if item.Status == "in_progress" {
+			if isCurrentRunning(item, time.Now()) {
 				running++
 			}
 			if queuedRun(item) {
@@ -3309,7 +3352,7 @@ func (m model) runningCI() int {
 	n := 0
 	for _, repo := range m.repos {
 		for _, item := range repo.Runs {
-			if item.Status == "in_progress" {
+			if isCurrentRunning(item, time.Now()) {
 				n++
 			}
 		}
@@ -3406,7 +3449,7 @@ func repoStateStyle(state string) lipgloss.Style {
 func repoCI(repo repository) string {
 	running, waiting := 0, 0
 	for _, item := range repo.Runs {
-		if item.Status == "in_progress" {
+		if isCurrentRunning(item, time.Now()) {
 			running++
 		}
 		if queuedRun(item) {
@@ -3422,6 +3465,9 @@ func repoCI(repo repository) string {
 		return fmt.Sprintf("%d WAITING", waiting)
 	}
 	if latest := latestRun(repo); latest != nil {
+		if latest.Status == "in_progress" && !isCurrentRunning(*latest, time.Now()) {
+			return "STALE RUN"
+		}
 		switch latest.Conclusion {
 		case "success":
 			return "✓ OK"
