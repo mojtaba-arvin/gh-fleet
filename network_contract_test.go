@@ -20,9 +20,9 @@ func TestStartupAndTabNavigationIssueNoGitHubRequests(t *testing.T) {
 			requests.Add(1)
 			return &http.Response{
 				StatusCode: http.StatusNoContent,
-				Header: make(http.Header),
-				Body: io.NopCloser(strings.NewReader("")),
-				Request: req,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader("")),
+				Request:    req,
 			}, nil
 		})},
 		etags: map[string]string{},
