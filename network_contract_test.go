@@ -19,7 +19,7 @@ func TestStartupAndTabNavigationIssueNoGitHubRequests(t *testing.T) {
 
 	client := &apiClient{
 		token: "test",
-		http: server.Client(),
+		http:  server.Client(),
 		etags: map[string]string{},
 		cache: map[string][]run{},
 	}
