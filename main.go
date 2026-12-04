@@ -1486,6 +1486,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// CI or In Flight / Waiting, use this completion slot to drain only
 			// the queue already created by that refresh.
 			if m.refreshRunsRequested {
+				if m.repoByName(msg.repo) != nil {
+					m.queueRun(msg.repo, false)
+				}
 				if cmds := m.drainRunQueue(); len(cmds) > 0 {
 					return m, tea.Batch(cmds...)
 				}
