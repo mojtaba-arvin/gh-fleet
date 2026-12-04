@@ -113,10 +113,10 @@ func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
 func TestStaleActionsResponseDoesNotStartRequestsForAnotherTab(t *testing.T) {
 	m := model{
 		refreshGeneration: 2,
-		busyRuns: map[string]bool{"acme/api": true},
-		queuedRuns: map[string]bool{},
-		runQueue: []string{"acme/other"},
-		inFlightRuns: 1,
+		busyRuns:          map[string]bool{"acme/api": true},
+		queuedRuns:        map[string]bool{},
+		runQueue:          []string{"acme/other"},
+		inFlightRuns:      1,
 	}
 	updated, cmd := m.Update(runsMsg{repo: "acme/api", generation: 1})
 	got := updated.(model)
