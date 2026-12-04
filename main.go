@@ -771,6 +771,7 @@ type model struct {
 	configPath                string
 	refreshGeneration         uint64
 	refreshRunsAfterRepos     bool
+	refreshRunsRequested      bool
 	attentionCursor           int
 	overviewPane              int // 0: repository health, 1: in flight / waiting
 	inFlightCursor            int
@@ -1472,14 +1473,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if cmds := m.drainRunQueue(); len(cmds) > 0 {
 					return m, tea.Batch(cmds...)
 				}
+				if m.inFlightRuns == 0 {
+					m.refreshRunsRequested = false
+				}
 			}
 		}
 	case runsMsg:
 		delete(m.busyRuns, msg.repo)
 		m.inFlightRuns = max(0, m.inFlightRuns-1)
 		if msg.generation != m.refreshGeneration {
-			// A newer explicit Space refresh superseded this response. Never
-			// requeue it: doing so could fetch CI while another tab is active.
+			// Discard the stale result. If the newer explicit refresh is for
+			// CI or In Flight / Waiting, use this completion slot to drain only
+			// the queue already created by that refresh.
+			if m.refreshRunsRequested {
+				if cmds := m.drainRunQueue(); len(cmds) > 0 {
+					return m, tea.Batch(cmds...)
+				}
+				if len(m.runQueue) == 0 && m.inFlightRuns == 0 {
+					m.refreshRunsRequested = false
+				}
+			}
 			return m, nil
 		}
 		if msg.err != nil {
@@ -1497,6 +1510,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if cmds := m.drainRunQueue(); len(cmds) > 0 {
 			return m, tea.Batch(cmds...)
+		}
+		if len(m.runQueue) == 0 && m.inFlightRuns == 0 {
+			m.refreshRunsRequested = false
 		}
 	case branchesMsg:
 		delete(m.busyBranches, msg.repo)
@@ -1622,6 +1638,7 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		m.runQueue = nil
 		m.queuedRuns = make(map[string]bool)
 		m.refreshRunsAfterRepos = m.focus == 2 || m.focus == 3
+		m.refreshRunsRequested = m.focus == 2 || m.focus == 3
 		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
@@ -1630,6 +1647,7 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 	if m.focus == 2 {
 		m.refreshGeneration++
 		m.refreshRunsAfterRepos = false
+		m.refreshRunsRequested = true
 		m.runQueue = nil
 		m.queuedRuns = make(map[string]bool)
 		for _, repo := range m.repos {
