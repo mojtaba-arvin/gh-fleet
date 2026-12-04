@@ -30,12 +30,12 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY HEALTH", "CI FAILED", "IN FLIGHT / WAITING"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY HEALTH", "CI FAILED"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
 	}
-	for _, unwanted := range []string{"COMMITS · 30D", "CONTRIBUTORS", "ACTOR / AGENT", "2 commits"} {
+	for _, unwanted := range []string{"COMMITS · 30D", "CONTRIBUTORS", "ACTOR / AGENT", "2 commits", "IN FLIGHT / WAITING"} {
 		if strings.Contains(view, unwanted) {
 			t.Errorf("operator overview still foregrounds %q:\n%s", unwanted, view)
 		}
@@ -57,57 +57,34 @@ func TestNarrowDashboardShowsOperatorAttentionAndReviewQueue(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOSITORY HEALTH", "IN FLIGHT / WAITING", "REVIEW", "reviewer-a"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOSITORY HEALTH"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("narrow operator dashboard does not contain %q:\n%s", want, view)
 		}
 	}
 }
 
-func TestOverviewPanelsCanBeFocusedAndNavigated(t *testing.T) {
+func TestInFlightWaitingIsAnIndependentTab(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{
-		width: 120, height: 30,
-		repos: []repository{{
-			FullName: "acme/ops",
-			Runs: []run{{
-				ID: 41, Name: "unit-tests", Status: "in_progress",
-				StartedAt: now.Add(-time.Minute).Format(time.RFC3339),
-				URL:       "https://github.com/acme/ops/actions/runs/41",
-			}},
-			PullRequests: []pullRequestSummary{{
-				Number: 22, Title: "Tighten permissions", ReviewDecision: "REVIEW_REQUIRED",
-				RequestedReviewers: []string{"reviewer-a"},
-				UpdatedAt:          now.Add(-time.Hour).Format(time.RFC3339),
-				URL:                "https://github.com/acme/ops/pull/22",
-			}},
-		}},
-	}
-
-	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m := model{width: 120, height: 30, focus: 3, repos: []repository{{
+		FullName: "acme/ops",
+		Runs: []run{{ID: 41, Name: "unit-tests", Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)}},
+		PullRequests: []pullRequestSummary{{Number: 22, Title: "Tighten permissions", ReviewDecision: "REVIEW_REQUIRED", RequestedReviewers: []string{"reviewer-a"}, UpdatedAt: now.Add(-time.Hour).Format(time.RFC3339)}},
+	}}}
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	m = updated.(model)
-	if m.overviewPane != 1 {
-		t.Fatalf("right arrow selected overview pane %d, want in-flight pane 1", m.overviewPane)
-	}
-	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-	m = updated.(model)
-	if m.inFlightCursor != 1 {
-		t.Fatalf("down arrow moved in-flight cursor to %d, want 1", m.inFlightCursor)
-	}
+	if cmd != nil { t.Fatal("list navigation issued a request") }
+	if m.inFlightCursor != 1 { t.Fatalf("in-flight cursor = %d, want 1", m.inFlightCursor) }
 	selected := m.selectedInFlight()
-	if selected == nil || selected.Kind != "REVIEW" {
-		t.Fatalf("selected in-flight item = %+v, want requested-review item", selected)
-	}
-	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	m = updated.(model)
-	if m.overviewPane != 0 {
-		t.Fatalf("left arrow selected overview pane %d, want attention pane 0", m.overviewPane)
+	if selected == nil || selected.Kind != "REVIEW" { t.Fatalf("selected item = %+v, want requested review", selected) }
+	if strings.Contains((model{width: 120, height: 30, repos: m.repos}).overviewView(), "IN FLIGHT / WAITING") {
+		t.Fatal("Overview still contains the in-flight panel")
 	}
 }
 
 func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
 	m := model{
-		width: 120, height: 30, focus: 0, overviewPane: 1,
+		width: 120, height: 30, focus: 3,
 		repos: []repository{{FullName: "acme/ops", Runs: []run{{
 			ID: 41, Name: "unit-tests", Status: "in_progress",
 			URL: "https://github.com/acme/ops/actions/runs/41",
@@ -118,8 +95,12 @@ func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
 	if !got.logMode || got.logRepo != "acme/ops" || got.logRun != 41 {
 		t.Fatalf("l did not open logs for the selected workflow: %+v", got)
 	}
-	if cmd == nil {
-		t.Fatal("opening workflow logs did not request log data")
+	if cmd != nil {
+		t.Fatal("opening workflow logs must be local navigation")
+	}
+	updated, cmd = got.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if cmd == nil || !updated.(model).logBusy {
+		t.Fatal("Space in the log view must explicitly request log data")
 	}
 }
 
@@ -128,7 +109,7 @@ func TestNumberKeysJumpToPrimaryViews(t *testing.T) {
 	for _, tc := range []struct {
 		key  rune
 		view int
-	}{{'1', 0}, {'2', 1}, {'3', 2}} {
+	}{{'1', 0}, {'2', 1}, {'3', 2}, {'4', 3}} {
 		updated, _ := m.Update(tea.KeyPressMsg{Code: tc.key, Text: string(tc.key)})
 		m = updated.(model)
 		if m.focus != tc.view {
@@ -715,11 +696,11 @@ func TestOverviewHealthSelectionMovesRepositoryCursor(t *testing.T) {
 	if m.cursor != 1 {
 		t.Fatalf("health panel cursor = %d, want repository cursor 1", m.cursor)
 	}
-	m.overviewPane = 1
+	m.focus = 3
 	m.inFlightCursor = 0
 	m.move(1)
-	if m.cursor != 1 {
-		t.Fatalf("in-flight navigation changed repository cursor: %d", m.cursor)
+	if m.inFlightCursor != 0 {
+		t.Fatalf("in-flight navigation changed the cursor unexpectedly: %d", m.inFlightCursor)
 	}
 }
 
@@ -902,29 +883,25 @@ func TestViewRequestsRightShiftKeyEvents(t *testing.T) {
 	}
 }
 
-func TestOverviewHasTwoPanesAndHighlightsCIIdleRepositories(t *testing.T) {
+func TestOverviewHasNoInFlightPanelAndHighlightsCIIdleRepositories(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, repos: []repository{
 		{FullName: "acme/older", URL: "https://github.com/acme/older", PushedAt: now.Add(-time.Hour).Format(time.RFC3339)},
 		{FullName: "acme/newer", URL: "https://github.com/acme/newer", PushedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
 	}}
-	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	m = updated.(model)
-	if m.overviewPane != 1 {
-		t.Fatalf("right navigation selected pane %d, want in-flight pane 1", m.overviewPane)
+	if cmd != nil || m.focus != 1 {
+		t.Fatalf("right navigation focus=%d cmd=%v; want local switch to Repositories", m.focus, cmd != nil)
 	}
-	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	updated, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	m = updated.(model)
-	if m.overviewPane != 0 {
-		t.Fatalf("right navigation did not wrap to repository health: %d", m.overviewPane)
-	}
+	if cmd != nil || m.focus != 0 { t.Fatalf("left navigation focus=%d cmd=%v; want Overview", m.focus, cmd != nil) }
 	view := strings.Join(m.renderAttentionRows(118, 10), "\n")
 	if !strings.Contains(view, activeStyle.Render("acme/newer")) || !strings.Contains(view, activeStyle.Render("acme/older")) {
 		t.Fatalf("recently pushed repositories are not highlighted in repository health:\n%s", view)
 	}
-	if view := m.viewContent(); strings.Contains(view, "RECENT PUSHES") || strings.Contains(view, "PUSHED ≤3D") {
-		t.Fatalf("overview still renders the removed idle panel:\n%s", view)
-	}
+	if strings.Contains(m.viewContent(), "IN FLIGHT / WAITING") { t.Fatal("Overview still renders the in-flight panel") }
 }
 
 func TestRightShiftCapabilityIsDetectedOrTimesOutCleanly(t *testing.T) {
