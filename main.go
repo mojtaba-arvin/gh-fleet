@@ -1366,6 +1366,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case 2:
 				m.runCursor = 0
+			case 3:
+				m.inFlightCursor = 0
 			}
 		case "end", "G":
 			switch m.focus {
@@ -1386,6 +1388,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case 2:
 				m.runCursor = max(0, len(m.visibleRuns())-1)
+			case 3:
+				m.inFlightCursor = max(0, len(m.inFlightItems())-1)
 			}
 		case "backspace":
 			// Search input is handled above while filter mode is active.
