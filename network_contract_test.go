@@ -30,6 +30,7 @@ func TestStartupAndTabNavigationIssueNoGitHubRequests(t *testing.T) {
 	}
 	m := newModel(client, filepath.Join(t.TempDir(), "cache.json"))
 	m.animationEnabled = false
+	m.agentEventsPath = ""
 
 	if cmd := m.Init(); cmd == nil {
 		t.Fatal("Init should retain its local keyboard-capability timeout")
