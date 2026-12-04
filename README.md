@@ -91,7 +91,7 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 | Overview + Space | GraphQL: one request per page of up to 100 repositories |
 | Repositories + Space | GraphQL: one request per page of up to 100 repositories |
 | CI queue + Space | One GraphQL repository snapshot, then one Actions REST request per repository with detected CI; max 4 concurrent |
-| In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository |
+| In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository with detected CI |
 | Workflow log view opened | **0** |
 | Workflow log view + Space | One `gh run view --log` operation for the selected run |
 
