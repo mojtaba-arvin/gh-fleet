@@ -3080,7 +3080,7 @@ func fallback(value, otherwise string) string {
 }
 
 func (m model) renderHeader(w int) string {
-	state := "SYNCING"
+	state := "READY · PRESS SPACE"
 	if m.busyRepos && len(m.repos) > 0 {
 		state = "CACHE · REFRESHING"
 	} else if m.busyRepos {
@@ -3116,9 +3116,9 @@ func (m model) renderHeader(w int) string {
 		agentLine = "\n" + fit(agentStyle.Render(m.agentRuntimeNotice()), w)
 	}
 	if w < 70 {
-		smallState := "● SYNCING"
+		smallState := "● READY · SPACE"
 		if m.animationEnabled {
-			smallState = spinnerFrames[m.animationFrame] + " SYNCING"
+			smallState = pulseFrames[m.animationFrame%len(pulseFrames)] + " READY · SPACE"
 		}
 		smallStyle := lipgloss.NewStyle().Foreground(spinnerColors[m.animationFrame]).Bold(true)
 		if !m.lastRepos.IsZero() {
