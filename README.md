@@ -90,7 +90,7 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 | Any tab navigation / first tab display | **0** |
 | Overview + Space | GraphQL: one request per page of up to 100 repositories |
 | Repositories + Space | GraphQL: one request per page of up to 100 repositories |
-| CI queue + Space | One Actions REST request per cached repository; max 4 concurrent |
+| CI queue + Space | One GraphQL repository snapshot, then one Actions REST request per repository with detected CI; max 4 concurrent |
 | In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository |
 | Workflow log view opened | **0** |
 | Workflow log view + Space | One `gh run view --log` operation for the selected run |
@@ -99,10 +99,10 @@ For an account with **N accessible repositories**, the expected request counts f
 
 - Overview: `ceil(N / 100)` GraphQL requests.
 - Repositories: `ceil(N / 100)` GraphQL requests.
-- CI queue with a populated local repository cache: `N` Actions REST requests.
-- In Flight / Waiting: `ceil(N / 100) + N` requests (GraphQL pages plus Actions REST requests).
+- CI queue: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for the `W` repositories with detected workflows or check suites).
+- In Flight / Waiting: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for repositories with detected CI).
 
-If the CI queue has no cached repository list, it first discovers repositories with GraphQL, then fetches Actions data. GitHub API pagination is capped at 100 repositories per GraphQL page. Actions requests use ETags when available and are bounded to four concurrent repositories. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
+Every CI refresh first fetches a GraphQL repository snapshot (one request per 100-repository page). That snapshot detects workflow files under `.github/workflows` and check-suite evidence; only repositories with CI evidence receive Actions requests. Legacy cache entries are not treated as CI evidence after a fresh snapshot. GitHub API pagination is capped at 100 repositories per GraphQL page. Actions requests use ETags when available and are bounded to four concurrent repositories. Stale `in_progress` records older than 24 hours are shown as stale rather than counted as currently running; latest CI state is selected by timestamps, never slice order. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
 
 Timer messages never refresh GitHub metadata, Actions runs, or workflow logs. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
 
