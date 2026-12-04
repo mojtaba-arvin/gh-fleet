@@ -1218,22 +1218,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc", "backspace", "delete", "a":
 				m.agentWorkloadMode = false
 			case "r":
-				var cmds []tea.Cmd
-				if !m.busyCommitHistory && len(m.repos) > 0 {
-					m.busyCommitHistory = true
-					cmds = append(cmds, fetchCommitHistoryCmd(m.api, m.repos))
-				}
-				if !m.busyBranchHistory && len(m.repos) > 0 {
-					m.busyBranchHistory = true
-					cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
-				}
-				for _, repo := range m.repos {
-					m.queueRun(repo.FullName, false)
-				}
-				cmds = append(cmds, m.drainRunQueue()...)
-				if len(cmds) > 0 {
-					return m, tea.Batch(cmds...)
-				}
+				m.lastErr = "No request sent. Press Space to refresh this diagnostic view."
 			case "up", "k":
 				m.workloadScroll = max(0, m.workloadScroll-1)
 			case "down", "j":
@@ -1261,18 +1246,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "a" {
 			m.agentWorkloadMode = true
 			m.workloadScroll = 0
-			var cmds []tea.Cmd
-			if !m.busyCommitHistory && len(m.repos) > 0 && (m.lastCommitHistory.IsZero() || time.Since(m.lastCommitHistory) >= activityRefreshInterval) {
-				m.busyCommitHistory = true
-				cmds = append(cmds, fetchCommitHistoryCmd(m.api, m.repos))
-			}
-			if !m.busyBranchHistory && len(m.repos) > 0 && (m.lastBranchHistory.IsZero() || time.Since(m.lastBranchHistory) >= activityRefreshInterval) {
-				m.busyBranchHistory = true
-				cmds = append(cmds, fetchBranchHistoryCmd(m.api, m.repos))
-			}
-			if len(cmds) > 0 {
-				return m, tea.Batch(cmds...)
-			}
 			return m, nil
 		}
 		if msg.String() == "ctrl+c" || msg.String() == "q" {
@@ -1321,7 +1294,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case 2:
 				if r := m.selectedRun(); r != nil {
-					return m, m.openRunLogs(r.repo, r.item.ID)
+					m.openRunLogs(r.repo, r.item.ID)
+				}
+			case 3:
+				if item := m.selectedInFlight(); item != nil && item.URL != "" {
+					_ = openURL(item.URL)
 				}
 			}
 		case "r":
@@ -1351,6 +1328,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case 2:
 				if r := m.selectedRun(); r != nil {
 					_ = openURL(r.item.URL)
+				}
+			case 3:
+				if item := m.selectedInFlight(); item != nil {
+					_ = openURL(item.URL)
 				}
 			}
 		case "l":
@@ -1620,15 +1601,9 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 	}
 	return nil
 }
-}
 
-// clearCacheAndRefresh removes the on-disk snapshot and ETags while retaining
-// the currently rendered data until a replacement snapshot has been fetched.
+// clearCacheAndRefresh clears local state only; it never initiates a request.
 func (m *model) clearCacheAndRefresh() []tea.Cmd {
-	if m.busyRepos {
-		m.lastErr = "Repository refresh already in progress; cache was not cleared"
-		return nil
-	}
 	if m.cachePath != "" {
 		if err := os.Remove(m.cachePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			m.lastErr = "Could not clear cache: " + err.Error()
@@ -1639,8 +1614,8 @@ func (m *model) clearCacheAndRefresh() []tea.Cmd {
 	m.api.etags = make(map[string]string)
 	m.api.cache = make(map[string][]run)
 	m.api.mu.Unlock()
-	m.lastErr = "Local cache cleared; fetching a fresh GitHub snapshot…"
-	return m.refreshAll(true)
+	m.lastErr = "Local cache cleared. Press Space in the active tab to fetch data."
+	return nil
 }
 
 func (m *model) logScroll(n int) {
@@ -1649,12 +1624,7 @@ func (m *model) logScroll(n int) {
 func (m *model) move(n int) {
 	switch m.focus {
 	case 0:
-		switch m.overviewPane {
-		case 1:
-			m.inFlightCursor = max(0, min(len(m.inFlightItems())-1, m.inFlightCursor+n))
-		default:
-			m.cursor = max(0, min(len(m.visibleRepos())-1, m.cursor+n))
-		}
+		m.cursor = max(0, min(len(m.visibleRepos())-1, m.cursor+n))
 	case 1:
 		if m.detail {
 			if r := m.selectedRepo(); r != nil {
@@ -4137,7 +4107,9 @@ func (m model) renderFooter(w int) string {
 			left = "↑↓ PRs · Enter/o open · Space refresh · Delete back · R force · C cache"
 		}
 	case 2:
-		left = "↑↓ runs · Enter/l logs · o browser · Space refresh · Delete back · R force · C cache · q quit"
+		left = "↑↓ runs · Enter/l logs · o browser · Space refresh · Delete back"
+	case 3:
+		left = "↑↓ workflows · Enter open · l logs · Space refresh · Delete back"
 	}
 	if w < 70 {
 		switch m.focus {
@@ -4150,6 +4122,8 @@ func (m model) renderFooter(w int) string {
 			}
 		case 2:
 			left = "↑↓ runs · Enter logs · Space refresh · Delete back"
+		case 3:
+			left = "↑↓ workflows · Enter open · Space refresh · Delete back"
 		}
 	}
 	if m.templateEditing {
