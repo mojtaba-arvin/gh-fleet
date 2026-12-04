@@ -4144,11 +4144,11 @@ func (m model) renderFooter(w int) string {
 	left := "↑↓ select · ←/→ queues · Enter open · l logs · r refresh · R force · C clear cache · ? help"
 	switch m.focus {
 	case 0:
-		left = "↑↓ select · ←/→ panels · " + copyHint + " · Space refresh · Delete back · r/R/C controls"
+		left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
 	case 1:
-		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · R force · C cache · o browser"
+		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · o browser"
 		if m.detail {
-			left = "↑↓ PRs · Enter/o open · Space refresh · Delete back · R force · C cache"
+			left = "↑↓ PRs · Enter/o open · Space refresh · Delete back"
 		}
 	case 2:
 		left = "↑↓ runs · Enter/l logs · o browser · Space refresh · Delete back"
@@ -4158,7 +4158,7 @@ func (m model) renderFooter(w int) string {
 	if w < 70 {
 		switch m.focus {
 		case 0:
-			left = "↑↓ select · ←/→ panels · " + copyHint + " · Space refresh · Delete back"
+			left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
 		case 1:
 			left = "↑↓ select · Enter detail · Space refresh · Delete back"
 			if m.detail {
