@@ -1082,8 +1082,12 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 }
 
 func (m model) Init() tea.Cmd {
-	// Startup is deliberately network-silent. Cached state is rendered as-is.
+	// Startup is deliberately GitHub-network-silent. Cached state is rendered
+	// as-is; the optional agent event spool is a local JSONL file source.
 	cmds := []tea.Cmd{keyboardSupportTimeoutCmd()}
+	if m.agentEventsPath != "" {
+		cmds = append(cmds, agentPollCmd(m.agentEventsPath, m.agentCursor), tickCmd(true))
+	}
 	if m.animationEnabled {
 		m.animationActive = true
 		cmds = append(cmds, animationCmd())
