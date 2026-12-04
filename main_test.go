@@ -132,7 +132,7 @@ func TestRefreshCommandsAreScopedToTheActiveTab(t *testing.T) {
 	newModelFor := func(focus int) model {
 		return model{
 			api: &apiClient{}, focus: focus,
-			repos: []repository{{FullName: "acme/one"}, {FullName: "acme/two"}},
+			repos:    []repository{{FullName: "acme/one"}, {FullName: "acme/two"}},
 			busyRuns: map[string]bool{}, queuedRuns: map[string]bool{},
 			retryAt: map[string]time.Time{}, failures: map[string]int{},
 		}
