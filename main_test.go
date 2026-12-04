@@ -1075,7 +1075,7 @@ func TestUserConfigPersistsCopyTemplate(t *testing.T) {
 }
 
 func TestStaleRunsResponseIsDiscardedAndRequeuedAfterRefresh(t *testing.T) {
-	m := model{api: &apiClient{}, refreshGeneration: 2, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{},
+	m := model{api: &apiClient{}, refreshGeneration: 2, refreshRunsRequested: true, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{},
 		busyBranches: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}, inFlightRuns: 1,
 		repos: []repository{{FullName: "acme/api", Runs: []run{{ID: 1, Name: "old"}}}}}
 	updated, cmd := m.Update(runsMsg{repo: "acme/api", generation: 1, runs: []run{{ID: 2, Name: "stale"}}})
