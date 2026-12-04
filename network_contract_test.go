@@ -86,9 +86,9 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Header: make(http.Header),
-				Body: io.NopCloser(strings.NewReader(payload)),
-				Request: req,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(payload)),
+				Request:    req,
 			}, nil
 		})},
 		etags: map[string]string{},
