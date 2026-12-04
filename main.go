@@ -2038,7 +2038,7 @@ func isCurrentRunning(item run, now time.Time) bool {
 		return false
 	}
 	updated := runUpdatedAt(item)
-	return updated.IsZero() || !now.Sub(updated).After(staleRunningRunAfter)
+	return updated.IsZero() || now.Sub(updated) <= staleRunningRunAfter
 }
 func runPriority(r run) int {
 	if r.Status == "in_progress" {
