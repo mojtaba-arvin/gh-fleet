@@ -1786,13 +1786,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.err != nil {
-			m.lastErr = msg.err.Error()
-			m.backoff("runs:" + msg.repo)
+				m.lastErr = msg.err.Error()
+				m.backoff("runs:" + msg.repo)
+				if r := m.repoByName(msg.repo); r != nil {
+					r.Runs = nil
+					r.CIFetchedAt = time.Time{}
+				}
+				saveCache(m)
 		} else {
 			m.clearBackoff("runs:" + msg.repo)
 			if r := m.repoByName(msg.repo); r != nil {
 				r.Runs = msg.runs
 				r.Fetched = time.Now()
+				r.CIFetchedAt = r.Fetched
+				r.CIKnown = true
 			}
 			m.lastRuns = time.Now()
 			m.lastErr = ""
@@ -1927,8 +1934,8 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		m.refreshGeneration++
 		m.runQueue = nil
 		m.queuedRuns = make(map[string]bool)
-		m.refreshRunsAfterRepos = m.focus == 2 || m.focus == 3
-		m.refreshRunsRequested = m.focus == 2 || m.focus == 3
+		m.refreshRunsAfterRepos = m.focus == 0 || m.focus == 2 || m.focus == 3
+		m.refreshRunsRequested = m.focus == 0 || m.focus == 2 || m.focus == 3
 		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
@@ -4758,8 +4765,9 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview CI is the latest default-branch Check Suite in the same paginated GraphQL repository snapshot; its freshness is shown.",
-		"  GitHub Actions workflow runs across branches require the REST Actions API and are loaded separately in CI queue / In Flight.",
+		"  Overview CI uses GitHub Actions REST workflow runs for every repository with detected CI; at most four repositories are fetched concurrently.",
+		"  The GraphQL snapshot discovers repositories and CI capability in pages of 100; Actions workflow runs are REST resources, not exposed by GitHub GraphQL.",
+		"  Failed Actions requests invalidate that repository's CI snapshot instead of presenting old cached runs as current.",
 		"  Repository/PR summaries refresh every 3 minutes; Actions: 5 minutes (quiet repos: 15 minutes).",
 		"  Selected repository detail refreshes Actions every 60 seconds; rate-limit resets pause all requests.",
 		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
