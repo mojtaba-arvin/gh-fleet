@@ -6,7 +6,7 @@ The GitHub-only mode does not claim to know whether an external coding agent is 
 
 ## Operations dashboard
 
-The default screen is **Overview**, a repository-health view showing push age and CI state. **In Flight / Waiting** is a separate tab for running or queued workflows and PRs with an explicitly requested reviewer. **Repositories** contains the repository portfolio and PR details; **CI queue** contains active and recent failed workflows. Opening any tab is local-only and never refreshes data.
+The default screen is **Overview**, a repository-health view sorted by each repository's latest push time (newest first), showing push age and CI state. Press **b** to record an activity baseline; Overview then shows the elapsed time since each repository's latest default-branch commit after that baseline and the number of default-branch commits since it. Private repository names have a distinct background. **In Flight / Waiting** is a separate tab for running or queued workflows and PRs with an explicitly requested reviewer. **Repositories** contains the repository portfolio and PR details; **CI queue** contains active and recent failed workflows. Opening any tab is local-only and never refreshes data.
 
 The first screen does not rank repositories or people by commit volume. The optional `a` diagnostic view groups GitHub-observed identities; it does not establish whether an identity is a person, bot, or coding agent.
 
@@ -52,7 +52,7 @@ Prebuilt archives for macOS, Linux, and Windows are published on the [Releases](
 
 ## Color, motion, and accessibility
 
-The interface uses a dark, high-contrast operator palette with distinct colors for repository names, workload numbers, trends, contributors, branch counts, PR counts, and CI states. Repositories pushed within three days with no active CI and at least ten minutes since their latest CI activity are highlighted yellow in the Repository Health list. Green means success, rose means failure, amber means waiting, cyan means primary context, blue means numeric workload, violet means trends/branches, teal means active branch counts, and magenta means contributors. Selected rows use a full-width background across every visible cell and continuation line. Every chart is rendered as terminal text (sparklines, bars, and heatmaps), not as an image, so labels and values remain selectable and copyable in terminal emulators. Critical states always include text or symbols; color is not the only signal. A compact spinner appears only while an operation is active and stops when the UI is idle. Set `GH_FLEET_NO_ANIMATION=1` to disable motion. `TERM=dumb` also disables it, and terminal color preferences including `NO_COLOR` are respected.
+Private repository names use a distinct purple-tinted background so visibility is apparent independently of the name color. The interface uses a dark, high-contrast operator palette with distinct colors for repository names, workload numbers, trends, contributors, branch counts, PR counts, and CI states. Repositories pushed within three days with no active CI and at least ten minutes since their latest CI activity are highlighted yellow in the Repository Health list. Green means success, rose means failure, amber means waiting, cyan means primary context, blue means numeric workload, violet means trends/branches, teal means active branch counts, and magenta means contributors. Selected rows use a full-width background across every visible cell and continuation line. Every chart is rendered as terminal text (sparklines, bars, and heatmaps), not as an image, so labels and values remain selectable and copyable in terminal emulators. Critical states always include text or symbols; color is not the only signal. A compact spinner appears only while an operation is active and stops when the UI is idle. Set `GH_FLEET_NO_ANIMATION=1` to disable motion. `TERM=dumb` also disables it, and terminal color preferences including `NO_COLOR` are respected.
 
 ## Controls
 
@@ -72,6 +72,7 @@ The interface uses a dark, high-contrast operator palette with distinct colors f
 | C | Clear the local cache only; no network action |
 | o | Open the selected GitHub page in a browser |
 | c | Copy the selected repository URL or template output in Repository Health; a ✓ confirmation is shown in the footer |
+| b | Record the current time as the Overview activity baseline and count default-branch commits since it |
 | t | Open a hidden paste prompt for the repository copy template; paste any length, use `@@@` for the URL, Ctrl+S to save, Esc to cancel |
 | ? | Show help |
 | q | Quit |
@@ -81,6 +82,10 @@ The interface uses a dark, high-contrast operator palette with distinct colors f
 Every primary dashboard tab includes a persistent bottom trace panel. It records each GitHub HTTP exchange with the exact method, URL, non-secret request headers, raw request body, response status, response headers, and complete raw response body. Background GitHub CLI operations such as `gh run view ... --log` are recorded with their command line, stdout, stderr, and exit error. The local `gh auth token` command is shown with its token output redacted.
 
 The left side lists recent executions; the right side displays the selected full exchange. Use `,` / `.` to select older / newer entries and `[` / `]` to scroll the request and response independently of the dashboard list. The trace is kept in process memory (latest 40 operations) and is not written to the cache or sent anywhere. Authorization, proxy-authorization, cookie, and set-cookie header values are redacted; request and response bodies are not truncated or summarized.
+
+## Overview activity baseline
+
+Press **b** in Overview to store the current UTC time as the activity baseline. gh-fleet then queries each repository's default branch for commits at or after that timestamp (up to four repositories concurrently) and displays both the commit count and the age of the latest matching commit. A repository with no matching commits is marked **NO ACTIVITY**. The baseline and per-repository results are saved in the owner-only local cache and survive restarts; pressing **b** again replaces the baseline and recounts. This is a count of default-branch commits, not a count of Git push events or commits across every feature branch. If a repository's query fails, its result is shown as unavailable rather than incorrectly reporting no activity.
 
 ## Repository copy template
 
