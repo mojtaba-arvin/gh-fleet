@@ -139,8 +139,8 @@ func TestRefreshCommandsAreScopedToTheActiveTab(t *testing.T) {
 	}
 
 	overview := newModelFor(0)
-	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || overview.refreshRunsRequested || overview.refreshRunsAfterRepos {
-		t.Fatalf("Overview refresh should issue only its GraphQL snapshot: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
+	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || !overview.refreshRunsRequested || !overview.refreshRunsAfterRepos {
+		t.Fatalf("Overview refresh should fetch GraphQL first, then Actions runs: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
 	}
 
 	repositories := newModelFor(1)
@@ -1259,5 +1259,65 @@ func TestOverviewShowsBaselineColumnsAndPrivateRepositoryBackground(t *testing.T
 	}
 	if repoNameStyle(&m.repos[0], now).GetBackground() == nil {
 		t.Fatal("private repository name has no background color")
+	}
+}
+
+func TestRepositorySnapshotDoesNotRestoreCachedCIWhenFreshGraphQLResultIsEmpty(t *testing.T) {
+	now := time.Now().UTC()
+	previous := repository{FullName: "acme/api", Name: "api", HasCI: true, CIKnown: true, Runs: []run{{ID: 77, Status: "completed", Conclusion: "failure"}}, Branches: []branch{{Name: "main"}}, BranchesFetched: now.Add(-time.Hour), BaselineCommitCount: 4, BaselineCountKnown: true}
+	next := repository{FullName: "acme/api", Name: "api", HasCI: true, CIKnown: true, CIFetchedAt: now}
+	merged := mergeRepositorySnapshot(next, previous)
+	if len(merged.Runs) != 0 {
+		t.Fatalf("fresh empty GraphQL CI result retained %d cached runs", len(merged.Runs))
+	}
+	if merged.CIFetchedAt.IsZero() || !merged.CIFetchedAt.Equal(now) {
+		t.Fatalf("CI fetch timestamp = %v, want %v", merged.CIFetchedAt, now)
+	}
+	if len(merged.Branches) != 1 || !merged.BaselineCountKnown || merged.BaselineCommitCount != 4 {
+		t.Fatal("non-CI cached metadata was not preserved")
+	}
+}
+
+func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
+	if got := repoCI(repository{CIKnown: true}); got != "CI NOT VERIFIED" {
+		t.Fatalf("unverified CI = %q", got)
+	}
+	if got := repoCI(repository{CIKnown: true, HasCI: true, CIFetchedAt: time.Now().Add(-allRefreshInterval - time.Minute), Runs: []run{{Status: "completed", Conclusion: "failure"}}}); got != "STALE FAIL" {
+		t.Fatalf("stale CI = %q, want STALE FAIL", got)
+	}
+	if got := repoCI(repository{CIKnown: true, HasCI: false, CIFetchedAt: time.Now()}); got != "NO CI" {
+		t.Fatalf("no workflow CI = %q, want NO CI", got)
+	}
+}
+
+func TestRepositoryGraphQLQueryLoadsMultipleRecentCheckSuites(t *testing.T) {
+	if !strings.Contains(repoQuery, "checkSuites(last:20)") {
+		t.Fatal("repository GraphQL query must load multiple recent check suites")
+	}
+	if strings.Contains(repoQuery, "checkSuites(last:1)") {
+		t.Fatal("repository GraphQL query still truncates CI to one check suite")
+	}
+}
+
+func TestOverviewRefreshSchedulesActionsWorkflowRunRequests(t *testing.T) {
+	m := model{focus: 0, api: &apiClient{}, busyRuns: map[string]bool{}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
+	cmds := m.refreshActiveTab(false)
+	if len(cmds) != 1 || !m.busyRepos || !m.refreshRunsAfterRepos || !m.refreshRunsRequested {
+		t.Fatalf("Overview refresh did not schedule GraphQL discovery followed by Actions requests: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
+	}
+}
+
+func TestActionsRequestFailureInvalidatesCachedOverviewCI(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{api: &apiClient{}, refreshGeneration: 3, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}, inFlightRuns: 1,
+		repos: []repository{{FullName: "acme/api", CIKnown: true, HasCI: true, CIFetchedAt: now, Runs: []run{{ID: 91, Status: "completed", Conclusion: "failure"}}}}}
+	updated, _ := m.Update(runsMsg{repo: "acme/api", generation: 3, err: fmt.Errorf("Actions API unavailable")})
+	got := updated.(model)
+	repo := got.repoByName("acme/api")
+	if repo == nil || len(repo.Runs) != 0 || !repo.CIFetchedAt.IsZero() {
+		t.Fatalf("failed Actions request retained a current-looking CI snapshot: %+v", repo)
+	}
+	if state := repoCI(*repo); state != "CI NOT VERIFIED" {
+		t.Fatalf("failed Actions request state = %q, want CI NOT VERIFIED", state)
 	}
 }
