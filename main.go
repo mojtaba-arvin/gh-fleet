@@ -4457,7 +4457,8 @@ func (m model) renderTracePanel(w, h int) string {
 		}
 	}
 	visible := h-2
-	end := max(0, len(detail)-m.traceScroll)
+	scroll := min(m.traceScroll, max(0, len(detail)-visible))
+	end := len(detail)-scroll
 	startDetail := max(0, end-visible)
 	rows := make([]string, 0, visible)
 	for _, line := range detail[startDetail:end] {
