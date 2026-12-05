@@ -1282,3 +1282,22 @@ func TestRepositoryGraphQLQueryLoadsMultipleRecentCheckSuites(t *testing.T) {
 	if !strings.Contains(repoQuery, "checkSuites(last:20)") { t.Fatal("repository GraphQL query must load multiple recent check suites") }
 	if strings.Contains(repoQuery, "checkSuites(last:1)") { t.Fatal("repository GraphQL query still truncates CI to one check suite") }
 }
+
+func TestOverviewRefreshSchedulesActionsWorkflowRunRequests(t *testing.T) {
+	m := model{focus: 0, api: &apiClient{}, busyRuns: map[string]bool{}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
+	cmds := m.refreshActiveTab(false)
+	if len(cmds) != 1 || !m.busyRepos || !m.refreshRunsAfterRepos || !m.refreshRunsRequested {
+		t.Fatalf("Overview refresh did not schedule GraphQL discovery followed by Actions requests: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
+	}
+}
+
+func TestActionsRequestFailureInvalidatesCachedOverviewCI(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{api: &apiClient{}, refreshGeneration: 3, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}, inFlightRuns: 1,
+		repos: []repository{{FullName: "acme/api", CIKnown: true, HasCI: true, CIFetchedAt: now, Runs: []run{{ID: 91, Status: "completed", Conclusion: "failure"}}}}}
+	updated, _ := m.Update(runsMsg{repo: "acme/api", generation: 3, err: fmt.Errorf("Actions API unavailable")})
+	got := updated.(model)
+	repo := got.repoByName("acme/api")
+	if repo == nil || len(repo.Runs) != 0 || !repo.CIFetchedAt.IsZero() { t.Fatalf("failed Actions request retained a current-looking CI snapshot: %+v", repo) }
+	if state := repoCI(*repo); state != "CI NOT VERIFIED" { t.Fatalf("failed Actions request state = %q, want CI NOT VERIFIED", state) }
+}
