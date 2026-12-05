@@ -1277,3 +1277,8 @@ func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
 	if got := repoCI(repository{CIKnown: true, HasCI: true, CIFetchedAt: time.Now().Add(-allRefreshInterval-time.Minute), Runs: []run{{Status: "completed", Conclusion: "failure"}}}); got != "STALE FAIL" { t.Fatalf("stale CI = %q, want STALE FAIL", got) }
 	if got := repoCI(repository{CIKnown: true, HasCI: false, CIFetchedAt: time.Now()}); got != "NO CI" { t.Fatalf("no workflow CI = %q, want NO CI", got) }
 }
+
+func TestRepositoryGraphQLQueryLoadsMultipleRecentCheckSuites(t *testing.T) {
+	if !strings.Contains(repoQuery, "checkSuites(last:20)") { t.Fatal("repository GraphQL query must load multiple recent check suites") }
+	if strings.Contains(repoQuery, "checkSuites(last:1)") { t.Fatal("repository GraphQL query still truncates CI to one check suite") }
+}
