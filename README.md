@@ -99,7 +99,7 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 | --- | ---: |
 | App startup (cold or warm cache) | **0** |
 | Any tab navigation / first tab display | **0** |
-| Overview + Space | GraphQL: one request per page of up to 100 repositories |
+| Overview + Space | GraphQL: one request per page of up to 100 repositories, then one Actions REST request per repository with detected CI (max 4 concurrent) |
 | Repositories + Space | GraphQL: one request per page of up to 100 repositories |
 | CI queue + Space | One GraphQL repository snapshot, then one Actions REST request per repository with detected CI; max 4 concurrent |
 | In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository with detected CI |
@@ -108,12 +108,12 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 
 For an account with **N accessible repositories**, the expected request counts for a normal Space refresh are:
 
-- Overview: `ceil(N / 100)` GraphQL requests.
+- Overview: `ceil(N / 100)` GraphQL requests plus `W` Actions REST requests for repositories with detected CI.
 - Repositories: `ceil(N / 100)` GraphQL requests.
 - CI queue: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for the `W` repositories with detected workflows or check suites).
 - In Flight / Waiting: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for repositories with detected CI).
 
-Every CI refresh first fetches a GraphQL repository snapshot (one request per 100-repository page). That snapshot detects workflow files under `.github/workflows` and check-suite evidence; only repositories with CI evidence receive Actions requests. Legacy cache entries are not treated as CI evidence after a fresh snapshot. GitHub API pagination is capped at 100 repositories per GraphQL page. Actions requests use ETags when available and are bounded to four concurrent repositories. Stale `in_progress` records older than 24 hours are shown as stale rather than counted as currently running; latest CI state is selected by timestamps, never slice order. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
+Every Overview, CI queue, and In Flight / Waiting refresh first fetches a GraphQL repository snapshot (one request per 100-repository page). GitHub's GraphQL API exposes check suites, but it does not expose GitHub Actions workflow runs; therefore the Overview follows the GraphQL discovery snapshot with one `GET /repos/{owner}/{repo}/actions/runs?per_page=100` REST request for every repository with detected CI. This gives the Overview current workflow-run state across branches instead of treating a default-branch Check Suite as the complete Actions picture. Actions requests use ETags when available and are bounded to four concurrent repositories. A successful empty result replaces old runs; failed requests invalidate that repository's CI snapshot and show it as unverified rather than silently presenting cached state as current. Stale `in_progress` records older than 24 hours are shown as stale rather than counted as currently running; latest CI state is selected by timestamps, never slice order. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
 
 Timer messages never refresh GitHub metadata, Actions runs, or workflow logs. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
 
