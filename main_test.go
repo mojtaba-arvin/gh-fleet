@@ -1261,3 +1261,19 @@ func TestOverviewShowsBaselineColumnsAndPrivateRepositoryBackground(t *testing.T
 		t.Fatal("private repository name has no background color")
 	}
 }
+
+func TestRepositorySnapshotDoesNotRestoreCachedCIWhenFreshGraphQLResultIsEmpty(t *testing.T) {
+	now := time.Now().UTC()
+	previous := repository{FullName: "acme/api", Name: "api", HasCI: true, CIKnown: true, Runs: []run{{ID: 77, Status: "completed", Conclusion: "failure"}}, Branches: []branch{{Name: "main"}}, BranchesFetched: now.Add(-time.Hour), BaselineCommitCount: 4, BaselineCountKnown: true}
+	next := repository{FullName: "acme/api", Name: "api", HasCI: true, CIKnown: true, CIFetchedAt: now}
+	merged := mergeRepositorySnapshot(next, previous)
+	if len(merged.Runs) != 0 { t.Fatalf("fresh empty GraphQL CI result retained %d cached runs", len(merged.Runs)) }
+	if merged.CIFetchedAt.IsZero() || !merged.CIFetchedAt.Equal(now) { t.Fatalf("CI fetch timestamp = %v, want %v", merged.CIFetchedAt, now) }
+	if len(merged.Branches) != 1 || !merged.BaselineCountKnown || merged.BaselineCommitCount != 4 { t.Fatal("non-CI cached metadata was not preserved") }
+}
+
+func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
+	if got := repoCI(repository{CIKnown: true}); got != "CI NOT VERIFIED" { t.Fatalf("unverified CI = %q", got) }
+	if got := repoCI(repository{CIKnown: true, HasCI: true, CIFetchedAt: time.Now().Add(-allRefreshInterval-time.Minute), Runs: []run{{Status: "completed", Conclusion: "failure"}}}); got != "STALE FAIL" { t.Fatalf("stale CI = %q, want STALE FAIL", got) }
+	if got := repoCI(repository{CIKnown: true, HasCI: false, CIFetchedAt: time.Now()}); got != "NO CI" { t.Fatalf("no workflow CI = %q, want NO CI", got) }
+}
