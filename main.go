@@ -2864,9 +2864,15 @@ func (m model) renderInFlightRows(w, h int) []string {
 
 func (m model) overviewView() string {
 	w, h := m.width, m.height
-	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	summary, footer, ciChart := m.renderOverviewSummary(), m.renderFooter(w), m.renderCIHealthChart(w)
-	trace := m.renderTracePanel(w, 8)
+	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
+	traceHeight := min(8, max(4, h/3))
+	trace := m.renderTracePanel(w, traceHeight)
+	if h < 18 {
+		bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer))
+		health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
+	}
+	summary, ciChart := m.renderOverviewSummary(), m.renderCIHealthChart(w)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(ciChart)-lipgloss.Height(footer)-lipgloss.Height(trace)-3)
 	health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", health, trace, footer)
@@ -2875,7 +2881,7 @@ func (m model) overviewView() string {
 func (m model) inFlightView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	trace, footer := m.renderTracePanel(w, 8), m.renderFooter(w)
+	trace, footer := m.renderTracePanel(w, min(8, max(4, h/3))), m.renderFooter(w)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	body := box("IN FLIGHT / WAITING", m.renderInFlightRows(w-2, bodyH-2), w, bodyH, true)
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, trace, footer)
@@ -3101,7 +3107,8 @@ func groupStyle(group int) lipgloss.Style {
 func (m model) repositoriesView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	trace, footer := m.renderTracePanel(w, 8), m.renderFooter(w)
+	traceHeight := min(8, max(4, h/3))
+	trace, footer := m.renderTracePanel(w, traceHeight), m.renderFooter(w)
 	if m.detail {
 		return lipgloss.JoinVertical(lipgloss.Left, m.repoDetailView(), trace)
 	}
@@ -3153,9 +3160,9 @@ func (m model) repoDetailView() string {
 	if repo == nil {
 		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, mutedStyle.Render("No repository selected."), m.renderFooter(w))
 	}
-	panelHeight := max(6, h-13)
+	panelHeight := max(12, h-13)
 	innerRows := max(1, panelHeight-2)
-	prCapacity := max(1, innerRows-9)
+	prCapacity := max(2, innerRows-8)
 	prStart := max(0, min(m.prCursor-prCapacity/2, max(0, len(repo.PullRequests)-prCapacity)))
 	prEnd := min(len(repo.PullRequests), prStart+prCapacity)
 	content := []string{
@@ -3267,7 +3274,7 @@ func (m model) renderCIHealthChart(w int) string {
 func (m model) ciQueueView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	trace, footer, chart := m.renderTracePanel(w, 8), m.renderFooter(w), m.renderCIHealthChart(w)
+	trace, footer, chart := m.renderTracePanel(w, min(8, max(4, h/3))), m.renderFooter(w), m.renderCIHealthChart(w)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(chart)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	body := box(fmt.Sprintf("CI QUEUE · %d RUNNING · %d QUEUED", m.runningCI(), m.queuedCI()), m.renderActions(w-2, bodyH-2), w, bodyH, true)
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, chart, body, trace, footer)
