@@ -902,6 +902,7 @@ type model struct {
 	runScroll                 int
 	logOffset                 int
 	traceScroll               int
+	traceSelected             int
 	focus                     int // overview, repositories, CI queue, in-flight / waiting
 	detail                    bool
 	filter                    string
@@ -1403,6 +1404,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.String() == "]" {
 			m.traceScroll = max(0, m.traceScroll-5)
+			return m, nil
+		}
+		if msg.String() == "," {
+			m.traceSelected = min(max(0, len(m.api.traceSnapshot())-1), m.traceSelected+1)
+			m.traceScroll = 0
+			return m, nil
+		}
+		if msg.String() == "." {
+			m.traceSelected = max(0, m.traceSelected-1)
+			m.traceScroll = 0
 			return m, nil
 		}
 		if msg.String() == "t" {
@@ -3128,7 +3139,7 @@ func (m model) repoDetailView() string {
 	if repo == nil {
 		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, mutedStyle.Render("No repository selected."), m.renderFooter(w))
 	}
-	panelHeight := max(6, h-5)
+	panelHeight := max(6, h-13)
 	innerRows := max(1, panelHeight-2)
 	prCapacity := max(1, innerRows-9)
 	prStart := max(0, min(m.prCursor-prCapacity/2, max(0, len(repo.PullRequests)-prCapacity)))
@@ -4381,6 +4392,7 @@ func (m model) renderTracePanel(w, h int) string {
 		return ""
 	}
 	entries := m.api.traceSnapshot()
+	selected := max(0, min(len(entries)-1, len(entries)-1-m.traceSelected))
 	leftW := max(12, w*30/100)
 	rightW := w-leftW
 	if rightW < 16 {
@@ -4399,6 +4411,9 @@ func (m model) renderTracePanel(w, h int) string {
 			label += " ERROR"
 		}
 		line := mutedStyle.Render(stamp+" ") + titleStyle.Render(label) + " " + fit(entry.Title, max(1, leftW-18))
+		if i == selected {
+			line = selectStyle.Render(ansi.Strip(line))
+		}
 		leftRows = append(leftRows, fit(line, leftW-2))
 	}
 	if len(leftRows) == 0 {
@@ -4413,7 +4428,7 @@ func (m model) renderTracePanel(w, h int) string {
 	if len(entries) == 0 {
 		detail = []string{"Waiting for a background operation.", "Press Space in a tab to fetch GitHub data."}
 	} else {
-		entry := entries[len(entries)-1]
+		entry := entries[selected]
 		detail = append(detail, mutedStyle.Render(entry.At.Local().Format(time.RFC3339Nano)+"  "+entry.Kind))
 		detail = append(detail, "REQUEST / COMMAND")
 		detail = append(detail, strings.Split(entry.Request, "\n")...)
@@ -4433,7 +4448,7 @@ func (m model) renderTracePanel(w, h int) string {
 	for len(rows) < visible {
 		rows = append(rows, "")
 	}
-	right := box("LATEST FULL EXCHANGE  ·  [ / ] SCROLL", rows, rightW, h, true)
+	right := box("FULL EXCHANGE  ·  , / . SELECT  ·  [ / ] SCROLL", rows, rightW, h, true)
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 }
 
@@ -4491,6 +4506,8 @@ func (m model) helpView() string {
 		"  QUEUED               Workflow is waiting for a runner",
 		"  FAILED               Workflow completed with a failure in the last 24h",
 		"  Space                Fetch only the active tab (or current logs)",
+		"  , / .                Select previous / next execution in the bottom trace",
+		"  [ / ]                Scroll the full request / response on the right",
 		"  r / R / C            No network action; Space is the only refresh trigger",
 		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
 		"SOURCES + FRESHNESS",
