@@ -1634,6 +1634,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Search input is handled above while filter mode is active.
 		}
 	case baselineActivityMsg:
+		if !msg.baseline.Equal(m.activityBaseline) { return m, nil }
 		m.busyBaseline = false
 		for name, result := range msg.results { if repo := m.repoByName(name); repo != nil { repo.BaselineCommitCount = result.Count; repo.BaselineLastCommitAt = result.Last; repo.BaselineCountKnown = true } }
 		for name, message := range msg.errors { m.lastErr = name + ": " + message }
@@ -2704,7 +2705,8 @@ func (m model) renderOverviewSummary() string {
 
 func baselineActivityLabel(repo repository, baseline time.Time, busy bool, now time.Time) string {
 	if baseline.IsZero() { return "—" }
-	if busy || !repo.BaselineCountKnown { return "loading…" }
+	if busy { return "loading…" }
+	if !repo.BaselineCountKnown { return "unavailable" }
 	if repo.BaselineCommitCount == 0 || repo.BaselineLastCommitAt == "" { return "NO ACTIVITY" }
 	last := parseTime(repo.BaselineLastCommitAt)
 	if last.IsZero() || last.Before(baseline) { return "NO ACTIVITY" }
@@ -2712,7 +2714,8 @@ func baselineActivityLabel(repo repository, baseline time.Time, busy bool, now t
 }
 func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) string {
 	if baseline.IsZero() { return "—" }
-	if busy || !repo.BaselineCountKnown { return "…" }
+	if busy { return "…" }
+	if !repo.BaselineCountKnown { return "—" }
 	return strconv.Itoa(repo.BaselineCommitCount)
 }
 
@@ -2745,7 +2748,8 @@ func (m model) renderAttentionRows(w, h int) []string {
 			nameStyle, labelStyle, stateStyle := repoNameStyle(repo, now), mutedStyle, repoStateStyle(state)
 			ciTextStyle, prTextStyle, issueTextStyle := ciStyle(ci), prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
 			if stale {
-				nameStyle, labelStyle, stateStyle = mutedStyle, mutedStyle, mutedStyle
+				if !repo.Private { nameStyle = mutedStyle }
+				labelStyle, stateStyle = mutedStyle, mutedStyle
 				pushStyle, ciTextStyle, prTextStyle, issueTextStyle = mutedStyle, mutedStyle, mutedStyle, mutedStyle
 			}
 			first := nameStyle.Render(m.repoLabel(repo)) + labelStyle.Render("  ·  PUSH ") + pushStyle.Render(push) + labelStyle.Render("  ·  ") + stateStyle.Render(state)
@@ -2790,7 +2794,8 @@ func (m model) renderAttentionRows(w, h int) []string {
 		nameStyle, ciTextStyle := repoNameStyle(repo, now), ciStyle(ci)
 		prTextStyle, issueTextStyle := prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
 		if stale {
-			nameStyle, pushStyle, ciTextStyle = mutedStyle, mutedStyle, mutedStyle
+			if !repo.Private { nameStyle = mutedStyle }
+			pushStyle, ciTextStyle = mutedStyle, mutedStyle
 			prTextStyle, issueTextStyle = mutedStyle, mutedStyle
 		}
 		line := nameStyle.Render(fit(m.repoLabel(repo), nameW)) + " " +
