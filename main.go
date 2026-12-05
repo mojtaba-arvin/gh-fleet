@@ -4405,7 +4405,10 @@ func (m model) renderTracePanel(w, h int) string {
 	if w < 32 || h < 4 {
 		return ""
 	}
-	entries := m.api.traceSnapshot()
+	var entries []exchangeLog
+	if m.api != nil {
+		entries = m.api.traceSnapshot()
+	}
 	selected := max(0, min(len(entries)-1, len(entries)-1-m.traceSelected))
 	leftW := max(12, w*30/100)
 	rightW := w - leftW
