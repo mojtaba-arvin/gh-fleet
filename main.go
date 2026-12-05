@@ -194,11 +194,23 @@ func formatTraceBody(body []byte) string {
 	if len(body) == 0 {
 		return "(empty)"
 	}
-	var pretty bytes.Buffer
-	if json.Indent(&pretty, body, "", "  ") == nil {
-		return pretty.String()
-	}
 	return string(body)
+}
+
+func wrapTraceLine(line string, maxWidth int) []string {
+	if maxWidth < 1 {
+		return []string{line}
+	}
+	runes := []rune(line)
+	if len(runes) == 0 {
+		return []string{""}
+	}
+	var wrapped []string
+	for len(runes) > maxWidth {
+		wrapped = append(wrapped, string(runes[:maxWidth]))
+		runes = runes[maxWidth:]
+	}
+	return append(wrapped, string(runes))
 }
 
 func (c *apiClient) appendCommandTrace(command, stdout, stderr string, err error) {
@@ -228,7 +240,9 @@ func newAPIClient() (*apiClient, error) {
 	if token == "" {
 		return nil, errors.New("GitHub CLI returned an empty login token")
 	}
-	return &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}, cache: map[string][]run{}}, nil
+	client := &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}, cache: map[string][]run{}}
+	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "", nil)
+	return client, nil
 }
 
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
@@ -4431,9 +4445,13 @@ func (m model) renderTracePanel(w, h int) string {
 		entry := entries[selected]
 		detail = append(detail, mutedStyle.Render(entry.At.Local().Format(time.RFC3339Nano)+"  "+entry.Kind))
 		detail = append(detail, "REQUEST / COMMAND")
-		detail = append(detail, strings.Split(entry.Request, "\n")...)
+		for _, line := range strings.Split(entry.Request, "\n") {
+			detail = append(detail, wrapTraceLine(line, rightW-2)...)
+		}
 		detail = append(detail, "", "RESPONSE")
-		detail = append(detail, strings.Split(entry.Response, "\n")...)
+		for _, line := range strings.Split(entry.Response, "\n") {
+			detail = append(detail, wrapTraceLine(line, rightW-2)...)
+		}
 		if entry.Err != "" {
 			detail = append(detail, "", "ERROR: "+entry.Err)
 		}
