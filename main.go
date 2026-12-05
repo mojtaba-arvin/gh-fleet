@@ -2868,9 +2868,13 @@ func (m model) overviewView() string {
 	traceHeight := min(8, max(4, h/3))
 	trace := m.renderTracePanel(w, traceHeight)
 	if h < 18 {
-		bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer))
+		var summary string
+		if h >= 14 {
+			summary = m.renderOverviewSummary()
+		}
+		bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer))
 		health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
-		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
+		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, trace, footer)
 	}
 	summary, ciChart := m.renderOverviewSummary(), m.renderCIHealthChart(w)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(ciChart)-lipgloss.Height(footer)-lipgloss.Height(trace)-3)
