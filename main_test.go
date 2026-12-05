@@ -1257,8 +1257,7 @@ func TestOverviewShowsBaselineColumnsAndPrivateRepositoryBackground(t *testing.T
 			t.Errorf("overview missing %q:\n%s", want, view)
 		}
 	}
-	_, hasBackground := repoNameStyle(&m.repos[0], now).GetBackground()
-	if !hasBackground {
+	if repoNameStyle(&m.repos[0], now).GetBackground() == nil {
 		t.Fatal("private repository name has no background color")
 	}
 }
