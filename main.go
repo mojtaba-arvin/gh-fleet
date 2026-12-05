@@ -1786,13 +1786,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.err != nil {
-				m.lastErr = msg.err.Error()
-				m.backoff("runs:" + msg.repo)
-				if r := m.repoByName(msg.repo); r != nil {
-					r.Runs = nil
-					r.CIFetchedAt = time.Time{}
-				}
-				saveCache(m)
+			m.lastErr = msg.err.Error()
+			m.backoff("runs:" + msg.repo)
+			if r := m.repoByName(msg.repo); r != nil {
+				r.Runs = nil
+				r.CIFetchedAt = time.Time{}
+			}
+			saveCache(m)
 		} else {
 			m.clearBackoff("runs:" + msg.repo)
 			if r := m.repoByName(msg.repo); r != nil {
@@ -3797,15 +3797,24 @@ func repoStateStyle(state string) lipgloss.Style {
 	}
 }
 func repoCI(repo repository) string {
-	if repo.CIKnown && repo.CIFetchedAt.IsZero() { return "CI NOT VERIFIED" }
+	if repo.CIKnown && repo.CIFetchedAt.IsZero() {
+		return "CI NOT VERIFIED"
+	}
 	state := repoCIState(repo)
-	if !repo.CIKnown || time.Since(repo.CIFetchedAt) <= allRefreshInterval { return state }
+	if !repo.CIKnown || time.Since(repo.CIFetchedAt) <= allRefreshInterval {
+		return state
+	}
 	switch state {
-	case "FAILED", "LAST FAIL": return "STALE FAIL"
-	case "RUNNING", "WAITING": return "STALE ACTIVE"
-	case "✓ OK": return "STALE OK"
-	case "NO CI": return "STALE NO CI"
-	default: return "STALE CI"
+	case "FAILED", "LAST FAIL":
+		return "STALE FAIL"
+	case "RUNNING", "WAITING":
+		return "STALE ACTIVE"
+	case "✓ OK":
+		return "STALE OK"
+	case "NO CI":
+		return "STALE NO CI"
+	default:
+		return "STALE CI"
 	}
 }
 
@@ -3844,7 +3853,9 @@ func repoCIState(repo repository) string {
 		}
 	}
 	if len(repo.Runs) == 0 {
-		if repo.CIKnown && !repo.HasCI { return "NO CI" }
+		if repo.CIKnown && !repo.HasCI {
+			return "NO CI"
+		}
 		return "NO RECENT CI"
 	}
 	return "NO ACTIVE CI"
