@@ -136,13 +136,84 @@ type diskCache struct {
 	ETags   map[string]string `json:"etags,omitempty"`
 }
 
+type exchangeLog struct {
+	At       time.Time
+	Kind     string
+	Title    string
+	Request  string
+	Response string
+	Status   int
+	Err      string
+}
+
 type apiClient struct {
 	token          string
 	http           *http.Client
 	mu             sync.Mutex
+	traceMu        sync.RWMutex
+	trace          []exchangeLog
 	etags          map[string]string
 	cache          map[string][]run
 	rateLimitUntil time.Time
+}
+
+func (c *apiClient) appendTrace(entry exchangeLog) {
+	c.traceMu.Lock()
+	defer c.traceMu.Unlock()
+	c.trace = append(c.trace, entry)
+	if len(c.trace) > 40 {
+		c.trace = append([]exchangeLog(nil), c.trace[len(c.trace)-40:]...)
+	}
+}
+
+func (c *apiClient) traceSnapshot() []exchangeLog {
+	c.traceMu.RLock()
+	defer c.traceMu.RUnlock()
+	return append([]exchangeLog(nil), c.trace...)
+}
+
+func formatTraceHeaders(headers http.Header) string {
+	keys := make([]string, 0, len(headers))
+	for key := range headers {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var out strings.Builder
+	for _, key := range keys {
+		value := strings.Join(headers.Values(key), ", ")
+		switch strings.ToLower(key) {
+		case "authorization", "proxy-authorization", "cookie", "set-cookie":
+			value = "[REDACTED]"
+		}
+		fmt.Fprintf(&out, "%s: %s\n", key, value)
+	}
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
+func formatTraceBody(body []byte) string {
+	if len(body) == 0 {
+		return "(empty)"
+	}
+	var pretty bytes.Buffer
+	if json.Indent(&pretty, body, "", "  ") == nil {
+		return pretty.String()
+	}
+	return string(body)
+}
+
+func (c *apiClient) appendCommandTrace(command, stdout, stderr string, err error) {
+	entry := exchangeLog{
+		At: time.Now(), Kind: "COMMAND", Title: command,
+		Request: command, Response: stdout,
+	}
+	if stderr != "" {
+		entry.Response += "\nSTDERR:\n" + stderr
+	}
+	if err != nil {
+		entry.Err = err.Error()
+		entry.Response += "\nEXIT ERROR: " + err.Error()
+	}
+	c.appendTrace(entry)
 }
 
 func newAPIClient() (*apiClient, error) {
@@ -160,8 +231,16 @@ func newAPIClient() (*apiClient, error) {
 	return &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}, cache: map[string][]run{}}, nil
 }
 
-func (c *apiClient) request(ctx context.Context, method, url string, body io.Reader, etagKey string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
+	var requestBody []byte
+	var err error
+	if body != nil {
+		requestBody, err = io.ReadAll(body)
+		if err != nil {
+			return nil, fmt.Errorf("read request body for trace: %w", err)
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(requestBody))
 	if err != nil {
 		return nil, err
 	}
@@ -179,13 +258,30 @@ func (c *apiClient) request(ctx context.Context, method, url string, body io.Rea
 		}
 	}
 	c.mu.Unlock()
+	requestDump := fmt.Sprintf("%s %s\n%s\n\n%s", method, rawURL, formatTraceHeaders(req.Header), formatTraceBody(requestBody))
+	entry := exchangeLog{At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
 	if time.Now().Before(pauseUntil) {
-		return nil, fmt.Errorf("GitHub API rate limit reached; requests paused until %s", pauseUntil.Local().Format("15:04:05"))
+		err = fmt.Errorf("GitHub API rate limit reached; requests paused until %s", pauseUntil.Local().Format("15:04:05"))
+		entry.Err = err.Error()
+		c.appendTrace(entry)
+		return nil, err
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		entry.Err = err.Error()
+		entry.Response = "TRANSPORT ERROR: " + err.Error()
+		c.appendTrace(entry)
 		return nil, err
 	}
+	responseBody, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(responseBody))
+	entry.Status = resp.StatusCode
+	entry.Response = fmt.Sprintf("HTTP %s\n%s\n\n%s", resp.Status, formatTraceHeaders(resp.Header), formatTraceBody(responseBody))
+	if readErr != nil {
+		entry.Err = "read response body: " + readErr.Error()
+	}
+	c.appendTrace(entry)
 	c.mu.Lock()
 	if etagKey != "" && resp.Header.Get("ETag") != "" {
 		c.etags[etagKey] = resp.Header.Get("ETag")
@@ -697,15 +793,18 @@ func fetchCommitHistoryCmd(c *apiClient, repos []repository) tea.Cmd {
 }
 
 func (c *apiClient) fetchLog(ctx context.Context, repo string, id int64) (string, error) {
-	cmd := exec.CommandContext(ctx, "gh", "run", "view", strconv.FormatInt(id, 10), "--repo", repo, "--log")
-	var stderr bytes.Buffer
-	out := &tailBuffer{max: maxLogBytes}
-	cmd.Stdout = out
+	args := []string{"run", "view", strconv.FormatInt(id, 10), "--repo", repo, "--log"}
+	command := "gh " + strings.Join(args, " ")
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	c.appendCommandTrace(command, stdout.String(), stderr.String(), err)
+	if err != nil {
 		return "", fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
 	}
-	return out.String(), nil
+	return stdout.String(), nil
 }
 
 type tailBuffer struct {
@@ -802,6 +901,7 @@ type model struct {
 	agentWorkloadMode         bool
 	runScroll                 int
 	logOffset                 int
+	traceScroll               int
 	focus                     int // overview, repositories, CI queue, in-flight / waiting
 	detail                    bool
 	filter                    string
@@ -1295,6 +1395,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "end", "G":
 				m.workloadScroll = max(0, len(collectAgentWorkload(m.repos, time.Now()))-1)
 			}
+			return m, nil
+		}
+		if msg.String() == "[" {
+			m.traceScroll += 5
+			return m, nil
+		}
+		if msg.String() == "]" {
+			m.traceScroll = max(0, m.traceScroll-5)
 			return m, nil
 		}
 		if msg.String() == "t" {
@@ -2733,17 +2841,19 @@ func (m model) overviewView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
 	summary, footer, ciChart := m.renderOverviewSummary(), m.renderFooter(w), m.renderCIHealthChart(w)
-	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(ciChart)-lipgloss.Height(footer)-3)
+	trace := m.renderTracePanel(w, 8)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(ciChart)-lipgloss.Height(footer)-lipgloss.Height(trace)-3)
 	health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", health, footer)
+	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", health, trace, footer)
 }
 
 func (m model) inFlightView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	bodyH := max(5, h-lipgloss.Height(header)-lipgloss.Height(tabs)-3)
+	trace, footer := m.renderTracePanel(w, 8), m.renderFooter(w)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	body := box("IN FLIGHT / WAITING", m.renderInFlightRows(w-2, bodyH-2), w, bodyH, true)
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, m.renderFooter(w))
+	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, trace, footer)
 }
 
 func repoGroupRank(repo repository, now time.Time) int {
@@ -2966,12 +3076,13 @@ func groupStyle(group int) lipgloss.Style {
 func (m model) repositoriesView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
+	trace, footer := m.renderTracePanel(w, 8), m.renderFooter(w)
 	if m.detail {
-		return m.repoDetailView()
+		return lipgloss.JoinVertical(lipgloss.Left, m.repoDetailView(), trace)
 	}
-	bodyH := max(5, h-6)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	body := box("REPOSITORY PORTFOLIO · GROUPED BY CI + PUSH RECENCY", m.renderPortfolioRepos(w-2, bodyH-2), w, bodyH, true)
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, m.renderFooter(w))
+	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, trace, footer)
 }
 
 func pullRequestReviewText(pr pullRequestSummary) string {
@@ -3131,9 +3242,10 @@ func (m model) renderCIHealthChart(w int) string {
 func (m model) ciQueueView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	bodyH := max(5, h-7)
+	trace, footer, chart := m.renderTracePanel(w, 8), m.renderFooter(w), m.renderCIHealthChart(w)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(chart)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	body := box(fmt.Sprintf("CI QUEUE · %d RUNNING · %d QUEUED", m.runningCI(), m.queuedCI()), m.renderActions(w-2, bodyH-2), w, bodyH, true)
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, m.renderCIHealthChart(w), body, m.renderFooter(w))
+	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, chart, body, trace, footer)
 }
 
 func fallback(value, otherwise string) string {
@@ -4262,6 +4374,67 @@ func (m model) renderFooter(w int) string {
 		left = fit(left, max(1, w-width(right)-1))
 	}
 	return left + strings.Repeat(" ", max(0, w-width(left)-width(right))) + right
+}
+
+func (m model) renderTracePanel(w, h int) string {
+	if w < 32 || h < 4 {
+		return ""
+	}
+	entries := m.api.traceSnapshot()
+	leftW := max(12, w*30/100)
+	rightW := w-leftW
+	if rightW < 16 {
+		leftW, rightW = w/2, w-w/2
+	}
+	leftRows := make([]string, 0, h-2)
+	start := max(0, len(entries)-(h-2))
+	for i := start; i < len(entries); i++ {
+		entry := entries[i]
+		stamp := entry.At.Local().Format("15:04:05")
+		label := entry.Kind
+		if entry.Status != 0 {
+			label += " " + strconv.Itoa(entry.Status)
+		}
+		if entry.Err != "" {
+			label += " ERROR"
+		}
+		line := mutedStyle.Render(stamp+" ") + titleStyle.Render(label) + " " + fit(entry.Title, max(1, leftW-18))
+		leftRows = append(leftRows, fit(line, leftW-2))
+	}
+	if len(leftRows) == 0 {
+		leftRows = append(leftRows, mutedStyle.Render("No requests yet."))
+	}
+	for len(leftRows) < h-2 {
+		leftRows = append(leftRows, "")
+	}
+	left := box("RECENT EXECUTIONS", leftRows, leftW, h, false)
+
+	var detail []string
+	if len(entries) == 0 {
+		detail = []string{"Waiting for a background operation.", "Press Space in a tab to fetch GitHub data."}
+	} else {
+		entry := entries[len(entries)-1]
+		detail = append(detail, mutedStyle.Render(entry.At.Local().Format(time.RFC3339Nano)+"  "+entry.Kind))
+		detail = append(detail, "REQUEST / COMMAND")
+		detail = append(detail, strings.Split(entry.Request, "\n")...)
+		detail = append(detail, "", "RESPONSE")
+		detail = append(detail, strings.Split(entry.Response, "\n")...)
+		if entry.Err != "" {
+			detail = append(detail, "", "ERROR: "+entry.Err)
+		}
+	}
+	visible := h-2
+	end := max(0, len(detail)-m.traceScroll)
+	startDetail := max(0, end-visible)
+	rows := make([]string, 0, visible)
+	for _, line := range detail[startDetail:end] {
+		rows = append(rows, fit(line, rightW-2))
+	}
+	for len(rows) < visible {
+		rows = append(rows, "")
+	}
+	right := box("LATEST FULL EXCHANGE  ·  [ / ] SCROLL", rows, rightW, h, true)
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 }
 
 func (m model) logView() string {
