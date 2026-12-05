@@ -128,6 +128,7 @@ type repository struct {
 	BranchHistoryDays    int                  `json:"branch_history_days,omitempty"`
 	Runs                 []run                `json:"runs"`
 	Fetched              time.Time            `json:"fetched"`
+	CIFetchedAt          time.Time            `json:"ci_fetched_at,omitempty"`
 	BranchesFetched      time.Time            `json:"branches_fetched"`
 	CommitsFetched       time.Time            `json:"commits_fetched"`
 }
@@ -523,7 +524,8 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 		}
 		login = result.Data.Viewer.Login
 		for _, n := range result.Data.Viewer.Repositories.Nodes {
-			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: time.Now(), CIKnown: true}
+			ciFetchedAt := time.Now()
+			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: ciFetchedAt, CIKnown: true, CIFetchedAt: ciFetchedAt}
 			for _, entry := range n.WorkflowFiles.Entries {
 				name := strings.ToLower(entry.Name)
 				if entry.Type == "blob" && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
@@ -547,7 +549,7 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 					})
 				}
 				if len(r.Runs) > 0 {
-					r.Fetched = time.Now()
+					r.Fetched = ciFetchedAt
 				}
 			}
 			r.PRsTruncated = n.PRs.Page.HasNext
@@ -1738,19 +1740,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			for i := range msg.repos {
 				if v, ok := old[msg.repos[i].FullName]; ok {
-					if msg.repos[i].HasCI && len(msg.repos[i].Runs) == 0 && len(v.Runs) > 0 {
-						msg.repos[i].Runs = v.Runs
-						msg.repos[i].Fetched = v.Fetched
-					}
-					msg.repos[i].Branches = v.Branches
-					msg.repos[i].BranchesFetched = v.BranchesFetched
-					msg.repos[i].BranchHistoryDays = v.BranchHistoryDays
-					msg.repos[i].Commits = v.Commits
-					msg.repos[i].CommitHistoryDays = v.CommitHistoryDays
-					msg.repos[i].CommitsFetched = v.CommitsFetched
-					msg.repos[i].BaselineCommitCount = v.BaselineCommitCount
-					msg.repos[i].BaselineLastCommitAt = v.BaselineLastCommitAt
-					msg.repos[i].BaselineCountKnown = v.BaselineCountKnown
+					msg.repos[i] = mergeRepositorySnapshot(msg.repos[i], v)
 				}
 			}
 			m.repos = msg.repos
@@ -2152,6 +2142,19 @@ func (m *model) drainRunQueue() []tea.Cmd {
 	}
 	return cmds
 }
+func mergeRepositorySnapshot(next, previous repository) repository {
+	next.Branches = previous.Branches
+	next.BranchesFetched = previous.BranchesFetched
+	next.BranchHistoryDays = previous.BranchHistoryDays
+	next.Commits = previous.Commits
+	next.CommitHistoryDays = previous.CommitHistoryDays
+	next.CommitsFetched = previous.CommitsFetched
+	next.BaselineCommitCount = previous.BaselineCommitCount
+	next.BaselineLastCommitAt = previous.BaselineLastCommitAt
+	next.BaselineCountKnown = previous.BaselineCountKnown
+	return next
+}
+
 func (m model) repoByName(name string) *repository {
 	for i := range m.repos {
 		if m.repos[i].FullName == name {
@@ -3787,6 +3790,19 @@ func repoStateStyle(state string) lipgloss.Style {
 	}
 }
 func repoCI(repo repository) string {
+	if repo.CIKnown && repo.CIFetchedAt.IsZero() { return "CI NOT VERIFIED" }
+	state := repoCIState(repo)
+	if !repo.CIKnown || time.Since(repo.CIFetchedAt) <= allRefreshInterval { return state }
+	switch state {
+	case "FAILED", "LAST FAIL": return "STALE FAIL"
+	case "RUNNING", "WAITING": return "STALE ACTIVE"
+	case "✓ OK": return "STALE OK"
+	case "NO CI": return "STALE NO CI"
+	default: return "STALE CI"
+	}
+}
+
+func repoCIState(repo repository) string {
 	running, waiting := 0, 0
 	for _, item := range repo.Runs {
 		if isCurrentRunning(item, time.Now()) {
@@ -3821,6 +3837,7 @@ func repoCI(repo repository) string {
 		}
 	}
 	if len(repo.Runs) == 0 {
+		if repo.CIKnown && !repo.HasCI { return "NO CI" }
 		return "NO RECENT CI"
 	}
 	return "NO ACTIVE CI"
@@ -4741,6 +4758,8 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
+		"  Overview CI is the latest default-branch Check Suite in the same paginated GraphQL repository snapshot; its freshness is shown.",
+		"  GitHub Actions workflow runs across branches require the REST Actions API and are loaded separately in CI queue / In Flight.",
 		"  Repository/PR summaries refresh every 3 minutes; Actions: 5 minutes (quiet repos: 15 minutes).",
 		"  Selected repository detail refreshes Actions every 60 seconds; rate-limit resets pause all requests.",
 		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
