@@ -1209,38 +1209,56 @@ func TestCopySelectedRepositoryUsesConfiguredTemplate(t *testing.T) {
 func TestOverviewRepositoriesSortByLatestPush(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	m := model{repos: []repository{
-		{FullName: "acme/older-running", Name: "older-running", PushedAt: now.Add(-48*time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress"}}},
+		{FullName: "acme/older-running", Name: "older-running", PushedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress"}}},
 		{FullName: "acme/newest", Name: "newest", PushedAt: now.Add(-time.Hour).Format(time.RFC3339)},
 		{FullName: "acme/unknown", Name: "unknown"},
 	}}
 	rows := m.visibleRepos()
-	if got := rows[0].Name; got != "newest" { t.Fatalf("first repository = %q, want newest", got) }
-	if got := rows[1].Name; got != "older-running" { t.Fatalf("second repository = %q, want older-running", got) }
-	if got := rows[2].Name; got != "unknown" { t.Fatalf("last repository = %q, want unknown", got) }
+	if got := rows[0].Name; got != "newest" {
+		t.Fatalf("first repository = %q, want newest", got)
+	}
+	if got := rows[1].Name; got != "older-running" {
+		t.Fatalf("second repository = %q, want older-running", got)
+	}
+	if got := rows[2].Name; got != "unknown" {
+		t.Fatalf("last repository = %q, want unknown", got)
+	}
 }
 
 func TestBaselineActivityLabels(t *testing.T) {
 	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	now := baseline.Add(2*time.Hour + 10*time.Minute)
-	repo := repository{BaselineCountKnown: true, BaselineCommitCount: 3, BaselineLastCommitAt: baseline.Add(30*time.Minute).Format(time.RFC3339)}
-	if got := baselineActivityLabel(repo, baseline, false, now); got != "1h ago" { t.Fatalf("activity label = %q, want 1h ago", got) }
-	if got := baselineCommitCountLabel(repo, baseline, false); got != "3" { t.Fatalf("commit count = %q, want 3", got) }
+	repo := repository{BaselineCountKnown: true, BaselineCommitCount: 3, BaselineLastCommitAt: baseline.Add(30 * time.Minute).Format(time.RFC3339)}
+	if got := baselineActivityLabel(repo, baseline, false, now); got != "1h ago" {
+		t.Fatalf("activity label = %q, want 1h ago", got)
+	}
+	if got := baselineCommitCountLabel(repo, baseline, false); got != "3" {
+		t.Fatalf("commit count = %q, want 3", got)
+	}
 	repo.BaselineCommitCount, repo.BaselineLastCommitAt = 0, ""
-	if got := baselineActivityLabel(repo, baseline, false, now); got != "NO ACTIVITY" { t.Fatalf("no-activity label = %q", got) }
-	if got := baselineActivityLabel(repo, baseline, true, now); got != "loading…" { t.Fatalf("busy label = %q", got) }
+	if got := baselineActivityLabel(repo, baseline, false, now); got != "NO ACTIVITY" {
+		t.Fatalf("no-activity label = %q", got)
+	}
+	if got := baselineActivityLabel(repo, baseline, true, now); got != "loading…" {
+		t.Fatalf("busy label = %q", got)
+	}
 }
 
 func TestOverviewShowsBaselineColumnsAndPrivateRepositoryBackground(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, activityBaseline: now.Add(-time.Hour), repos: []repository{{
 		FullName: "acme/private-api", Name: "private-api", Private: true,
-		PushedAt: now.Add(-30*time.Minute).Format(time.RFC3339), BaselineCountKnown: true,
-		BaselineCommitCount: 2, BaselineLastCommitAt: now.Add(-10*time.Minute).Format(time.RFC3339),
+		PushedAt: now.Add(-30 * time.Minute).Format(time.RFC3339), BaselineCountKnown: true,
+		BaselineCommitCount: 2, BaselineLastCommitAt: now.Add(-10 * time.Minute).Format(time.RFC3339),
 	}}}
 	view := m.viewContent()
 	for _, want := range []string{"SINCE MARK", "COMMITS", "private-api", "10m ago", "2"} {
-		if !strings.Contains(view, want) { t.Errorf("overview missing %q:\n%s", want, view) }
+		if !strings.Contains(view, want) {
+			t.Errorf("overview missing %q:\n%s", want, view)
+		}
 	}
 	_, hasBackground := repoNameStyle(&m.repos[0], now).GetBackground()
-	if !hasBackground { t.Fatal("private repository name has no background color") }
+	if !hasBackground {
+		t.Fatal("private repository name has no background color")
+	}
 }
