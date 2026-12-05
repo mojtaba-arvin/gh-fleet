@@ -359,7 +359,7 @@ const repoQuery = `query($after:String) {
           name
           target {
             ... on Commit {
-              checkSuites(last:1) {
+              checkSuites(last:20) {
                 nodes { status conclusion createdAt updatedAt url app { name } }
               }
             }
