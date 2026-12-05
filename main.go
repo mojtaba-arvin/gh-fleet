@@ -102,42 +102,42 @@ type run struct {
 }
 
 type repository struct {
-	FullName          string               `json:"full_name"`
-	Name              string               `json:"name"`
-	WorkflowCount     int                  `json:"workflow_count,omitempty"`
-	HasCI             bool                 `json:"has_ci"`
-	CIKnown           bool                 `json:"ci_known,omitempty"`
-	URL               string               `json:"url"`
-	Private           bool                 `json:"private"`
-	Fork              bool                 `json:"fork"`
-	Stars             int                  `json:"stars"`
-	Forks             int                  `json:"forks"`
-	PushedAt          string               `json:"pushed_at"`
-	BaselineCommitCount int                 `json:"baseline_commit_count,omitempty"`
-	BaselineLastCommitAt string              `json:"baseline_last_commit_at,omitempty"`
-	BaselineCountKnown bool                  `json:"baseline_count_known,omitempty"`
-	Default           string               `json:"default_branch"`
-	PRs               int                  `json:"open_prs"`
-	PullRequests      []pullRequestSummary `json:"pull_requests,omitempty"`
-	PRsTruncated      bool                 `json:"pull_requests_truncated,omitempty"`
-	Issues            int                  `json:"open_issues"`
-	BranchN           int                  `json:"branch_count"`
-	Branches          []branch             `json:"branches"`
-	Commits           []commitInfo         `json:"commits,omitempty"`
-	CommitHistoryDays int                  `json:"commit_history_days,omitempty"`
-	BranchHistoryDays int                  `json:"branch_history_days,omitempty"`
-	Runs              []run                `json:"runs"`
-	Fetched           time.Time            `json:"fetched"`
-	BranchesFetched   time.Time            `json:"branches_fetched"`
-	CommitsFetched    time.Time            `json:"commits_fetched"`
+	FullName             string               `json:"full_name"`
+	Name                 string               `json:"name"`
+	WorkflowCount        int                  `json:"workflow_count,omitempty"`
+	HasCI                bool                 `json:"has_ci"`
+	CIKnown              bool                 `json:"ci_known,omitempty"`
+	URL                  string               `json:"url"`
+	Private              bool                 `json:"private"`
+	Fork                 bool                 `json:"fork"`
+	Stars                int                  `json:"stars"`
+	Forks                int                  `json:"forks"`
+	PushedAt             string               `json:"pushed_at"`
+	BaselineCommitCount  int                  `json:"baseline_commit_count,omitempty"`
+	BaselineLastCommitAt string               `json:"baseline_last_commit_at,omitempty"`
+	BaselineCountKnown   bool                 `json:"baseline_count_known,omitempty"`
+	Default              string               `json:"default_branch"`
+	PRs                  int                  `json:"open_prs"`
+	PullRequests         []pullRequestSummary `json:"pull_requests,omitempty"`
+	PRsTruncated         bool                 `json:"pull_requests_truncated,omitempty"`
+	Issues               int                  `json:"open_issues"`
+	BranchN              int                  `json:"branch_count"`
+	Branches             []branch             `json:"branches"`
+	Commits              []commitInfo         `json:"commits,omitempty"`
+	CommitHistoryDays    int                  `json:"commit_history_days,omitempty"`
+	BranchHistoryDays    int                  `json:"branch_history_days,omitempty"`
+	Runs                 []run                `json:"runs"`
+	Fetched              time.Time            `json:"fetched"`
+	BranchesFetched      time.Time            `json:"branches_fetched"`
+	CommitsFetched       time.Time            `json:"commits_fetched"`
 }
 
 type diskCache struct {
-	Login   string            `json:"login"`
-	Repos   []repository      `json:"repos"`
-	SavedAt time.Time         `json:"saved_at"`
-	ActivityBaseline time.Time `json:"activity_baseline,omitempty"`
-	ETags   map[string]string `json:"etags,omitempty"`
+	Login            string            `json:"login"`
+	Repos            []repository      `json:"repos"`
+	SavedAt          time.Time         `json:"saved_at"`
+	ActivityBaseline time.Time         `json:"activity_baseline,omitempty"`
+	ETags            map[string]string `json:"etags,omitempty"`
 }
 
 type exchangeLog struct {
@@ -759,30 +759,84 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 }
 
 func (c *apiClient) fetchBaselineActivity(ctx context.Context, repo repository, baseline time.Time) (baselineRepoActivity, error) {
-	if repo.Default == "" { return baselineRepoActivity{}, nil }
+	if repo.Default == "" {
+		return baselineRepoActivity{}, nil
+	}
 	since := baseline.UTC().Format(time.RFC3339)
 	result := baselineRepoActivity{}
 	for page := 1; ; page++ {
 		endpoint := fmt.Sprintf("%s/repos/%s/commits?sha=%s&since=%s&per_page=100&page=%d", apiRoot, repo.FullName, url.QueryEscape(repo.Default), url.QueryEscape(since), page)
 		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil { return result, err }
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 { err = responseError(resp); resp.Body.Close(); return result, err }
-		var data []struct { Commit struct { Committer struct { Date string `json:"date"` } `json:"committer"` } `json:"commit"` }
-		err = json.NewDecoder(resp.Body).Decode(&data); resp.Body.Close()
-		if err != nil { return result, fmt.Errorf("decode baseline commits for %s: %w", repo.FullName, err) }
-		for _, item := range data { date := item.Commit.Committer.Date; if t := parseTime(date); !t.IsZero() && !t.Before(baseline) { result.Count++; if result.Last == "" || t.After(parseTime(result.Last)) { result.Last = date } } }
-		if len(data) < 100 { break }
+		if err != nil {
+			return result, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			err = responseError(resp)
+			resp.Body.Close()
+			return result, err
+		}
+		var data []struct {
+			Commit struct {
+				Committer struct {
+					Date string `json:"date"`
+				} `json:"committer"`
+			} `json:"commit"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&data)
+		resp.Body.Close()
+		if err != nil {
+			return result, fmt.Errorf("decode baseline commits for %s: %w", repo.FullName, err)
+		}
+		for _, item := range data {
+			date := item.Commit.Committer.Date
+			if t := parseTime(date); !t.IsZero() && !t.Before(baseline) {
+				result.Count++
+				if result.Last == "" || t.After(parseTime(result.Last)) {
+					result.Last = date
+				}
+			}
+		}
+		if len(data) < 100 {
+			break
+		}
 	}
 	return result, nil
 }
 
 func fetchBaselineActivityCmd(c *apiClient, repos []repository, baseline time.Time) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute); defer cancel()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
 		msg := baselineActivityMsg{baseline: baseline, results: make(map[string]baselineRepoActivity), errors: make(map[string]string)}
-		sem := make(chan struct{}, 4); var wg sync.WaitGroup; var mu sync.Mutex
-		for _, repo := range repos { repo := repo; wg.Add(1); go func() { defer wg.Done(); select { case sem <- struct{}{}: case <-ctx.Done(): mu.Lock(); msg.errors[repo.FullName] = ctx.Err().Error(); mu.Unlock(); return }; defer func(){ <-sem }(); result, err := c.fetchBaselineActivity(ctx, repo, baseline); mu.Lock(); defer mu.Unlock(); if err != nil { msg.errors[repo.FullName] = err.Error(); return }; msg.results[repo.FullName] = result }() }
-		wg.Wait(); return msg
+		sem := make(chan struct{}, 4)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		for _, repo := range repos {
+			repo := repo
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+				case <-ctx.Done():
+					mu.Lock()
+					msg.errors[repo.FullName] = ctx.Err().Error()
+					mu.Unlock()
+					return
+				}
+				defer func() { <-sem }()
+				result, err := c.fetchBaselineActivity(ctx, repo, baseline)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					msg.errors[repo.FullName] = err.Error()
+					return
+				}
+				msg.results[repo.FullName] = result
+			}()
+		}
+		wg.Wait()
+		return msg
 	}
 }
 
@@ -878,8 +932,15 @@ type reposMsg struct {
 	repos []repository
 	err   error
 }
-type baselineRepoActivity struct { Count int; Last string }
-type baselineActivityMsg struct { baseline time.Time; results map[string]baselineRepoActivity; errors map[string]string }
+type baselineRepoActivity struct {
+	Count int
+	Last  string
+}
+type baselineActivityMsg struct {
+	baseline time.Time
+	results  map[string]baselineRepoActivity
+	errors   map[string]string
+}
 type runsMsg struct {
 	repo       string
 	runs       []run
@@ -922,8 +983,8 @@ type model struct {
 	lastCommitHistory         time.Time
 	busyBranchHistory         bool
 	lastBranchHistory         time.Time
-	activityBaseline         time.Time
-	busyBaseline             bool
+	activityBaseline          time.Time
+	busyBaseline              bool
 	login                     string
 	repos                     []repository
 	width, height             int
@@ -1392,9 +1453,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(cmds...)
 		}
 		if msg.String() == "b" && m.focus == 0 && m.overviewPane == 0 {
-			if len(m.repos) == 0 { m.lastErr = "Fetch the repository snapshot first (Space), then set an activity baseline."; return m, nil }
+			if len(m.repos) == 0 {
+				m.lastErr = "Fetch the repository snapshot first (Space), then set an activity baseline."
+				return m, nil
+			}
 			m.activityBaseline, m.busyBaseline = time.Now().UTC(), true
-			for i := range m.repos { m.repos[i].BaselineCommitCount = 0; m.repos[i].BaselineLastCommitAt = ""; m.repos[i].BaselineCountKnown = false }
+			for i := range m.repos {
+				m.repos[i].BaselineCommitCount = 0
+				m.repos[i].BaselineLastCommitAt = ""
+				m.repos[i].BaselineCountKnown = false
+			}
 			saveCache(m)
 			return m, fetchBaselineActivityCmd(m.api, m.repos, m.activityBaseline)
 		}
@@ -1639,11 +1707,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Search input is handled above while filter mode is active.
 		}
 	case baselineActivityMsg:
-		if !msg.baseline.Equal(m.activityBaseline) { return m, nil }
+		if !msg.baseline.Equal(m.activityBaseline) {
+			return m, nil
+		}
 		m.busyBaseline = false
-		for name, result := range msg.results { if repo := m.repoByName(name); repo != nil { repo.BaselineCommitCount = result.Count; repo.BaselineLastCommitAt = result.Last; repo.BaselineCountKnown = true } }
-		for name, message := range msg.errors { m.lastErr = name + ": " + message }
-		if len(msg.errors) == 0 { m.lastErr = "" }
+		for name, result := range msg.results {
+			if repo := m.repoByName(name); repo != nil {
+				repo.BaselineCommitCount = result.Count
+				repo.BaselineLastCommitAt = result.Last
+				repo.BaselineCountKnown = true
+			}
+		}
+		for name, message := range msg.errors {
+			m.lastErr = name + ": " + message
+		}
+		if len(msg.errors) == 0 {
+			m.lastErr = ""
+		}
 		saveCache(m)
 	case reposMsg:
 		m.busyRepos = false
@@ -1956,11 +2036,17 @@ func repositoryPushAgeStyle(age time.Duration) lipgloss.Style {
 func repoNameStyle(repo *repository, now time.Time) lipgloss.Style {
 	if repo != nil && repo.Private {
 		foreground := cyan
-		if repositoryIsStale(*repo, now) { foreground = muted }
+		if repositoryIsStale(*repo, now) {
+			foreground = muted
+		}
 		return lipgloss.NewStyle().Foreground(foreground).Background(lipgloss.Color("#3b3155")).Bold(true).Padding(0, 1)
 	}
-	if repo != nil && repositoryIsStale(*repo, now) { return mutedStyle }
-	if repo != nil && isRecentPushCIIdle(*repo, now) { return activeStyle }
+	if repo != nil && repositoryIsStale(*repo, now) {
+		return mutedStyle
+	}
+	if repo != nil && isRecentPushCIIdle(*repo, now) {
+		return activeStyle
+	}
 	return titleStyle
 }
 
@@ -2084,7 +2170,9 @@ func (m model) visibleRepos() []*repository {
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := latestRepoDate(*out[i]), latestRepoDate(*out[j])
-		if !a.Equal(b) { return a.After(b) }
+		if !a.Equal(b) {
+			return a.After(b)
+		}
 		return out[i].FullName < out[j].FullName
 	})
 	return out
@@ -2707,25 +2795,43 @@ func (m model) renderOverviewSummary() string {
 	}
 	if !m.activityBaseline.IsZero() {
 		baselineLabel := "BASELINE " + m.activityBaseline.Local().Format("Jan 02 15:04 MST")
-		if m.busyBaseline { baselineLabel += " · counting" }
+		if m.busyBaseline {
+			baselineLabel += " · counting"
+		}
 		parts = append(parts, mutedStyle.Render(baselineLabel))
 	}
 	return fit(strings.Join(parts, mutedStyle.Render("   ·   ")), m.width)
 }
 
 func baselineActivityLabel(repo repository, baseline time.Time, busy bool, now time.Time) string {
-	if baseline.IsZero() { return "—" }
-	if busy { return "loading…" }
-	if !repo.BaselineCountKnown { return "unavailable" }
-	if repo.BaselineCommitCount == 0 || repo.BaselineLastCommitAt == "" { return "NO ACTIVITY" }
+	if baseline.IsZero() {
+		return "—"
+	}
+	if busy {
+		return "loading…"
+	}
+	if !repo.BaselineCountKnown {
+		return "unavailable"
+	}
+	if repo.BaselineCommitCount == 0 || repo.BaselineLastCommitAt == "" {
+		return "NO ACTIVITY"
+	}
 	last := parseTime(repo.BaselineLastCommitAt)
-	if last.IsZero() || last.Before(baseline) { return "NO ACTIVITY" }
+	if last.IsZero() || last.Before(baseline) {
+		return "NO ACTIVITY"
+	}
 	return ageLabel(now.Sub(last)) + " ago"
 }
 func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) string {
-	if baseline.IsZero() { return "—" }
-	if busy { return "…" }
-	if !repo.BaselineCountKnown { return "—" }
+	if baseline.IsZero() {
+		return "—"
+	}
+	if busy {
+		return "…"
+	}
+	if !repo.BaselineCountKnown {
+		return "—"
+	}
 	return strconv.Itoa(repo.BaselineCommitCount)
 }
 
@@ -2758,7 +2864,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 			nameStyle, labelStyle, stateStyle := repoNameStyle(repo, now), mutedStyle, repoStateStyle(state)
 			ciTextStyle, prTextStyle, issueTextStyle := ciStyle(ci), prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
 			if stale {
-				if !repo.Private { nameStyle = mutedStyle }
+				if !repo.Private {
+					nameStyle = mutedStyle
+				}
 				labelStyle, stateStyle = mutedStyle, mutedStyle
 				pushStyle, ciTextStyle, prTextStyle, issueTextStyle = mutedStyle, mutedStyle, mutedStyle, mutedStyle
 			}
@@ -2804,7 +2912,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 		nameStyle, ciTextStyle := repoNameStyle(repo, now), ciStyle(ci)
 		prTextStyle, issueTextStyle := prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
 		if stale {
-			if !repo.Private { nameStyle = mutedStyle }
+			if !repo.Private {
+				nameStyle = mutedStyle
+			}
 			pushStyle, ciTextStyle = mutedStyle, mutedStyle
 			prTextStyle, issueTextStyle = mutedStyle, mutedStyle
 		}
