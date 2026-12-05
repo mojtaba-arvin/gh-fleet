@@ -85,7 +85,7 @@ The left side lists recent executions; the right side displays the selected full
 
 ## Overview activity baseline
 
-Press **b** in Overview to store the current UTC time as the activity baseline. gh-fleet then queries each repository's default branch for commits at or after that timestamp (up to four repositories concurrently) and displays both the commit count and the age of the latest matching commit. A repository with no matching commits is marked **NO ACTIVITY**. The baseline and per-repository results are saved in the owner-only local cache and survive restarts; pressing **b** again replaces the baseline and recounts. This is a count of default-branch commits, not a count of Git push events or commits across every feature branch. If a repository's query fails, its result is shown as unavailable rather than incorrectly reporting no activity.
+Press **b** in Overview to store the current UTC time as the activity baseline. gh-fleet then queries each repository's default branch for commits at or after that timestamp (up to four repositories concurrently) and displays both the commit count and the age of the latest matching commit. A repository with no matching commits is marked **NO ACTIVITY**. The baseline and per-repository results are saved in the owner-only local cache and survive restarts; pressing **b** again replaces the baseline and recounts. Pressing **Space** in Overview refreshes these counts against the same baseline. This is a count of default-branch commits, not a count of Git push events or commits across every feature branch. If a repository's query fails, its result is shown as unavailable rather than incorrectly reporting no activity.
 
 ## Repository copy template
 
