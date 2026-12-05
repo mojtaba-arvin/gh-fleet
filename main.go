@@ -113,6 +113,9 @@ type repository struct {
 	Stars             int                  `json:"stars"`
 	Forks             int                  `json:"forks"`
 	PushedAt          string               `json:"pushed_at"`
+	BaselineCommitCount int                 `json:"baseline_commit_count,omitempty"`
+	BaselineLastCommitAt string              `json:"baseline_last_commit_at,omitempty"`
+	BaselineCountKnown bool                  `json:"baseline_count_known,omitempty"`
 	Default           string               `json:"default_branch"`
 	PRs               int                  `json:"open_prs"`
 	PullRequests      []pullRequestSummary `json:"pull_requests,omitempty"`
@@ -133,6 +136,7 @@ type diskCache struct {
 	Login   string            `json:"login"`
 	Repos   []repository      `json:"repos"`
 	SavedAt time.Time         `json:"saved_at"`
+	ActivityBaseline time.Time `json:"activity_baseline,omitempty"`
 	ETags   map[string]string `json:"etags,omitempty"`
 }
 
@@ -754,6 +758,34 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 	return commits, nil
 }
 
+func (c *apiClient) fetchBaselineActivity(ctx context.Context, repo repository, baseline time.Time) (baselineRepoActivity, error) {
+	if repo.Default == "" { return baselineRepoActivity{}, nil }
+	since := baseline.UTC().Format(time.RFC3339)
+	result := baselineRepoActivity{}
+	for page := 1; ; page++ {
+		endpoint := fmt.Sprintf("%s/repos/%s/commits?sha=%s&since=%s&per_page=100&page=%d", apiRoot, repo.FullName, url.QueryEscape(repo.Default), url.QueryEscape(since), page)
+		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if err != nil { return result, err }
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 { err = responseError(resp); resp.Body.Close(); return result, err }
+		var data []struct { Commit struct { Committer struct { Date string `json:"date"` } `json:"committer"` } `json:"commit"` }
+		err = json.NewDecoder(resp.Body).Decode(&data); resp.Body.Close()
+		if err != nil { return result, fmt.Errorf("decode baseline commits for %s: %w", repo.FullName, err) }
+		for _, item := range data { date := item.Commit.Committer.Date; if t := parseTime(date); !t.IsZero() && !t.Before(baseline) { result.Count++; if result.Last == "" || t.After(parseTime(result.Last)) { result.Last = date } } }
+		if len(data) < 100 { break }
+	}
+	return result, nil
+}
+
+func fetchBaselineActivityCmd(c *apiClient, repos []repository, baseline time.Time) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute); defer cancel()
+		msg := baselineActivityMsg{baseline: baseline, results: make(map[string]baselineRepoActivity), errors: make(map[string]string)}
+		sem := make(chan struct{}, 4); var wg sync.WaitGroup; var mu sync.Mutex
+		for _, repo := range repos { repo := repo; wg.Add(1); go func() { defer wg.Done(); select { case sem <- struct{}{}: case <-ctx.Done(): mu.Lock(); msg.errors[repo.FullName] = ctx.Err().Error(); mu.Unlock(); return }; defer func(){ <-sem }(); result, err := c.fetchBaselineActivity(ctx, repo, baseline); mu.Lock(); defer mu.Unlock(); if err != nil { msg.errors[repo.FullName] = err.Error(); return }; msg.results[repo.FullName] = result }() }
+		wg.Wait(); return msg
+	}
+}
+
 type commitHistoryMsg struct {
 	commits map[string][]commitInfo
 	errors  map[string]string
@@ -846,6 +878,8 @@ type reposMsg struct {
 	repos []repository
 	err   error
 }
+type baselineRepoActivity struct { Count int; Last string }
+type baselineActivityMsg struct { baseline time.Time; results map[string]baselineRepoActivity; errors map[string]string }
 type runsMsg struct {
 	repo       string
 	runs       []run
@@ -888,6 +922,8 @@ type model struct {
 	lastCommitHistory         time.Time
 	busyBranchHistory         bool
 	lastBranchHistory         time.Time
+	activityBaseline         time.Time
+	busyBaseline             bool
 	login                     string
 	repos                     []repository
 	width, height             int
@@ -1154,7 +1190,7 @@ func saveCache(m model) {
 	}
 	_ = os.MkdirAll(filepath.Dir(m.cachePath), 0700)
 	_ = os.Chmod(filepath.Dir(m.cachePath), 0700)
-	c := diskCache{Login: m.login, Repos: m.repos, SavedAt: time.Now()}
+	c := diskCache{Login: m.login, Repos: m.repos, SavedAt: time.Now(), ActivityBaseline: m.activityBaseline}
 	m.api.mu.Lock()
 	c.ETags = make(map[string]string, len(m.api.etags))
 	for k, v := range m.api.etags {
@@ -1207,7 +1243,7 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 	if needsActivityHistory {
 		commitsAt = time.Time{}
 	}
-	return model{api: client, login: c.Login, repos: c.Repos, cachePath: cachePath, configPath: configPath, copyTemplate: config.CopyTemplate, busyRepos: false,
+	return model{api: client, login: c.Login, repos: c.Repos, cachePath: cachePath, configPath: configPath, copyTemplate: config.CopyTemplate, activityBaseline: c.ActivityBaseline, busyRepos: false,
 		animationEnabled: os.Getenv("GH_FLEET_NO_ANIMATION") != "1" && os.Getenv("TERM") != "dumb",
 		animationActive:  os.Getenv("GH_FLEET_NO_ANIMATION") != "1" && os.Getenv("TERM") != "dumb",
 		agentEventsPath:  agentEventsPath, agentTasks: make(map[string]agentTask),
@@ -1349,6 +1385,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(cmds...)
 			}
 			return m, tea.Batch(m.refreshActiveTab(false)...)
+		}
+		if msg.String() == "b" && m.focus == 0 && m.overviewPane == 0 {
+			if len(m.repos) == 0 { m.lastErr = "Fetch the repository snapshot first (Space), then set an activity baseline."; return m, nil }
+			m.activityBaseline, m.busyBaseline = time.Now().UTC(), true
+			for i := range m.repos { m.repos[i].BaselineCommitCount = 0; m.repos[i].BaselineLastCommitAt = ""; m.repos[i].BaselineCountKnown = false }
+			saveCache(m)
+			return m, fetchBaselineActivityCmd(m.api, m.repos, m.activityBaseline)
 		}
 		if msg.String() == "R" {
 			m.lastErr = "No request sent. Press Space in the active tab to refresh."
@@ -1590,6 +1633,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "backspace":
 			// Search input is handled above while filter mode is active.
 		}
+	case baselineActivityMsg:
+		m.busyBaseline = false
+		for name, result := range msg.results { if repo := m.repoByName(name); repo != nil { repo.BaselineCommitCount = result.Count; repo.BaselineLastCommitAt = result.Last; repo.BaselineCountKnown = true } }
+		for name, message := range msg.errors { m.lastErr = name + ": " + message }
+		if len(msg.errors) == 0 { m.lastErr = "" }
+		saveCache(m)
 	case reposMsg:
 		m.busyRepos = false
 		if msg.err != nil {
@@ -1613,6 +1662,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					msg.repos[i].Commits = v.Commits
 					msg.repos[i].CommitHistoryDays = v.CommitHistoryDays
 					msg.repos[i].CommitsFetched = v.CommitsFetched
+					msg.repos[i].BaselineCommitCount = v.BaselineCommitCount
+					msg.repos[i].BaselineLastCommitAt = v.BaselineLastCommitAt
+					msg.repos[i].BaselineCountKnown = v.BaselineCountKnown
 				}
 			}
 			m.repos = msg.repos
@@ -1896,12 +1948,13 @@ func repositoryPushAgeStyle(age time.Duration) lipgloss.Style {
 }
 
 func repoNameStyle(repo *repository, now time.Time) lipgloss.Style {
-	if repo != nil && repositoryIsStale(*repo, now) {
-		return mutedStyle
+	if repo != nil && repo.Private {
+		foreground := cyan
+		if repositoryIsStale(*repo, now) { foreground = muted }
+		return lipgloss.NewStyle().Foreground(foreground).Background(lipgloss.Color("#3b3155")).Bold(true).Padding(0, 1)
 	}
-	if repo != nil && isRecentPushCIIdle(*repo, now) {
-		return activeStyle
-	}
+	if repo != nil && repositoryIsStale(*repo, now) { return mutedStyle }
+	if repo != nil && isRecentPushCIIdle(*repo, now) { return activeStyle }
 	return titleStyle
 }
 
@@ -2023,17 +2076,10 @@ func (m model) visibleRepos() []*repository {
 			out = append(out, r)
 		}
 	}
-	now := time.Now()
 	sort.SliceStable(out, func(i, j int) bool {
-		ri, rj := repoGroupRank(*out[i], now), repoGroupRank(*out[j], now)
-		if ri != rj {
-			return ri < rj
-		}
-		si, sj := repoPriority(out[i]), repoPriority(out[j])
-		if si != sj {
-			return si < sj
-		}
-		return latestRepoDate(*out[i]).After(latestRepoDate(*out[j]))
+		a, b := latestRepoDate(*out[i]), latestRepoDate(*out[j])
+		if !a.Equal(b) { return a.After(b) }
+		return out[i].FullName < out[j].FullName
 	})
 	return out
 }
@@ -2656,6 +2702,20 @@ func (m model) renderOverviewSummary() string {
 	return fit(strings.Join(parts, mutedStyle.Render("   ·   ")), m.width)
 }
 
+func baselineActivityLabel(repo repository, baseline time.Time, busy bool, now time.Time) string {
+	if baseline.IsZero() { return "—" }
+	if busy || !repo.BaselineCountKnown { return "loading…" }
+	if repo.BaselineCommitCount == 0 || repo.BaselineLastCommitAt == "" { return "NO ACTIVITY" }
+	last := parseTime(repo.BaselineLastCommitAt)
+	if last.IsZero() || last.Before(baseline) { return "NO ACTIVITY" }
+	return ageLabel(now.Sub(last)) + " ago"
+}
+func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) string {
+	if baseline.IsZero() { return "—" }
+	if busy || !repo.BaselineCountKnown { return "…" }
+	return strconv.Itoa(repo.BaselineCommitCount)
+}
+
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
 	if w < 88 {
@@ -2689,7 +2749,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 				pushStyle, ciTextStyle, prTextStyle, issueTextStyle = mutedStyle, mutedStyle, mutedStyle, mutedStyle
 			}
 			first := nameStyle.Render(m.repoLabel(repo)) + labelStyle.Render("  ·  PUSH ") + pushStyle.Render(push) + labelStyle.Render("  ·  ") + stateStyle.Render(state)
-			second := ciTextStyle.Render("CI "+ci) + labelStyle.Render("  ·  PR ") + prTextStyle.Render(strconv.Itoa(repo.PRs)) + labelStyle.Render("  ·  ISSUES ") + issueTextStyle.Render(strconv.Itoa(repo.Issues))
+			activity := baselineActivityLabel(*repo, m.activityBaseline, m.busyBaseline, now)
+			commits := baselineCommitCountLabel(*repo, m.activityBaseline, m.busyBaseline)
+			second := ciTextStyle.Render("CI "+ci) + labelStyle.Render("  ·  PR ") + prTextStyle.Render(strconv.Itoa(repo.PRs)) + labelStyle.Render("  ·  SINCE "+activity+" · COMMITS "+commits+" · ISSUES ") + issueTextStyle.Render(strconv.Itoa(repo.Issues))
 			first, second = fit(first, w), fit(second, w)
 			if i == m.cursor && m.overviewPane == 0 {
 				first, second = selectedRow(first, w), selectedRow(second, w)
@@ -2702,7 +2764,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		return rows[:min(len(rows), h)]
 	}
 
-	rows := []string{mutedStyle.Render(fit("REPOSITORY                 LAST PUSH       CI STATE          PR   ISSUES", w))}
+	rows := []string{mutedStyle.Render(fit("REPOSITORY                 LAST PUSH   SINCE MARK   COMMITS   CI STATE       PR  ISSUES", w))}
 	if len(repos) == 0 {
 		message := "Waiting for the first GitHub repository snapshot…"
 		if len(m.repos) > 0 {
@@ -2723,7 +2785,8 @@ func (m model) renderAttentionRows(w, h int) []string {
 			pushStyle = repositoryPushAgeStyle(age)
 		}
 		ci := repoCI(*repo)
-		nameW, pushW, ciW, countW := max(10, w/4), 12, 15, 5
+		nameW, pushW, activityW, commitsW, ciW, countW := max(10, w/5), 10, 11, 7, 13, 4
+		activity, commitCount := baselineActivityLabel(*repo, m.activityBaseline, m.busyBaseline, now), baselineCommitCountLabel(*repo, m.activityBaseline, m.busyBaseline)
 		nameStyle, ciTextStyle := repoNameStyle(repo, now), ciStyle(ci)
 		prTextStyle, issueTextStyle := prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
 		if stale {
@@ -2731,7 +2794,8 @@ func (m model) renderAttentionRows(w, h int) []string {
 			prTextStyle, issueTextStyle = mutedStyle, mutedStyle
 		}
 		line := nameStyle.Render(fit(m.repoLabel(repo), nameW)) + " " +
-			pushStyle.Render(fit(push, pushW)) + " " + ciTextStyle.Render(fit(ci, ciW)) + " " +
+			pushStyle.Render(fit(push, pushW)) + " " + branchDataStyle.Render(fit(activity, activityW)) + " " +
+			numberStyle.Render(fit(commitCount, commitsW)) + " " + ciTextStyle.Render(fit(ci, ciW)) + " " +
 			prTextStyle.Render(fit(strconv.Itoa(repo.PRs), countW)) + " " +
 			issueTextStyle.Render(fit(strconv.Itoa(repo.Issues), countW))
 		if i == m.cursor && m.overviewPane == 0 {
@@ -3309,7 +3373,7 @@ func (m model) renderHeader(w int) string {
 	pulseFrames := []string{"●", "◉", "●", "◉", "●", "◉", "●", "◉"}
 	spinnerColors := []lipgloss.Color{cyan, blue, purple, teal}
 	indicator := goodStyle.Render("●")
-	busy := m.busyRepos || m.inFlightRuns > 0 || m.busyCommitHistory || m.busyBranchHistory || m.logBusy || m.busyAgentPoll
+	busy := m.busyRepos || m.inFlightRuns > 0 || m.busyCommitHistory || m.busyBranchHistory || m.busyBaseline || m.logBusy || m.busyAgentPoll
 	if m.animationEnabled {
 		frame := m.animationFrame % len(spinnerColors)
 		glyph := pulseFrames[m.animationFrame%len(pulseFrames)]
@@ -4362,7 +4426,7 @@ func (m model) renderFooter(w int) string {
 	left := "↑↓ select · ←/→ queues · Enter open · l logs · r refresh · R force · C clear cache · ? help"
 	switch m.focus {
 	case 0:
-		left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
+		left = "↑↓ select · ←/→ tabs · b mark baseline · " + copyHint + " · Space refresh"
 	case 1:
 		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · o browser"
 		if m.detail {
@@ -4535,6 +4599,7 @@ func (m model) helpView() string {
 		"  c                   Copy selected repository URL or template output",
 		"  t                   Paste a hidden copy template (Ctrl+S save, Esc cancel)",
 		"  a                   Optional activity diagnostic (not a people ranking)",
+		"  b                   Mark Overview baseline and count default-branch commits since then",
 		"  Esc                 Return from detail or filter",
 		"  /                   Filter repositories", "",
 		"CI OPERATIONS",
@@ -4545,6 +4610,7 @@ func (m model) helpView() string {
 		"  , / .                Select previous / next execution in the bottom trace",
 		"  [ / ]                Scroll the full request / response on the right",
 		"  r / R / C            No network action; Space is the only refresh trigger",
+		"  b                   Set the activity baseline; fetch commit counts for each repository",
 		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
 		"SOURCES + FRESHNESS",
 		m.agentRuntimeNotice(),
