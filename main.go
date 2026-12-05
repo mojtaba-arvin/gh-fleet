@@ -4408,7 +4408,7 @@ func (m model) renderTracePanel(w, h int) string {
 	entries := m.api.traceSnapshot()
 	selected := max(0, min(len(entries)-1, len(entries)-1-m.traceSelected))
 	leftW := max(12, w*30/100)
-	rightW := w-leftW
+	rightW := w - leftW
 	if rightW < 16 {
 		leftW, rightW = w/2, w-w/2
 	}
@@ -4456,9 +4456,9 @@ func (m model) renderTracePanel(w, h int) string {
 			detail = append(detail, "", "ERROR: "+entry.Err)
 		}
 	}
-	visible := h-2
+	visible := h - 2
 	scroll := min(m.traceScroll, max(0, len(detail)-visible))
-	end := len(detail)-scroll
+	end := len(detail) - scroll
 	startDetail := max(0, end-visible)
 	rows := make([]string, 0, visible)
 	for _, line := range detail[startDetail:end] {
