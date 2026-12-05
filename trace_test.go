@@ -1,0 +1,91 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestRequestTraceCapturesCompleteExchangeAndRedactsCredentials(t *testing.T) {
+	const requestBody = `{"query":"query { viewer { login } }","variables":{"after":null}}`
+	const responseBody = `{"data":{"viewer":{"login":"operator"}},"extensions":{"cost":{"requestedQueryCost":1}}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read request body: %v", err)
+		}
+		if string(body) != requestBody {
+			t.Fatalf("request body = %q, want exact payload %q", body, requestBody)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-secret" {
+			t.Fatalf("authorization header was not sent to server")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, responseBody)
+	}))
+	defer server.Close()
+
+	client := &apiClient{
+		token: "test-secret", http: server.Client(),
+		etags: map[string]string{}, cache: map[string][]run{},
+	}
+	resp, err := client.request(context.Background(), http.MethodPost, server.URL, strings.NewReader(requestBody), "")
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	gotBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read restored response body: %v", err)
+	}
+	if string(gotBody) != responseBody {
+		t.Fatalf("response body = %q, want %q", gotBody, responseBody)
+	}
+
+	entries := client.traceSnapshot()
+	if len(entries) != 1 {
+		t.Fatalf("trace entries = %d, want 1", len(entries))
+	}
+	entry := entries[0]
+	if !strings.Contains(entry.Request, requestBody) {
+		t.Fatalf("trace omitted complete request body: %s", entry.Request)
+	}
+	if strings.Contains(entry.Request, "test-secret") || !strings.Contains(entry.Request, "Authorization: [REDACTED]") {
+		t.Fatalf("trace did not redact authorization: %s", entry.Request)
+	}
+	if !strings.Contains(entry.Response, responseBody) {
+		t.Fatalf("trace omitted complete response body: %s", entry.Response)
+	}
+	if entry.Status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", entry.Status)
+	}
+}
+
+func TestCommandTraceCapturesStdoutAndStderr(t *testing.T) {
+	client := &apiClient{}
+	client.appendCommandTrace("gh run view 42 --repo owner/repo --log", "job output", "warning output", nil)
+	entries := client.traceSnapshot()
+	if len(entries) != 1 {
+		t.Fatalf("trace entries = %d, want 1", len(entries))
+	}
+	if entries[0].Request != "gh run view 42 --repo owner/repo --log" {
+		t.Fatalf("command = %q", entries[0].Request)
+	}
+	if !strings.Contains(entries[0].Response, "job output") || !strings.Contains(entries[0].Response, "STDERR:\nwarning output") {
+		t.Fatalf("command output not fully captured: %q", entries[0].Response)
+	}
+}
+
+func TestTracePanelShowsFullExchangeAndSupportsHistory(t *testing.T) {
+	client := &apiClient{}
+	client.appendTrace(exchangeLog{Kind: "HTTP", Title: "GET /first", Request: "GET /first\n\nrequest-one", Response: "HTTP 200\n\nresponse-one"})
+	client.appendTrace(exchangeLog{Kind: "HTTP", Title: "POST /second", Request: "POST /second\n\nrequest-two", Response: "HTTP 201\n\nresponse-two"})
+	m := model{api: client, traceSelected: 1}
+	view := m.renderTracePanel(120, 8)
+	if !strings.Contains(view, "request-one") || !strings.Contains(view, "response-one") {
+		t.Fatalf("selected historical exchange missing from panel: %s", view)
+	}
+}

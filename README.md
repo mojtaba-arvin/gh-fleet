@@ -76,6 +76,12 @@ The interface uses a dark, high-contrast operator palette with distinct colors f
 | ? | Show help |
 | q | Quit |
 
+## Network and execution trace
+
+Every primary dashboard tab includes a persistent bottom trace panel. It records each GitHub HTTP exchange with the exact method, URL, non-secret request headers, raw request body, response status, response headers, and complete raw response body. Background GitHub CLI operations such as `gh run view ... --log` are recorded with their command line, stdout, stderr, and exit error. The local `gh auth token` command is shown with its token output redacted.
+
+The left side lists recent executions; the right side displays the selected full exchange. Use `,` / `.` to select older / newer entries and `[` / `]` to scroll the request and response independently of the dashboard list. The trace is kept in process memory (latest 40 operations) and is not written to the cache or sent anywhere. Authorization, proxy-authorization, cookie, and set-cookie header values are redacted; request and response bodies are not truncated or summarized.
+
 ## Repository copy template
 
 In the Overview's **Repository Health** panel, press **t** to open a hidden paste prompt for the copy template. Put `@@@` wherever the selected repository URL should be inserted; every marker is replaced. If the template is empty, the plain repository URL is copied. If no marker is present, the URL is appended on a new line. Press Ctrl+S to save or Esc to cancel. The template is stored in the user configuration directory, separately from the removable repository cache.
