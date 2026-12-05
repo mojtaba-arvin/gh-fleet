@@ -1384,7 +1384,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, tea.Batch(cmds...)
 			}
-			return m, tea.Batch(m.refreshActiveTab(false)...)
+			cmds := m.refreshActiveTab(false)
+			if m.focus == 0 && !m.activityBaseline.IsZero() && !m.busyBaseline {
+				m.busyBaseline = true
+				cmds = append(cmds, fetchBaselineActivityCmd(m.api, m.repos, m.activityBaseline))
+			}
+			return m, tea.Batch(cmds...)
 		}
 		if msg.String() == "b" && m.focus == 0 && m.overviewPane == 0 {
 			if len(m.repos) == 0 { m.lastErr = "Fetch the repository snapshot first (Space), then set an activity baseline."; return m, nil }
@@ -2699,6 +2704,11 @@ func (m model) renderOverviewSummary() string {
 		activeStyle.Render(fmt.Sprintf("CI RUNNING %d", running)),
 		branchStyle.Render(fmt.Sprintf("CI QUEUED %d", queued)),
 		mutedStyle.Render(fleetLabel),
+	}
+	if !m.activityBaseline.IsZero() {
+		baselineLabel := "BASELINE " + m.activityBaseline.Local().Format("Jan 02 15:04 MST")
+		if m.busyBaseline { baselineLabel += " · counting" }
+		parts = append(parts, mutedStyle.Render(baselineLabel))
 	}
 	return fit(strings.Join(parts, mutedStyle.Render("   ·   ")), m.width)
 }
