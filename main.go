@@ -572,8 +572,8 @@ type repoResponse struct {
 								} `json:"history"`
 								RecentHistory struct {
 									Nodes []struct {
-										OID  string `json:"oid"`
-										Date string `json:"committedDate"`
+										OID         string `json:"oid"`
+										Date        string `json:"committedDate"`
 										CheckSuites struct {
 											Nodes []graphQLCheckSuite `json:"nodes"`
 										} `json:"checkSuites"`
