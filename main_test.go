@@ -1296,7 +1296,7 @@ func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
 }
 
 func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
-	for _, want := range []string{"checkSuites(last:20)", "history(first:1,since:$baseline)", "totalCount", "@include(if:$hasBaseline)"} {
+	for _, want := range []string{"checkSuites(last:20)", "history(first:1,since:$baseline,orderBy:", "totalCount", "@include(if:$hasBaseline)"} {
 		if !strings.Contains(repoQuery, want) {
 			t.Fatalf("repository GraphQL query missing %q", want)
 		}
