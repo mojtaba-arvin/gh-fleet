@@ -67,7 +67,7 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 				t.Fatalf("CI snapshot made non-GraphQL request: %s %s", req.Method, req.URL)
 			}
 			body, _ := io.ReadAll(req.Body)
-			if !strings.Contains(string(body), `refs(refPrefix:"refs/heads/", first:50)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
+			if !strings.Contains(string(body), `refs(refPrefix:\"refs/heads/\", first:50)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
 				t.Fatalf("GraphQL request omitted branch workflow-run fields: %s", body)
 			}
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
