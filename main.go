@@ -482,7 +482,7 @@ type repoResponse struct {
 										Name string `json:"name"`
 										Slug string `json:"slug"`
 									} `json:"app"`
-								WorkflowRun struct {
+									WorkflowRun struct {
 										DatabaseID int64  `json:"databaseId"`
 										RunNumber  int    `json:"runNumber"`
 										Event      string `json:"event"`
