@@ -363,6 +363,10 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
               checkSuites(last:20) {
                 nodes { status conclusion createdAt updatedAt url app { name slug } workflowRun { databaseId runNumber event url } }
               }
+              history(first:1,since:$baseline) @include(if:$hasBaseline) {
+                totalCount
+                nodes { committedDate }
+              }
 }
           }
         }
@@ -625,6 +629,17 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 							if commit.OID != "" {
 								unique[commit.OID] = commit.Date
 							}
+						}
+					}
+					if len(n.Refs.Nodes) == 0 && n.Default.Target.History != nil {
+						// Compatibility fallback for a repository whose branch-ref
+						// connection is empty in a partial GraphQL response.
+						for _, commit := range n.Default.Target.History.Nodes {
+							key := commit.Date
+							if key != "" { unique[key] = commit.Date }
+						}
+						if n.Default.Target.History.Total > len(unique) {
+							complete = false
 						}
 					}
 					if !complete {
@@ -3770,7 +3785,9 @@ func isCurrentQueued(r run, now time.Time) bool {
 		started = r.UpdatedAt
 	}
 	if started == "" {
-		return false
+		// Preserve an undated queued status as waiting; absence of a timestamp
+		// is not evidence that the queue entry is stale.
+		return true
 	}
 	age := now.Sub(parseTime(started))
 	return age >= 0 && age < queuedFollowUpAfter
