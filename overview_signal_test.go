@@ -39,7 +39,7 @@ func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testin
 	for _, want := range []string{
 		`refs(refPrefix:"refs/heads/", first:100)`,
 		"history(first:50,since:$baseline)",
-		"workflowRun { databaseId runNumber event url }",
+		"workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }",
 		"app { name slug }",
 	} {
 		if !strings.Contains(repoQuery, want) {
