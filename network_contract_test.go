@@ -27,7 +27,7 @@ func TestStartupAndTabNavigationIssueNoGitHubRequests(t *testing.T) {
 			}, nil
 		})},
 		etags: map[string]string{},
-			}
+		}
 	m := newModel(client, filepath.Join(t.TempDir(), "cache.json"))
 	m.animationEnabled = false
 	m.agentEventsPath = ""
@@ -81,11 +81,11 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 			requests.Add(1)
 			if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
 				t.Fatalf("Overview request = %s %s, want GraphQL POST", req.Method, req.URL)
-			}
+		}
 			body, _ := io.ReadAll(req.Body)
 			if !strings.Contains(string(body), "checkSuites(last:20)") {
 				t.Fatal("Overview GraphQL request does not query the default-branch CheckSuite")
-			}
+		}
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     make(http.Header),
@@ -94,7 +94,7 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 			}, nil
 		})},
 		etags: map[string]string{},
-			}
+		}
 
 	_, repos, err := client.fetchRepositories(context.Background(), time.Time{})
 	if err != nil {
@@ -122,11 +122,11 @@ func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
 			body, _ := io.ReadAll(req.Body)
 			if !strings.Contains(string(body), `"hasBaseline":true`) || !strings.Contains(string(body), baseline.Format(time.RFC3339)) {
 				t.Fatalf("GraphQL request omitted fixed baseline variables: %s", body)
-			}
+		}
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
 		})},
 		etags: map[string]string{},
-			}
+		}
 
 	_, repos, err := client.fetchRepositories(context.Background(), baseline)
 	if err != nil {
@@ -154,7 +154,7 @@ func TestOverviewBaselineKeepsRepositorySnapshotWhenOneHistoryFieldFails(t *test
 			body, _ := io.ReadAll(req.Body)
 			if !strings.Contains(string(body), `"hasBaseline":true`) || !strings.Contains(string(body), baseline.Format(time.RFC3339)) {
 				t.Fatalf("GraphQL request omitted baseline: %s", body)
-			}
+		}
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
 		})},
 		etags: map[string]string{},
