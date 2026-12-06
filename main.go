@@ -779,88 +779,6 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 	return commits, nil
 }
 
-func (c *apiClient) fetchBaselineActivity(ctx context.Context, repo repository, baseline time.Time) (baselineRepoActivity, error) {
-	if repo.Default == "" {
-		return baselineRepoActivity{}, nil
-	}
-	since := baseline.UTC().Format(time.RFC3339)
-	result := baselineRepoActivity{}
-	for page := 1; ; page++ {
-		endpoint := fmt.Sprintf("%s/repos/%s/commits?sha=%s&since=%s&per_page=100&page=%d", apiRoot, repo.FullName, url.QueryEscape(repo.Default), url.QueryEscape(since), page)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil {
-			return result, err
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return result, err
-		}
-		var data []struct {
-			Commit struct {
-				Committer struct {
-					Date string `json:"date"`
-				} `json:"committer"`
-			} `json:"commit"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&data)
-		resp.Body.Close()
-		if err != nil {
-			return result, fmt.Errorf("decode baseline commits for %s: %w", repo.FullName, err)
-		}
-		for _, item := range data {
-			date := item.Commit.Committer.Date
-			if t := parseTime(date); !t.IsZero() && !t.Before(baseline) {
-				result.Count++
-				if result.Last == "" || t.After(parseTime(result.Last)) {
-					result.Last = date
-				}
-			}
-		}
-		if len(data) < 100 {
-			break
-		}
-	}
-	return result, nil
-}
-
-func fetchBaselineActivityCmd(c *apiClient, repos []repository, baseline time.Time) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		msg := baselineActivityMsg{baseline: baseline, results: make(map[string]baselineRepoActivity), errors: make(map[string]string)}
-		sem := make(chan struct{}, 4)
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		for _, repo := range repos {
-			repo := repo
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				select {
-				case sem <- struct{}{}:
-				case <-ctx.Done():
-					mu.Lock()
-					msg.errors[repo.FullName] = ctx.Err().Error()
-					mu.Unlock()
-					return
-				}
-				defer func() { <-sem }()
-				result, err := c.fetchBaselineActivity(ctx, repo, baseline)
-				mu.Lock()
-				defer mu.Unlock()
-				if err != nil {
-					msg.errors[repo.FullName] = err.Error()
-					return
-				}
-				msg.results[repo.FullName] = result
-			}()
-		}
-		wg.Wait()
-		return msg
-	}
-}
-
 type commitHistoryMsg struct {
 	commits map[string][]commitInfo
 	errors  map[string]string
@@ -952,15 +870,6 @@ type reposMsg struct {
 	login string
 	repos []repository
 	err   error
-}
-type baselineRepoActivity struct {
-	Count int
-	Last  string
-}
-type baselineActivityMsg struct {
-	baseline time.Time
-	results  map[string]baselineRepoActivity
-	errors   map[string]string
 }
 type runsMsg struct {
 	repo       string
@@ -1473,6 +1382,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(cmds...)
 		}
 		if msg.String() == "b" && m.focus == 0 && m.overviewPane == 0 {
+			if m.busyRepos {
+				m.lastErr = "Refresh already in progress; set the baseline after it completes."
+				return m, nil
+			}
 			if len(m.repos) == 0 {
 				m.lastErr = "Fetch the repository snapshot first (Space), then set an activity baseline."
 				return m, nil
@@ -1729,25 +1642,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "backspace":
 			// Search input is handled above while filter mode is active.
 		}
-	case baselineActivityMsg:
-		if !msg.baseline.Equal(m.activityBaseline) {
-			return m, nil
-		}
-		m.busyBaseline = false
-		for name, result := range msg.results {
-			if repo := m.repoByName(name); repo != nil {
-				repo.BaselineCommitCount = result.Count
-				repo.BaselineLastCommitAt = result.Last
-				repo.BaselineCountKnown = true
-			}
-		}
-		for name, message := range msg.errors {
-			m.lastErr = name + ": " + message
-		}
-		if len(msg.errors) == 0 {
-			m.lastErr = ""
-		}
-		saveCache(m)
 	case reposMsg:
 		m.busyRepos = false
 		if msg.err != nil {
@@ -1967,7 +1861,11 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		if m.focus == 0 && !m.activityBaseline.IsZero() {
 			m.busyBaseline = true
 		}
-		return []tea.Cmd{fetchReposCmd(m.api, m.activityBaseline)}
+		baseline := time.Time{}
+		if m.focus == 0 {
+			baseline = m.activityBaseline
+		}
+		return []tea.Cmd{fetchReposCmd(m.api, baseline)}
 	}
 	return nil
 }
