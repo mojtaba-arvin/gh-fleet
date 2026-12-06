@@ -37,8 +37,10 @@ func TestOverviewCountsRecentQueuedRunsButNotStaleCheckSuites(t *testing.T) {
 
 func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testing.T) {
 	for _, want := range []string{
-		`refs(refPrefix:"refs/heads/", first:50)`,
-		"recentHistory: history(first:3)",
+		"repositories(first:10, after:$after",
+		`refs(refPrefix:"refs/heads/", first:20)`,
+		"recentHistory: history(first:2)",
+		"checkSuites(last:5) { totalCount",
 		"checkSuites(last:10) { totalCount",
 		"history(first:50,since:$baseline)",
 		"workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }",
@@ -48,7 +50,7 @@ func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testin
 			t.Errorf("repository GraphQL query missing %q", want)
 		}
 	}
-	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:50)") {
+	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:20)") {
 		t.Fatal("repository GraphQL query does not load branch refs for commit counting")
 	}
 }
@@ -68,7 +70,7 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 				t.Fatalf("CI snapshot made non-GraphQL request: %s %s", req.Method, req.URL)
 			}
 			body, _ := io.ReadAll(req.Body)
-			if !strings.Contains(string(body), `refs(refPrefix:\"refs/heads/\", first:50)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
+			if !strings.Contains(string(body), `refs(refPrefix:\"refs/heads/\", first:20)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
 				t.Fatalf("GraphQL request omitted branch workflow-run fields: %s", body)
 			}
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
@@ -104,5 +106,42 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 	items := collectInFlightItems(repos, time.Now())
 	if len(items) != 3 {
 		t.Fatalf("In Flight / Waiting items = %d, want 3", len(items))
+	}
+}
+
+func TestRequestRetriesTransientGETGatewayFailures(t *testing.T) {
+	var attempts atomic.Int32
+	client := &apiClient{
+		token: "test",
+		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			n := attempts.Add(1)
+			status := http.StatusOK
+			body := "ok"
+			if n == 1 {
+				status = http.StatusBadGateway
+				body = "temporary gateway failure"
+			}
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		})},
+		etags: map[string]string{},
+	}
+	resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/demo", nil, "")
+	if err != nil {
+		t.Fatalf("request after transient gateway failure: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || attempts.Load() != 2 {
+		t.Fatalf("request result = status %d after %d attempts, want 200 after one retry", resp.StatusCode, attempts.Load())
+	}
+}
+
+func TestFormatTraceBodyTruncatesLargeResponses(t *testing.T) {
+	body := strings.Repeat("x", maxTraceBodyBytes+10)
+	got := formatTraceBody([]byte(body))
+	if !strings.Contains(got, "trace body truncated: 10 bytes omitted") {
+		t.Fatalf("large trace body was not marked as truncated")
+	}
+	if len(got) > maxTraceBodyBytes+100 {
+		t.Fatalf("trace body retained too much data: %d bytes", len(got))
 	}
 }

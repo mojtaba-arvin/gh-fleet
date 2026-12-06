@@ -196,9 +196,14 @@ func formatTraceHeaders(headers http.Header) string {
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
+const maxTraceBodyBytes = 8 << 10
+
 func formatTraceBody(body []byte) string {
 	if len(body) == 0 {
 		return "(empty)"
+	}
+	if len(body) > maxTraceBodyBytes {
+		return string(body[:maxTraceBodyBytes]) + fmt.Sprintf("\n...[trace body truncated: %d bytes omitted]", len(body)-maxTraceBodyBytes)
 	}
 	return string(body)
 }
@@ -246,7 +251,7 @@ func newAPIClient() (*apiClient, error) {
 	if token == "" {
 		return nil, errors.New("GitHub CLI returned an empty login token")
 	}
-	client := &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}}
+	client := &apiClient{token: token, http: &http.Client{Timeout: 15 * time.Second}, etags: map[string]string{}}
 	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "", nil)
 	return client, nil
 }
@@ -286,12 +291,40 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 		c.appendTrace(entry)
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		entry.Err = err.Error()
-		entry.Response = "TRANSPORT ERROR: " + err.Error()
-		c.appendTrace(entry)
-		return nil, err
+	var resp *http.Response
+	for attempt := 0; attempt < 3; attempt++ {
+		resp, err = c.http.Do(req)
+		if err == nil && method == http.MethodGet && attempt < 2 &&
+			(resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout) {
+			_ = resp.Body.Close()
+			timer := time.NewTimer(time.Duration(1<<attempt) * 300 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				err = ctx.Err()
+			case <-timer.C:
+				continue
+			}
+		}
+		if err == nil {
+			break
+		}
+		if method != http.MethodGet || attempt == 2 || ctx.Err() != nil {
+			entry.Err = err.Error()
+			entry.Response = "TRANSPORT ERROR: " + err.Error()
+			c.appendTrace(entry)
+			return nil, err
+		}
+		timer := time.NewTimer(time.Duration(1<<attempt) * 300 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			entry.Err = ctx.Err().Error()
+			entry.Response = "TRANSPORT ERROR: " + entry.Err
+			c.appendTrace(entry)
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 	}
 	responseBody, readErr := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -341,6 +374,12 @@ func responseError(resp *http.Response) error {
 			}
 		}
 	}
+	if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusGatewayTimeout {
+		if detail.Message == "" {
+			detail.Message = "upstream gateway timeout"
+		}
+		return fmt.Errorf("GitHub API %s: %s; if this was a GraphQL request, GitHub may have timed out processing an expensive query (502/504). The repository snapshot now uses smaller bounded pages; inspect the request trace before retrying", resp.Status, detail.Message)
+	}
 	if detail.Message == "" {
 		detail.Message = strings.TrimSpace(string(body))
 	}
@@ -350,7 +389,7 @@ func responseError(resp *http.Response) error {
 const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boolean!) {
   viewer {
     login
-    repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
+    repositories(first:10, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
       nodes {
         nameWithOwner name url isPrivate isFork stargazerCount forkCount pushedAt
         object(expression:"HEAD:.github/workflows") {
@@ -360,7 +399,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           name
           target {
             ... on Commit {
-              checkSuites(last:20) { totalCount
+              checkSuites(last:10) { totalCount
                 nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
               }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
@@ -392,17 +431,17 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:50) {
+        refs(refPrefix:"refs/heads/", first:20) {
           totalCount
           nodes {
             name
             target {
               ... on Commit {
                 oid committedDate messageHeadline
-                recentHistory: history(first:3) {
+                recentHistory: history(first:2) {
                   nodes {
                     oid committedDate
-                    checkSuites(last:10) { totalCount
+                    checkSuites(last:5) { totalCount
                       nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
                     }
                   }
@@ -4783,9 +4822,10 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from the three newest commits on sampled branch heads.",
+		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from the two newest commits on sampled branch heads.",
 		"  Refreshing any of these views refreshes workflow status in the same batched GraphQL request; no per-repository Actions REST polling is used.",
-		"  Branch-head CheckSuite sampling is capped at 50 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
+		"  Branch-head CheckSuite sampling is capped at 20 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
+		"  Each sampled branch includes its two newest commits and up to 5 CheckSuites per commit; the default branch includes up to 10 CheckSuites.",
 		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause all requests.",
 		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
 		"  Cached data remains visible during API outages; stale data is labelled.",

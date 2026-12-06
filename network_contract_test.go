@@ -83,7 +83,7 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 				t.Fatalf("Overview request = %s %s, want GraphQL POST", req.Method, req.URL)
 			}
 			body, _ := io.ReadAll(req.Body)
-			if !strings.Contains(string(body), "checkSuites(last:20)") {
+			if !strings.Contains(string(body), "checkSuites(last:10)") {
 				t.Fatal("Overview GraphQL request does not query the default-branch CheckSuite")
 			}
 			return &http.Response{
