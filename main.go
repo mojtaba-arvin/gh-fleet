@@ -2904,6 +2904,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 	}
 	return rows[:min(len(rows), h)]
 }
+
 func signalsFirst(signals []string) string {
 	if len(signals) == 0 {
 		return ""
