@@ -361,7 +361,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           target {
             ... on Commit {
               checkSuites(last:20) {
-                nodes { status conclusion createdAt updatedAt url app { name slug } }
+                nodes { status conclusion createdAt updatedAt url app { name slug } workflowRun { databaseId runNumber event url } }
               }
 }
           }
@@ -482,6 +482,12 @@ type repoResponse struct {
 								Name string `json:"name"`
 								Slug string `json:"slug"`
 							} `json:"app"`
+								WorkflowRun struct {
+									DatabaseID int64 `json:"databaseId"`
+									RunNumber int `json:"runNumber"`
+									Event string `json:"event"`
+									URL string `json:"url"`
+								} `json:"workflowRun"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
 							History *struct {
@@ -629,17 +635,18 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 			if n.Default != nil {
 				r.Default = n.Default.Name
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
-					if suite.App.Slug != "github-actions" { continue }
+					if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 { continue }
 					r.HasCI = true
 					status := strings.ToLower(suite.Status)
 					if status == "queued" || status == "requested" || status == "pending" {
 						status = "queued"
 					}
 					r.Runs = append(r.Runs, run{
-						Name: suite.App.Name, Title: suite.App.Name,
+						ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: suite.App.Name,
+						Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
 						Status: status, Conclusion: strings.ToLower(suite.Conclusion),
 						CreatedAt: suite.CreatedAt, StartedAt: suite.CreatedAt,
-						UpdatedAt: suite.UpdatedAt, URL: suite.URL,
+						UpdatedAt: suite.UpdatedAt, URL: suite.WorkflowRun.URL,
 					})
 				}
 				if len(r.Runs) > 0 {
