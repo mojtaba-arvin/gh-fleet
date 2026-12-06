@@ -671,52 +671,52 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 			}
 			if n.Default != nil {
 				r.Default = n.Default.Name
-				seenRunIDs := make(map[int64]bool)
-				appendSuite := func(branchName string, suite graphQLCheckSuite) {
-					if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 || seenRunIDs[suite.WorkflowRun.DatabaseID] {
-						return
-					}
-					seenRunIDs[suite.WorkflowRun.DatabaseID] = true
-					r.HasCI = true
-					status := strings.ToLower(suite.Status)
-					if status == "queued" || status == "requested" || status == "pending" {
-						status = "queued"
-					}
-					createdAt := suite.WorkflowRun.CreatedAt
-					if createdAt == "" {
-						createdAt = suite.CreatedAt
-					}
-					updatedAt := suite.WorkflowRun.UpdatedAt
-					if updatedAt == "" {
-						updatedAt = suite.UpdatedAt
-					}
-					title := suite.WorkflowRun.DisplayTitle
-					if title == "" {
-						title = suite.App.Name
-					}
-					r.Runs = append(r.Runs, run{
-						ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title, Branch: branchName,
-						Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
-						Status: status, Conclusion: strings.ToLower(suite.Conclusion),
-						CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
-						URL: suite.WorkflowRun.URL,
-						Actor: struct { Login string `json:"login"` }{Login: suite.Creator.Login},
-					})
+			}
+			seenRunIDs := make(map[int64]bool)
+			appendSuite := func(branchName string, suite graphQLCheckSuite) {
+				if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 || seenRunIDs[suite.WorkflowRun.DatabaseID] {
+					return
 				}
-				if n.Default != nil {
-					for _, suite := range n.Default.Target.CheckSuites.Nodes {
-						appendSuite(n.Default.Name, suite)
-					}
+				seenRunIDs[suite.WorkflowRun.DatabaseID] = true
+				r.HasCI = true
+				status := strings.ToLower(suite.Status)
+				if status == "queued" || status == "requested" || status == "pending" {
+					status = "queued"
 				}
-				for _, ref := range n.Refs.Nodes {
-					for _, suite := range ref.Target.CheckSuites.Nodes {
-						appendSuite(ref.Name, suite)
-					}
+				createdAt := suite.WorkflowRun.CreatedAt
+				if createdAt == "" {
+					createdAt = suite.CreatedAt
 				}
-				r.CIRunsTruncated = n.Refs.Page.HasNext
-				if len(r.Runs) > 0 {
-					r.Fetched = ciFetchedAt
+				updatedAt := suite.WorkflowRun.UpdatedAt
+				if updatedAt == "" {
+					updatedAt = suite.UpdatedAt
 				}
+				title := suite.WorkflowRun.DisplayTitle
+				if title == "" {
+					title = suite.App.Name
+				}
+				r.Runs = append(r.Runs, run{
+					ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title, Branch: branchName,
+					Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
+					Status: status, Conclusion: strings.ToLower(suite.Conclusion),
+					CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
+					URL: suite.WorkflowRun.URL,
+					Actor: struct { Login string `json:"login"` }{Login: suite.Creator.Login},
+				})
+			}
+			if n.Default != nil {
+				for _, suite := range n.Default.Target.CheckSuites.Nodes {
+					appendSuite(n.Default.Name, suite)
+				}
+			}
+			for _, ref := range n.Refs.Nodes {
+				for _, suite := range ref.Target.CheckSuites.Nodes {
+					appendSuite(ref.Name, suite)
+				}
+			}
+			r.CIRunsTruncated = n.Refs.Page.HasNext
+			if len(r.Runs) > 0 {
+				r.Fetched = ciFetchedAt
 			}
 			r.PRsTruncated = n.PRs.Page.HasNext
 			for _, p := range n.PRs.Nodes {
