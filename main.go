@@ -85,7 +85,6 @@ type pullRequestSummary struct {
 type run struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
-	Branch     string `json:"head_branch"`
 	Title      string `json:"display_title"`
 	Branch     string `json:"head_branch"`
 	SHA        string `json:"head_sha"`
