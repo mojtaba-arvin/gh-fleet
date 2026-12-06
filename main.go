@@ -401,7 +401,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
                 }
               }
             }
-          } }
+          }
           pageInfo { hasNextPage endCursor }
         }
       }
