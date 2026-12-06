@@ -2864,7 +2864,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		rows = append(rows, mutedStyle.Render(fit(message, w)))
 	}
 	room := max(0, h-1)
-	start = max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
+	start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
 	for i := start; i < min(len(repos), start+room); i++ {
 		repo := repos[i]
 		now := time.Now()
