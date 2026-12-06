@@ -1357,6 +1357,7 @@ func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
 		}
 	}
 }
+
 func TestActionsRequestFailureInvalidatesCachedOverviewCI(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{api: &apiClient{}, refreshGeneration: 3, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}, inFlightRuns: 1,
