@@ -478,15 +478,15 @@ type repoResponse struct {
 									CreatedAt  string `json:"createdAt"`
 									UpdatedAt  string `json:"updatedAt"`
 									URL        string `json:"url"`
-									App struct {
-								Name string `json:"name"`
-								Slug string `json:"slug"`
-							} `json:"app"`
+									App        struct {
+									Name string `json:"name"`
+									Slug string `json:"slug"`
+								} `json:"app"`
 								WorkflowRun struct {
-									DatabaseID int64 `json:"databaseId"`
-									RunNumber int `json:"runNumber"`
-									Event string `json:"event"`
-									URL string `json:"url"`
+									DatabaseID int64  `json:"databaseId"`
+									RunNumber  int    `json:"runNumber"`
+									Event      string `json:"event"`
+									URL        string `json:"url"`
 								} `json:"workflowRun"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
@@ -539,15 +539,17 @@ type repoResponse struct {
 						Nodes []struct {
 							Name   string `json:"name"`
 							Target struct {
-								OID string `json:"oid"`
-								Date string `json:"committedDate"`
+								OID     string `json:"oid"`
+								Date    string `json:"committedDate"`
 								Message string `json:"messageHeadline"`
 								History struct {
 									Nodes []struct {
-										OID string `json:"oid"`
+										OID  string `json:"oid"`
 										Date string `json:"committedDate"`
 									} `json:"nodes"`
-									Page struct { More bool `json:"hasNextPage"` } `json:"pageInfo"`
+									Page struct {
+										More bool `json:"hasNextPage"`
+									} `json:"pageInfo"`
 								} `json:"history"`
 							} `json:"target"`
 						} `json:"nodes"`
@@ -616,9 +618,13 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 					unique := make(map[string]string)
 					complete := !n.Refs.Page.HasNext
 					for _, ref := range n.Refs.Nodes {
-						if ref.Target.History.Page.More { complete = false }
+						if ref.Target.History.Page.More {
+							complete = false
+						}
 						for _, commit := range ref.Target.History.Nodes {
-							if commit.OID != "" { unique[commit.OID] = commit.Date }
+							if commit.OID != "" {
+								unique[commit.OID] = commit.Date
+							}
 						}
 					}
 					if !complete {
@@ -627,7 +633,9 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 						r.BaselineCountKnown = true
 						r.BaselineCommitCount = len(unique)
 						for _, date := range unique {
-							if parsed := parseTime(date); parsed.After(parseTime(r.BaselineLastCommitAt)) { r.BaselineLastCommitAt = date }
+							if parsed := parseTime(date); parsed.After(parseTime(r.BaselineLastCommitAt)) {
+								r.BaselineLastCommitAt = date
+							}
 						}
 					}
 				}
@@ -635,7 +643,9 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 			if n.Default != nil {
 				r.Default = n.Default.Name
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
-					if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 { continue }
+					if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 {
+						continue
+					}
 					r.HasCI = true
 					status := strings.ToLower(suite.Status)
 					if status == "queued" || status == "requested" || status == "pending" {
@@ -3752,10 +3762,16 @@ func queuedRun(r run) bool {
 }
 
 func isCurrentQueued(r run, now time.Time) bool {
-	if !queuedRun(r) { return false }
+	if !queuedRun(r) {
+		return false
+	}
 	started := r.CreatedAt
-	if started == "" { started = r.UpdatedAt }
-	if started == "" { return false }
+	if started == "" {
+		started = r.UpdatedAt
+	}
+	if started == "" {
+		return false
+	}
 	age := now.Sub(parseTime(started))
 	return age >= 0 && age < queuedFollowUpAfter
 }
@@ -3898,7 +3914,9 @@ func repoCIState(repo repository) string {
 		return fmt.Sprintf("%d WAITING", waiting)
 	}
 	for _, item := range repo.Runs {
-		if queuedRun(item) { return "STALE QUEUED" }
+		if queuedRun(item) {
+			return "STALE QUEUED"
+		}
 	}
 	if latest := latestRun(repo); latest != nil {
 		if latest.Status == "in_progress" && !isCurrentRunning(*latest, time.Now()) {
