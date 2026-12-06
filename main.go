@@ -1051,7 +1051,6 @@ type model struct {
 	templateEditing           bool
 	templateDraft             string
 	configPath                string
-	refreshGeneration         uint64
 	attentionCursor           int
 	overviewPane              int // 0: repository health, 1: in flight / waiting
 	inFlightCursor            int
@@ -1884,7 +1883,6 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 			m.lastErr = "Refresh already in progress"
 			return nil
 		}
-		m.refreshGeneration++
 		// Overview, CI queue, and In Flight / Waiting share this GraphQL snapshot.
 		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
