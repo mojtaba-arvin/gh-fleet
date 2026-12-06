@@ -3045,7 +3045,14 @@ func (m model) inFlightView() string {
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
 	trace, footer := m.renderTracePanel(w, min(8, max(4, h/3))), m.renderFooter(w)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
-	body := box("IN FLIGHT / WAITING", m.renderInFlightRows(w-2, bodyH-2), w, bodyH, true)
+	title := fmt.Sprintf("IN FLIGHT / WAITING · %d RUNNING · %d WAITING", m.runningCI(), m.queuedCI())
+	for _, repo := range m.repos {
+		if repo.CIRunsTruncated {
+			title += " · PARTIAL BRANCH SAMPLE"
+			break
+		}
+	}
+	body := box(title, m.renderInFlightRows(w-2, bodyH-2), w, bodyH, true)
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, trace, footer)
 }
 
