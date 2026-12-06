@@ -112,73 +112,17 @@ func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
 	}
 }
 
-func TestStaleActionsResponseDoesNotStartRequestsForAnotherTab(t *testing.T) {
-	m := model{
-		refreshGeneration: 2,
-		busyRuns:          map[string]bool{"acme/api": true},
-		queuedRuns:        map[string]bool{},
-		runQueue:          []string{"acme/other"},
-		inFlightRuns:      1,
-	}
-	updated, cmd := m.Update(runsMsg{repo: "acme/api", generation: 1})
-	got := updated.(model)
-	if cmd != nil {
-		t.Fatal("stale Actions response started another request after a newer tab refresh")
-	}
-	if len(got.runQueue) != 1 || got.runQueue[0] != "acme/other" {
-		t.Fatalf("stale response changed the pending queue: %v", got.runQueue)
-	}
-}
-
-func TestRefreshCommandsAreScopedToTheActiveTab(t *testing.T) {
-	newModelFor := func(focus int) model {
-		return model{
+func TestRefreshCommandsUseOneSharedGraphQLSnapshotOnEveryTab(t *testing.T) {
+	for focus := 0; focus < 4; focus++ {
+		m := model{
 			api: &apiClient{}, focus: focus,
-			repos:    []repository{{FullName: "acme/one"}, {FullName: "acme/two"}},
-			busyRuns: map[string]bool{}, queuedRuns: map[string]bool{},
+			repos: []repository{{FullName: "acme/one"}, {FullName: "acme/two"}},
 			retryAt: map[string]time.Time{}, failures: map[string]int{},
 		}
-	}
-
-	overview := newModelFor(0)
-	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || overview.refreshRunsRequested || overview.refreshRunsAfterRepos {
-		t.Fatalf("Overview refresh should use only its batched GraphQL snapshot: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
-	}
-
-	repositories := newModelFor(1)
-	if cmds := repositories.refreshActiveTab(false); len(cmds) != 1 || repositories.refreshRunsRequested || repositories.refreshRunsAfterRepos {
-		t.Fatalf("Repositories refresh should issue only its GraphQL snapshot: commands=%d runsRequested=%v afterRepos=%v", len(cmds), repositories.refreshRunsRequested, repositories.refreshRunsAfterRepos)
-	}
-
-	ci := newModelFor(2)
-	if cmds := ci.refreshActiveTab(false); len(cmds) != 1 || !ci.refreshRunsRequested || !ci.refreshRunsAfterRepos {
-		t.Fatalf("CI refresh should fetch a GraphQL snapshot before filtering Actions requests: commands=%d runsRequested=%v afterRepos=%v", len(cmds), ci.refreshRunsRequested, ci.refreshRunsAfterRepos)
-	}
-
-	inFlight := newModelFor(3)
-	if cmds := inFlight.refreshActiveTab(false); len(cmds) != 1 || !inFlight.refreshRunsRequested || !inFlight.refreshRunsAfterRepos {
-		t.Fatalf("In Flight refresh should fetch GraphQL first, then its Actions data: commands=%d runsRequested=%v afterRepos=%v", len(cmds), inFlight.refreshRunsRequested, inFlight.refreshRunsAfterRepos)
-	}
-}
-
-func TestCIRefreshQueuesOnlyRepositoriesWithWorkflowEvidence(t *testing.T) {
-	m := model{
-		refreshRunsAfterRepos: true, refreshRunsRequested: true,
-		busyRuns: map[string]bool{}, queuedRuns: map[string]bool{},
-		retryAt: map[string]time.Time{}, failures: map[string]int{},
-		repos: []repository{
-			{FullName: "acme/has-ci", CIKnown: true, HasCI: true},
-			{FullName: "acme/no-ci", CIKnown: true, HasCI: false, Runs: []run{{Status: "in_progress"}}},
-			{FullName: "acme/legacy-cache", CIKnown: true, HasCI: false, Runs: []run{{Status: "completed"}}},
-		},
-	}
-	updated, cmd := m.Update(reposMsg{login: "acme", repos: m.repos})
-	got := updated.(model)
-	if cmd == nil || got.inFlightRuns != 1 || len(got.runQueue) != 0 {
-		t.Fatalf("CI queue should start only the one known CI repository: cmd=%v inFlight=%d queued=%v", cmd != nil, got.inFlightRuns, got.runQueue)
-	}
-	if got.busyRuns["acme/no-ci"] || got.busyRuns["acme/legacy-cache"] {
-		t.Fatal("repositories without current workflow evidence were queued")
+		cmds := m.refreshActiveTab(false)
+		if len(cmds) != 1 || !m.busyRepos {
+			t.Fatalf("tab %d refresh = %d commands, busy=%v; want one shared GraphQL snapshot", focus, len(cmds), m.busyRepos)
+		}
 	}
 }
 
@@ -1161,20 +1105,6 @@ func TestUserConfigPersistsCopyTemplate(t *testing.T) {
 	}
 }
 
-func TestStaleRunsResponseIsDiscardedAndRequeuedAfterRefresh(t *testing.T) {
-	m := model{api: &apiClient{}, refreshGeneration: 2, refreshRunsRequested: true, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{},
-		busyBranches: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}, inFlightRuns: 1,
-		repos: []repository{{FullName: "acme/api", Runs: []run{{ID: 1, Name: "old"}}}}}
-	updated, cmd := m.Update(runsMsg{repo: "acme/api", generation: 1, runs: []run{{ID: 2, Name: "stale"}}})
-	got := updated.(model)
-	if got.repoByName("acme/api").Runs[0].ID != 1 {
-		t.Fatal("stale response overwrote current run data")
-	}
-	if cmd == nil || !got.busyRuns["acme/api"] || got.inFlightRuns != 1 {
-		t.Fatalf("stale response was not requeued: busy=%v inFlight=%d", got.busyRuns, got.inFlightRuns)
-	}
-}
-
 func TestRecentPushCIIdlePredicate(t *testing.T) {
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
@@ -1312,21 +1242,21 @@ func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
 }
 
 func TestOverviewRefreshUsesSingleBatchedGraphQLSnapshot(t *testing.T) {
-	m := model{focus: 0, api: &apiClient{}, busyRuns: map[string]bool{}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
+	m := model{focus: 0, api: &apiClient{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
 	cmds := m.refreshActiveTab(false)
-	if len(cmds) != 1 || !m.busyRepos || m.refreshRunsAfterRepos || m.refreshRunsRequested {
-		t.Fatalf("Overview refresh must use only the batched GraphQL snapshot: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
+	if len(cmds) != 1 || !m.busyRepos {
+		t.Fatalf("Overview refresh must use one batched GraphQL snapshot: cmds=%d busy=%v", len(cmds), m.busyRepos)
 	}
 	updated, followUp := m.Update(reposMsg{login: "tester", repos: []repository{{
 		FullName: "acme/api", HasCI: true, CIKnown: true,
 		Runs: []run{{Name: "CI", Status: "in_progress", CreatedAt: time.Now().Format(time.RFC3339)}},
 	}}})
 	if followUp != nil {
-		t.Fatal("Overview GraphQL response scheduled a separate per-repository Actions request")
+		t.Fatal("GraphQL response scheduled a separate per-repository Actions request")
 	}
 	got := updated.(model)
-	if got.refreshRunsAfterRepos || got.refreshRunsRequested || len(got.runQueue) != 0 || got.inFlightRuns != 0 {
-		t.Fatalf("Overview response unexpectedly queued Actions REST work: %+v", got)
+	if got.runningCI() != 1 {
+		t.Fatalf("Overview running count = %d, want 1 from the shared GraphQL snapshot", got.runningCI())
 	}
 }
 
@@ -1358,21 +1288,6 @@ func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
 		if got := lipgloss.Width(overviewColumnCell("界", width, false)); got != width {
 			t.Fatalf("column %d display width = %d, want %d", i, got, width)
 		}
-	}
-}
-
-func TestActionsRequestFailureInvalidatesCachedOverviewCI(t *testing.T) {
-	now := time.Now().UTC()
-	m := model{api: &apiClient{}, refreshGeneration: 3, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}, inFlightRuns: 1,
-		repos: []repository{{FullName: "acme/api", CIKnown: true, HasCI: true, CIFetchedAt: now, Runs: []run{{ID: 91, Status: "completed", Conclusion: "failure"}}}}}
-	updated, _ := m.Update(runsMsg{repo: "acme/api", generation: 3, err: fmt.Errorf("Actions API unavailable")})
-	got := updated.(model)
-	repo := got.repoByName("acme/api")
-	if repo == nil || len(repo.Runs) != 0 || !repo.CIFetchedAt.IsZero() {
-		t.Fatalf("failed Actions request retained a current-looking CI snapshot: %+v", repo)
-	}
-	if state := repoCI(*repo); state != "CI NOT VERIFIED" {
-		t.Fatalf("failed Actions request state = %q, want CI NOT VERIFIED", state)
 	}
 }
 
