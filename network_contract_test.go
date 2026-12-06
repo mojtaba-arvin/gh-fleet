@@ -173,12 +173,19 @@ func TestOverviewBaselineKeepsRepositorySnapshotWhenOneHistoryFieldFails(t *test
 	if len(repos) != 2 {
 		t.Fatalf("got %d repositories, want both repository records", len(repos))
 	}
-	failed := repos[0]
-	if failed.PushedAt == "" || failed.BaselineCountKnown || failed.BaselineError == "" {
+	var failed, good *repository
+	for i := range repos {
+		switch repos[i].FullName {
+		case "acme/pushed-feature":
+			failed = &repos[i]
+		case "acme/default-activity":
+			good = &repos[i]
+		}
+	}
+	if failed == nil || failed.PushedAt == "" || failed.BaselineCountKnown || failed.BaselineError == "" {
 		t.Fatalf("failed history repository lost push or error state: %+v", failed)
 	}
-	good := repos[1]
-	if !good.BaselineCountKnown || good.BaselineCommitCount != 2 || good.BaselineLastCommitAt != "2026-12-06T10:20:00Z" {
+	if good == nil || !good.BaselineCountKnown || good.BaselineCommitCount != 2 || good.BaselineLastCommitAt != "2026-12-06T10:20:00Z" {
 		t.Fatalf("successful history result was damaged by another node's error: %+v", good)
 	}
 }
