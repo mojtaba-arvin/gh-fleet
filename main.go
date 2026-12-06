@@ -481,13 +481,13 @@ type repoResponse struct {
 									App        struct {
 										Name string `json:"name"`
 										Slug string `json:"slug"`
-								} `json:"app"`
+									} `json:"app"`
 								WorkflowRun struct {
-									DatabaseID int64  `json:"databaseId"`
-									RunNumber  int    `json:"runNumber"`
-									Event      string `json:"event"`
-									URL        string `json:"url"`
-								} `json:"workflowRun"`
+										DatabaseID int64  `json:"databaseId"`
+										RunNumber  int    `json:"runNumber"`
+										Event      string `json:"event"`
+										URL        string `json:"url"`
+									} `json:"workflowRun"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
 							History *struct {
