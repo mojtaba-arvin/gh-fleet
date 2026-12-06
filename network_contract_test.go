@@ -142,3 +142,75 @@ func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
 		t.Fatalf("baseline result = %+v, want 2 commits and newest timestamp", repos)
 	}
 }
+
+
+func TestOverviewBaselineKeepsRepositorySnapshotWhenOneHistoryFieldFails(t *testing.T) {
+	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[
+		{"nameWithOwner":"acme/pushed-feature","name":"pushed-feature","url":"https://github.com/acme/pushed-feature","pushedAt":"2026-12-06T10:30:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[]},"history":null}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}},
+		{"nameWithOwner":"acme/default-activity","name":"default-activity","url":"https://github.com/acme/default-activity","pushedAt":"2026-12-06T10:25:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[]},"history":{"totalCount":2,"nodes":[{"committedDate":"2026-12-06T10:20:00Z"}]}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}
+	],"pageInfo":{"hasNextPage":false,"endCursor":""}}}},"errors":[{"message":"history field unavailable for this repository","path":["viewer","repositories","nodes",0,"defaultBranchRef","target","history"]}]} `
+	var requests atomic.Int32
+	client := &apiClient{
+		token: "test",
+		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests.Add(1)
+			body, _ := io.ReadAll(req.Body)
+			if !strings.Contains(string(body), `"hasBaseline":true`) || !strings.Contains(string(body), baseline.Format(time.RFC3339)) {
+				t.Fatalf("GraphQL request omitted baseline: %s", body)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+		})},
+		etags: map[string]string{}, cache: map[string][]run{},
+	}
+
+	_, repos, err := client.fetchRepositories(context.Background(), baseline)
+	if err != nil {
+		t.Fatalf("partial history error must not discard repository snapshot: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("made %d requests, want one batched GraphQL request", got)
+	}
+	if len(repos) != 2 {
+		t.Fatalf("got %d repositories, want both repository records", len(repos))
+	}
+	failed := repos[0]
+	if failed.PushedAt == "" || failed.BaselineCountKnown || failed.BaselineError == "" {
+		t.Fatalf("failed history repository lost push or error state: %+v", failed)
+	}
+	good := repos[1]
+	if !good.BaselineCountKnown || good.BaselineCommitCount != 2 || good.BaselineLastCommitAt != "2026-12-06T10:20:00Z" {
+		t.Fatalf("successful history result was damaged by another node's error: %+v", good)
+	}
+}
+
+func TestOverviewBaselineDoesNotSwallowUnrelatedGraphQLErrors(t *testing.T) {
+	_, err := repositoryHistoryErrors([]graphQLError{{Message: "viewer repositories unavailable", Path: []any{"viewer", "repositories"}}})
+	if err == nil || !strings.Contains(err.Error(), "viewer repositories unavailable") {
+		t.Fatalf("unrelated GraphQL error = %v, want fatal error", err)
+	}
+}
+
+func TestOverviewBaselineHandlesMissingHistoryAndDefaultBranch(t *testing.T) {
+	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[
+		{"nameWithOwner":"acme/empty","name":"empty","url":"https://github.com/acme/empty","pushedAt":"2026-12-06T09:00:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[]},"history":{"totalCount":0,"nodes":[]}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}},
+		{"nameWithOwner":"acme/no-default","name":"no-default","url":"https://github.com/acme/no-default","pushedAt":"2026-12-06T10:15:00Z","defaultBranchRef":null,"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}
+	],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}} `
+	client := &apiClient{
+		token: "test",
+		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+		})},
+		etags: map[string]string{}, cache: map[string][]run{},
+	}
+	_, repos, err := client.fetchRepositories(context.Background(), baseline)
+	if err != nil { t.Fatalf("fetchRepositories: %v", err) }
+	if len(repos) != 2 { t.Fatalf("got %d repos, want 2", len(repos)) }
+	if !repos[0].BaselineCountKnown || repos[0].BaselineCommitCount != 0 {
+		t.Fatalf("empty successful history must be a known zero: %+v", repos[0])
+	}
+	if repos[1].BaselineError != "no default branch" || repos[1].BaselineCountKnown {
+		t.Fatalf("missing default branch must be distinct from zero commits: %+v", repos[1])
+	}
+}
