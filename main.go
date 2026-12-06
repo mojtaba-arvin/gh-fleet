@@ -1031,6 +1031,7 @@ type model struct {
 	agentRejected             int
 	busyAgentPoll             bool
 	busyCommitHistory         bool
+	lastRepos                 time.Time
 	lastCommitHistory         time.Time
 	busyBranchHistory         bool
 	lastBranchHistory         time.Time
