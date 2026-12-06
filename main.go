@@ -1894,8 +1894,9 @@ func (m *model) clearCacheAndRefresh() []tea.Cmd {
 		}
 	}
 	m.api.mu.Lock()
-	m.api.etags = make(map[string]string)	m.api.mu.Unlock()
-	m.lastErr = "Local cache cleared. Press Space in the active tab to fetch data."
+	m.api.etags = make(map[string]string)
+	m.api.mu.Unlock()
+	m.lastErr = "Local cache cleared. No request sent; press Space to fetch this tab."
 	return nil
 }
 
