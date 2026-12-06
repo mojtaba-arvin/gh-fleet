@@ -109,7 +109,6 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 	}
 }
 
-
 func TestRequestRetriesTransientGETGatewayFailures(t *testing.T) {
 	var attempts atomic.Int32
 	client := &apiClient{
