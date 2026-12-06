@@ -160,9 +160,7 @@ type apiClient struct {
 	mu             sync.Mutex
 	traceMu        sync.RWMutex
 	trace          []exchangeLog
-	etags          map[string]string
-	cache          map[string][]run
-	rateLimitUntil time.Time
+	etags          map[string]string	rateLimitUntil time.Time
 }
 
 func (c *apiClient) appendTrace(entry exchangeLog) {
@@ -248,7 +246,7 @@ func newAPIClient() (*apiClient, error) {
 	if token == "" {
 		return nil, errors.New("GitHub CLI returned an empty login token")
 	}
-	client := &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}, cache: map[string][]run{}}
+	client := &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}}
 	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "", nil)
 	return client, nil
 }
@@ -766,39 +764,6 @@ func nullable(s string) any {
 	return s
 }
 
-func (c *apiClient) fetchRuns(ctx context.Context, fullName string) ([]run, error) {
-	key := "runs:" + fullName
-	url := apiRoot + "/repos/" + fullName + "/actions/runs?per_page=100"
-	resp, err := c.request(ctx, http.MethodGet, url, nil, key)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == http.StatusNotModified {
-		resp.Body.Close()
-		c.mu.Lock()
-		cached := append([]run(nil), c.cache[fullName]...)
-		c.mu.Unlock()
-		return cached, nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err = responseError(resp)
-		resp.Body.Close()
-		return nil, err
-	}
-	var data struct {
-		Runs []run `json:"workflow_runs"`
-	}
-	err = json.NewDecoder(resp.Body).Decode(&data)
-	resp.Body.Close()
-	if err != nil {
-		return nil, fmt.Errorf("decode Actions runs: %w", err)
-	}
-	c.mu.Lock()
-	c.cache[fullName] = append([]run(nil), data.Runs...)
-	c.mu.Unlock()
-	return data.Runs, nil
-}
-
 func (c *apiClient) fetchBranches(ctx context.Context, fullName, after string) ([]branch, string, error) {
 	query := `query($owner:String!,$name:String!,$after:String,$since:GitTimestamp!){repository(owner:$owner,name:$name){refs(refPrefix:"refs/heads/",first:100,after:$after){nodes{name target{...on Commit{oid committedDate messageHeadline history(first:20,since:$since){nodes{oid committedDate messageHeadline author{name user{login}}}pageInfo{hasNextPage}}}}}pageInfo{hasNextPage endCursor}}}}`
 	parts := strings.SplitN(fullName, "/", 2)
@@ -1018,12 +983,6 @@ type reposMsg struct {
 	repos []repository
 	err   error
 }
-type runsMsg struct {
-	repo       string
-	runs       []run
-	err        error
-	generation uint64
-}
 type branchesMsg struct {
 	repo     string
 	branches []branch
@@ -1077,8 +1036,6 @@ type model struct {
 	templateDraft             string
 	configPath                string
 	refreshGeneration         uint64
-	refreshRunsAfterRepos     bool
-	refreshRunsRequested      bool
 	attentionCursor           int
 	overviewPane              int // 0: repository health, 1: in flight / waiting
 	inFlightCursor            int
@@ -1095,15 +1052,10 @@ type model struct {
 	detail                    bool
 	filter                    string
 	filtering                 bool
-	busyRuns                  map[string]bool
 	busyBranches              map[string]bool
-	queuedRuns                map[string]bool
-	runQueue                  []string
-	inFlightRuns              int
 	busyRepos                 bool
 	retryAt                   map[string]time.Time
 	failures                  map[string]int
-	lastRepos, lastRuns       time.Time
 	lastErr                   string
 	cachePath                 string
 	logMode, logWatch         bool
@@ -1125,14 +1077,6 @@ func fetchReposCmd(c *apiClient, baseline time.Time) tea.Cmd {
 		defer cancel()
 		login, repos, err := c.fetchRepositories(ctx, baseline)
 		return reposMsg{login, repos, err}
-	}
-}
-func fetchRunsCmd(c *apiClient, repo string, generation uint64) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-		defer cancel()
-		runs, err := c.fetchRuns(ctx, repo)
-		return runsMsg{repo: repo, runs: runs, err: err, generation: generation}
 	}
 }
 func fetchAllBranchesCmd(c *apiClient, repo string) tea.Cmd {
@@ -1355,11 +1299,7 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 	client.etags = c.ETags
 	if client.etags == nil {
 		client.etags = make(map[string]string)
-	}
-	for _, r := range c.Repos {
-		client.cache[r.FullName] = append([]run(nil), r.Runs...)
-	}
-	var refsAt, runsAt, commitsAt, branchHistoryAt time.Time
+	}	var refsAt, commitsAt, branchHistoryAt time.Time
 	needsActivityHistory := false
 	for _, r := range c.Repos {
 		if r.CommitHistoryDays < activityHistoryDays {
@@ -1373,11 +1313,7 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 		}
 		if r.BranchHistoryDays >= activityHistoryDays && r.BranchesFetched.After(branchHistoryAt) {
 			branchHistoryAt = r.BranchesFetched
-		}
-		if r.Fetched.After(runsAt) {
-			runsAt = r.Fetched
-		}
-	}
+		}	}
 	if needsActivityHistory {
 		commitsAt = time.Time{}
 	}
@@ -1386,8 +1322,7 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 		animationActive:  os.Getenv("GH_FLEET_NO_ANIMATION") != "1" && os.Getenv("TERM") != "dumb",
 		agentEventsPath:  agentEventsPath, agentTasks: make(map[string]agentTask),
 		agentSeenEventIDs: make(map[string]struct{}), busyAgentPoll: agentEventsPath != "",
-		busyRuns: make(map[string]bool), busyBranches: make(map[string]bool), queuedRuns: make(map[string]bool),
-		retryAt: make(map[string]time.Time), failures: make(map[string]int), lastRepos: refsAt, lastRuns: runsAt, lastCommitHistory: commitsAt, lastBranchHistory: branchHistoryAt}
+		busyBranches: make(map[string]bool), retryAt: make(map[string]time.Time), failures: make(map[string]int), lastRepos: refsAt, lastCommitHistory: commitsAt, lastBranchHistory: branchHistoryAt}
 }
 
 func (m model) Init() tea.Cmd {
@@ -1545,9 +1480,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.repos[i].BaselineError = ""
 			}
 			saveCache(m)
-			m.refreshRunsAfterRepos = false
-			m.refreshRunsRequested = false
-			m.busyRepos = true
+						m.busyRepos = true
 			return m, fetchReposCmd(m.api, m.activityBaseline)
 		}
 		if msg.String() == "R" {
@@ -1566,9 +1499,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			m.api.mu.Lock()
-			m.api.etags = make(map[string]string)
-			m.api.cache = make(map[string][]run)
-			m.api.mu.Unlock()
+			m.api.etags = make(map[string]string)			m.api.mu.Unlock()
 			m.lastErr = "Local cache cleared. No request sent; press Space to fetch this tab."
 			return m, nil
 		}
@@ -1926,9 +1857,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 	if force {
 		m.api.mu.Lock()
-		m.api.etags = make(map[string]string)
-		m.api.cache = make(map[string][]run)
-		m.api.mu.Unlock()
+		m.api.etags = make(map[string]string)		m.api.mu.Unlock()
 	}
 	if m.focus == 0 || m.focus == 1 || m.focus == 2 || m.focus == 3 {
 		if m.busyRepos {
@@ -1939,9 +1868,7 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		m.runQueue = nil
 		m.queuedRuns = make(map[string]bool)
 		// Overview, CI queue, and In Flight / Waiting share this GraphQL snapshot.
-		m.refreshRunsAfterRepos = false
-		m.refreshRunsRequested = false
-		m.busyRepos = true
+				m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
 		if m.focus == 0 && !m.activityBaseline.IsZero() {
@@ -1965,9 +1892,7 @@ func (m *model) clearCacheAndRefresh() []tea.Cmd {
 		}
 	}
 	m.api.mu.Lock()
-	m.api.etags = make(map[string]string)
-	m.api.cache = make(map[string][]run)
-	m.api.mu.Unlock()
+	m.api.etags = make(map[string]string)	m.api.mu.Unlock()
 	m.lastErr = "Local cache cleared. Press Space in the active tab to fetch data."
 	return nil
 }
@@ -2123,19 +2048,7 @@ func repoHasCI(repo repository) bool {
 	return repo.WorkflowCount > 0 || len(repo.Runs) > 0
 }
 
-func (m *model) queueRun(name string, priority bool) {
-	if m.busyRuns[name] || m.queuedRuns[name] {
-		return
-	}
-	m.queuedRuns[name] = true
-	if priority {
-		m.runQueue = append([]string{name}, m.runQueue...)
-	} else {
-		m.runQueue = append(m.runQueue, name)
-	}
-}
-
-func (m *model) backoff(key string) {
+(key string) {
 	m.failures[key]++
 	power := min(6, m.failures[key]-1)
 	delay := 5 * time.Second * time.Duration(1<<power)
@@ -2146,21 +2059,6 @@ func (m *model) backoff(key string) {
 }
 func (m *model) clearBackoff(key string) { delete(m.failures, key); delete(m.retryAt, key) }
 
-func (m *model) drainRunQueue() []tea.Cmd {
-	var cmds []tea.Cmd
-	for m.inFlightRuns < 4 && len(m.runQueue) > 0 {
-		name := m.runQueue[0]
-		m.runQueue = m.runQueue[1:]
-		delete(m.queuedRuns, name)
-		if m.busyRuns[name] {
-			continue
-		}
-		m.busyRuns[name] = true
-		m.inFlightRuns++
-		cmds = append(cmds, fetchRunsCmd(m.api, name, m.refreshGeneration))
-	}
-	return cmds
-}
 func mergeRepositorySnapshot(next, previous repository) repository {
 	next.Branches = previous.Branches
 	next.BranchesFetched = previous.BranchesFetched
@@ -3563,7 +3461,7 @@ func (m model) renderHeader(w int) string {
 	pulseFrames := []string{"●", "◉", "●", "◉", "●", "◉", "●", "◉"}
 	spinnerColors := []lipgloss.Color{cyan, blue, purple, teal}
 	indicator := goodStyle.Render("●")
-	busy := m.busyRepos || m.inFlightRuns > 0 || m.busyCommitHistory || m.busyBranchHistory || m.busyBaseline || m.logBusy || m.busyAgentPoll
+	busy := m.busyRepos || m.busyCommitHistory || m.busyBranchHistory || m.busyBaseline || m.logBusy || m.busyAgentPoll
 	if m.animationEnabled {
 		frame := m.animationFrame % len(spinnerColors)
 		glyph := pulseFrames[m.animationFrame%len(pulseFrames)]
