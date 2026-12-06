@@ -46,3 +46,65 @@ func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testin
 		t.Fatal("repository GraphQL query does not load branch refs for commit counting")
 	}
 }
+
+func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(t *testing.T) {
+	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[{
+		"nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-06T10:00:00Z",
+		"defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[
+			{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}
+		]}}},
+		"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},
+		"issues":{"totalCount":0},
+		"refs":{"totalCount":2,"nodes":[
+			{"name":"main","target":{"oid":"main-sha","committedDate":"2026-12-06T10:00:00Z","messageHeadline":"main","checkSuites":{"nodes":[
+				{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}
+			]}}},
+			{"name":"feature/login","target":{"oid":"feature-sha","committedDate":"2026-12-06T10:02:00Z","messageHeadline":"feature","checkSuites":{"nodes":[
+				{"status":"QUEUED","conclusion":null,"createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":202,"runNumber":3,"event":"pull_request","url":"https://github.com/acme/api/actions/runs/202","createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","displayTitle":"Test feature"}}
+			]}}}
+		],"pageInfo":{"hasNextPage":false,"endCursor":""}}
+	}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
+	var requests atomic.Int32
+	client := &apiClient{
+		token: "test",
+		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests.Add(1)
+			if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
+				t.Fatalf("CI snapshot made non-GraphQL request: %s %s", req.Method, req.URL)
+			}
+			body, _ := io.ReadAll(req.Body)
+			if !strings.Contains(string(body), `refs(refPrefix:"refs/heads/", first:100)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
+				t.Fatalf("GraphQL request omitted branch workflow-run fields: %s", body)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+		})},
+		etags: map[string]string{},
+	}
+	_, repos, err := client.fetchRepositories(context.Background(), time.Time{})
+	if err != nil {
+		t.Fatalf("fetchRepositories: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("snapshot made %d requests, want one batched GraphQL request and no per-repository REST fanout", got)
+	}
+	if len(repos) != 1 || len(repos[0].Runs) != 2 {
+		t.Fatalf("deduplicated cross-branch workflow runs = %+v, want exactly 2", repos)
+	}
+	if repos[0].Runs[0].ID != 101 || repos[0].Runs[0].Branch != "main" || repos[0].Runs[0].Actor.Login != "ci-bot" {
+		t.Fatalf("default branch run mapping = %+v", repos[0].Runs[0])
+	}
+	if repos[0].Runs[1].ID != 202 || repos[0].Runs[1].Branch != "feature/login" || repos[0].Runs[1].Status != "queued" {
+		t.Fatalf("feature branch run mapping = %+v", repos[0].Runs[1])
+	}
+	m := model{repos: repos}
+	if got := m.runningCI(); got != 1 {
+		t.Fatalf("Overview running count = %d, want 1", got)
+	}
+	if got := m.queuedCI(); got != 1 {
+		t.Fatalf("Overview waiting count = %d, want 1", got)
+	}
+	items := collectInFlightItems(repos, time.Now())
+	if len(items) != 2 {
+		t.Fatalf("In Flight / Waiting items = %d, want 2", len(items))
+	}
+}
