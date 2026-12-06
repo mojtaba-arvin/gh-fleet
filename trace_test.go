@@ -30,7 +30,7 @@ func TestRequestTraceCapturesCompleteExchangeAndRedactsCredentials(t *testing.T)
 
 	client := &apiClient{
 		token: "test-secret", http: server.Client(),
-		etags: map[string]string{}, cache: map[string][]run{},
+		etags: map[string]string{},
 	}
 	resp, err := client.request(context.Background(), http.MethodPost, server.URL, strings.NewReader(requestBody), "")
 	if err != nil {

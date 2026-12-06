@@ -107,6 +107,7 @@ type repository struct {
 	WorkflowCount        int                  `json:"workflow_count,omitempty"`
 	HasCI                bool                 `json:"has_ci"`
 	CIKnown              bool                 `json:"ci_known,omitempty"`
+	CIRunsTruncated      bool                 `json:"ci_runs_truncated,omitempty"`
 	URL                  string               `json:"url"`
 	Private              bool                 `json:"private"`
 	Fork                 bool                 `json:"fork"`
@@ -159,7 +160,6 @@ type apiClient struct {
 	traceMu        sync.RWMutex
 	trace          []exchangeLog
 	etags          map[string]string
-	cache          map[string][]run
 	rateLimitUntil time.Time
 }
 
@@ -246,7 +246,7 @@ func newAPIClient() (*apiClient, error) {
 	if token == "" {
 		return nil, errors.New("GitHub CLI returned an empty login token")
 	}
-	client := &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}, cache: map[string][]run{}}
+	client := &apiClient{token: token, http: &http.Client{Timeout: 25 * time.Second}, etags: map[string]string{}}
 	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "", nil)
 	return client, nil
 }
@@ -361,7 +361,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           target {
             ... on Commit {
               checkSuites(last:20) {
-                nodes { status conclusion createdAt updatedAt url app { name slug } workflowRun { databaseId runNumber event url } }
+                nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
               }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
                 totalCount
@@ -392,13 +392,21 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:20) {
+        refs(refPrefix:"refs/heads/", first:50) {
           totalCount
           nodes {
             name
             target {
               ... on Commit {
                 oid committedDate messageHeadline
+                recentHistory: history(first:3) {
+                  nodes {
+                    oid committedDate
+                    checkSuites(last:10) {
+                      nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
+                    }
+                  }
+                }
                 history(first:50,since:$baseline) @include(if:$hasBaseline) {
                   nodes { oid committedDate }
                   pageInfo { hasNextPage }
@@ -417,6 +425,29 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
 type graphQLError struct {
 	Message string `json:"message"`
 	Path    []any  `json:"path"`
+}
+
+type graphQLCheckSuite struct {
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	CreatedAt  string `json:"createdAt"`
+	UpdatedAt  string `json:"updatedAt"`
+	App        struct {
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	} `json:"app"`
+	Creator struct {
+		Login string `json:"login"`
+	} `json:"creator"`
+	WorkflowRun struct {
+		DatabaseID   int64  `json:"databaseId"`
+		RunNumber    int    `json:"runNumber"`
+		Event        string `json:"event"`
+		URL          string `json:"url"`
+		CreatedAt    string `json:"createdAt"`
+		UpdatedAt    string `json:"updatedAt"`
+		DisplayTitle string `json:"displayTitle"`
+	} `json:"workflowRun"`
 }
 
 func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
@@ -476,23 +507,7 @@ type repoResponse struct {
 						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
-								Nodes []struct {
-									Status     string `json:"status"`
-									Conclusion string `json:"conclusion"`
-									CreatedAt  string `json:"createdAt"`
-									UpdatedAt  string `json:"updatedAt"`
-									URL        string `json:"url"`
-									App        struct {
-										Name string `json:"name"`
-										Slug string `json:"slug"`
-									} `json:"app"`
-									WorkflowRun struct {
-										DatabaseID int64  `json:"databaseId"`
-										RunNumber  int    `json:"runNumber"`
-										Event      string `json:"event"`
-										URL        string `json:"url"`
-									} `json:"workflowRun"`
-								} `json:"nodes"`
+								Nodes []graphQLCheckSuite `json:"nodes"`
 							} `json:"checkSuites"`
 							History *struct {
 								Total int `json:"totalCount"`
@@ -555,6 +570,15 @@ type repoResponse struct {
 										More bool `json:"hasNextPage"`
 									} `json:"pageInfo"`
 								} `json:"history"`
+								RecentHistory struct {
+									Nodes []struct {
+										OID         string `json:"oid"`
+										Date        string `json:"committedDate"`
+										CheckSuites struct {
+											Nodes []graphQLCheckSuite `json:"nodes"`
+										} `json:"checkSuites"`
+									} `json:"nodes"`
+								} `json:"recentHistory"`
 							} `json:"target"`
 						} `json:"nodes"`
 						Page struct {
@@ -656,26 +680,56 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 			}
 			if n.Default != nil {
 				r.Default = n.Default.Name
+			}
+			seenRunIDs := make(map[int64]bool)
+			appendSuite := func(branchName string, suite graphQLCheckSuite) {
+				if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 || seenRunIDs[suite.WorkflowRun.DatabaseID] {
+					return
+				}
+				seenRunIDs[suite.WorkflowRun.DatabaseID] = true
+				r.HasCI = true
+				status := strings.ToLower(suite.Status)
+				if status == "queued" || status == "requested" || status == "pending" {
+					status = "queued"
+				}
+				createdAt := suite.WorkflowRun.CreatedAt
+				if createdAt == "" {
+					createdAt = suite.CreatedAt
+				}
+				updatedAt := suite.WorkflowRun.UpdatedAt
+				if updatedAt == "" {
+					updatedAt = suite.UpdatedAt
+				}
+				title := suite.WorkflowRun.DisplayTitle
+				if title == "" {
+					title = suite.App.Name
+				}
+				r.Runs = append(r.Runs, run{
+					ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title, Branch: branchName,
+					Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
+					Status: status, Conclusion: strings.ToLower(suite.Conclusion),
+					CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
+					URL: suite.WorkflowRun.URL,
+					Actor: struct {
+						Login string `json:"login"`
+					}{Login: suite.Creator.Login},
+				})
+			}
+			if n.Default != nil {
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
-					if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 {
-						continue
-					}
-					r.HasCI = true
-					status := strings.ToLower(suite.Status)
-					if status == "queued" || status == "requested" || status == "pending" {
-						status = "queued"
-					}
-					r.Runs = append(r.Runs, run{
-						ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: suite.App.Name,
-						Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
-						Status: status, Conclusion: strings.ToLower(suite.Conclusion),
-						CreatedAt: suite.CreatedAt, StartedAt: suite.CreatedAt,
-						UpdatedAt: suite.UpdatedAt, URL: suite.WorkflowRun.URL,
-					})
+					appendSuite(n.Default.Name, suite)
 				}
-				if len(r.Runs) > 0 {
-					r.Fetched = ciFetchedAt
+			}
+			for _, ref := range n.Refs.Nodes {
+				for _, commit := range ref.Target.RecentHistory.Nodes {
+					for _, suite := range commit.CheckSuites.Nodes {
+						appendSuite(ref.Name, suite)
+					}
 				}
+			}
+			r.CIRunsTruncated = n.Refs.Page.HasNext
+			if len(r.Runs) > 0 {
+				r.Fetched = ciFetchedAt
 			}
 			r.PRsTruncated = n.PRs.Page.HasNext
 			for _, p := range n.PRs.Nodes {
@@ -723,39 +777,6 @@ func nullable(s string) any {
 		return nil
 	}
 	return s
-}
-
-func (c *apiClient) fetchRuns(ctx context.Context, fullName string) ([]run, error) {
-	key := "runs:" + fullName
-	url := apiRoot + "/repos/" + fullName + "/actions/runs?per_page=100"
-	resp, err := c.request(ctx, http.MethodGet, url, nil, key)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == http.StatusNotModified {
-		resp.Body.Close()
-		c.mu.Lock()
-		cached := append([]run(nil), c.cache[fullName]...)
-		c.mu.Unlock()
-		return cached, nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err = responseError(resp)
-		resp.Body.Close()
-		return nil, err
-	}
-	var data struct {
-		Runs []run `json:"workflow_runs"`
-	}
-	err = json.NewDecoder(resp.Body).Decode(&data)
-	resp.Body.Close()
-	if err != nil {
-		return nil, fmt.Errorf("decode Actions runs: %w", err)
-	}
-	c.mu.Lock()
-	c.cache[fullName] = append([]run(nil), data.Runs...)
-	c.mu.Unlock()
-	return data.Runs, nil
 }
 
 func (c *apiClient) fetchBranches(ctx context.Context, fullName, after string) ([]branch, string, error) {
@@ -977,12 +998,6 @@ type reposMsg struct {
 	repos []repository
 	err   error
 }
-type runsMsg struct {
-	repo       string
-	runs       []run
-	err        error
-	generation uint64
-}
 type branchesMsg struct {
 	repo     string
 	branches []branch
@@ -1016,6 +1031,7 @@ type model struct {
 	agentRejected             int
 	busyAgentPoll             bool
 	busyCommitHistory         bool
+	lastRepos                 time.Time
 	lastCommitHistory         time.Time
 	busyBranchHistory         bool
 	lastBranchHistory         time.Time
@@ -1035,9 +1051,6 @@ type model struct {
 	templateEditing           bool
 	templateDraft             string
 	configPath                string
-	refreshGeneration         uint64
-	refreshRunsAfterRepos     bool
-	refreshRunsRequested      bool
 	attentionCursor           int
 	overviewPane              int // 0: repository health, 1: in flight / waiting
 	inFlightCursor            int
@@ -1054,15 +1067,10 @@ type model struct {
 	detail                    bool
 	filter                    string
 	filtering                 bool
-	busyRuns                  map[string]bool
 	busyBranches              map[string]bool
-	queuedRuns                map[string]bool
-	runQueue                  []string
-	inFlightRuns              int
 	busyRepos                 bool
 	retryAt                   map[string]time.Time
 	failures                  map[string]int
-	lastRepos, lastRuns       time.Time
 	lastErr                   string
 	cachePath                 string
 	logMode, logWatch         bool
@@ -1084,14 +1092,6 @@ func fetchReposCmd(c *apiClient, baseline time.Time) tea.Cmd {
 		defer cancel()
 		login, repos, err := c.fetchRepositories(ctx, baseline)
 		return reposMsg{login, repos, err}
-	}
-}
-func fetchRunsCmd(c *apiClient, repo string, generation uint64) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-		defer cancel()
-		runs, err := c.fetchRuns(ctx, repo)
-		return runsMsg{repo: repo, runs: runs, err: err, generation: generation}
 	}
 }
 func fetchAllBranchesCmd(c *apiClient, repo string) tea.Cmd {
@@ -1315,10 +1315,7 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 	if client.etags == nil {
 		client.etags = make(map[string]string)
 	}
-	for _, r := range c.Repos {
-		client.cache[r.FullName] = append([]run(nil), r.Runs...)
-	}
-	var refsAt, runsAt, commitsAt, branchHistoryAt time.Time
+	var refsAt, commitsAt, branchHistoryAt time.Time
 	needsActivityHistory := false
 	for _, r := range c.Repos {
 		if r.CommitHistoryDays < activityHistoryDays {
@@ -1333,9 +1330,6 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 		if r.BranchHistoryDays >= activityHistoryDays && r.BranchesFetched.After(branchHistoryAt) {
 			branchHistoryAt = r.BranchesFetched
 		}
-		if r.Fetched.After(runsAt) {
-			runsAt = r.Fetched
-		}
 	}
 	if needsActivityHistory {
 		commitsAt = time.Time{}
@@ -1345,8 +1339,7 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 		animationActive:  os.Getenv("GH_FLEET_NO_ANIMATION") != "1" && os.Getenv("TERM") != "dumb",
 		agentEventsPath:  agentEventsPath, agentTasks: make(map[string]agentTask),
 		agentSeenEventIDs: make(map[string]struct{}), busyAgentPoll: agentEventsPath != "",
-		busyRuns: make(map[string]bool), busyBranches: make(map[string]bool), queuedRuns: make(map[string]bool),
-		retryAt: make(map[string]time.Time), failures: make(map[string]int), lastRepos: refsAt, lastRuns: runsAt, lastCommitHistory: commitsAt, lastBranchHistory: branchHistoryAt}
+		busyBranches: make(map[string]bool), retryAt: make(map[string]time.Time), failures: make(map[string]int), lastRepos: refsAt, lastCommitHistory: commitsAt, lastBranchHistory: branchHistoryAt}
 }
 
 func (m model) Init() tea.Cmd {
@@ -1504,8 +1497,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.repos[i].BaselineError = ""
 			}
 			saveCache(m)
-			m.refreshRunsAfterRepos = false
-			m.refreshRunsRequested = false
 			m.busyRepos = true
 			return m, fetchReposCmd(m.api, m.activityBaseline)
 		}
@@ -1526,7 +1517,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.api.mu.Lock()
 			m.api.etags = make(map[string]string)
-			m.api.cache = make(map[string][]run)
 			m.api.mu.Unlock()
 			m.lastErr = "Local cache cleared. No request sent; press Space to fetch this tab."
 			return m, nil
@@ -1773,67 +1763,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastErr = ""
 			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
 			saveCache(m)
-			if m.refreshRunsAfterRepos {
-				m.refreshRunsAfterRepos = false
-				for _, r := range m.repos {
-					if repoHasCI(r) {
-						delete(m.retryAt, "runs:"+r.FullName)
-						m.queueRun(r.FullName, false)
-					}
-				}
-				if cmds := m.drainRunQueue(); len(cmds) > 0 {
-					return m, tea.Batch(cmds...)
-				}
-				if m.inFlightRuns == 0 {
-					m.refreshRunsRequested = false
-				}
-			}
-		}
-	case runsMsg:
-		delete(m.busyRuns, msg.repo)
-		m.inFlightRuns = max(0, m.inFlightRuns-1)
-		if msg.generation != m.refreshGeneration {
-			// Discard the stale result. If the newer explicit refresh is for
-			// CI or In Flight / Waiting, use this completion slot to drain only
-			// the queue already created by that refresh.
-			if m.refreshRunsRequested {
-				if repo := m.repoByName(msg.repo); repo != nil && repoHasCI(*repo) {
-					m.queueRun(msg.repo, false)
-				}
-				if cmds := m.drainRunQueue(); len(cmds) > 0 {
-					return m, tea.Batch(cmds...)
-				}
-				if len(m.runQueue) == 0 && m.inFlightRuns == 0 {
-					m.refreshRunsRequested = false
-				}
-			}
-			return m, nil
-		}
-		if msg.err != nil {
-			m.lastErr = msg.err.Error()
-			m.backoff("runs:" + msg.repo)
-			if r := m.repoByName(msg.repo); r != nil {
-				r.Runs = nil
-				r.CIFetchedAt = time.Time{}
-			}
-			saveCache(m)
-		} else {
-			m.clearBackoff("runs:" + msg.repo)
-			if r := m.repoByName(msg.repo); r != nil {
-				r.Runs = msg.runs
-				r.Fetched = time.Now()
-				r.CIFetchedAt = r.Fetched
-				r.CIKnown = true
-			}
-			m.lastRuns = time.Now()
-			m.lastErr = ""
-			saveCache(m)
-		}
-		if cmds := m.drainRunQueue(); len(cmds) > 0 {
-			return m, tea.Batch(cmds...)
-		}
-		if len(m.runQueue) == 0 && m.inFlightRuns == 0 {
-			m.refreshRunsRequested = false
 		}
 	case branchesMsg:
 		delete(m.busyBranches, msg.repo)
@@ -1947,7 +1876,6 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 	if force {
 		m.api.mu.Lock()
 		m.api.etags = make(map[string]string)
-		m.api.cache = make(map[string][]run)
 		m.api.mu.Unlock()
 	}
 	if m.focus == 0 || m.focus == 1 || m.focus == 2 || m.focus == 3 {
@@ -1955,13 +1883,7 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 			m.lastErr = "Refresh already in progress"
 			return nil
 		}
-		m.refreshGeneration++
-		m.runQueue = nil
-		m.queuedRuns = make(map[string]bool)
-		// Overview uses the batched GraphQL check-suite snapshot. The detailed
-		// CI and In Flight tabs fetch full Actions workflow runs via REST.
-		m.refreshRunsAfterRepos = m.focus == 2 || m.focus == 3
-		m.refreshRunsRequested = m.focus == 2 || m.focus == 3
+		// Overview, CI queue, and In Flight / Waiting share this GraphQL snapshot.
 		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
@@ -1987,9 +1909,8 @@ func (m *model) clearCacheAndRefresh() []tea.Cmd {
 	}
 	m.api.mu.Lock()
 	m.api.etags = make(map[string]string)
-	m.api.cache = make(map[string][]run)
 	m.api.mu.Unlock()
-	m.lastErr = "Local cache cleared. Press Space in the active tab to fetch data."
+	m.lastErr = "Local cache cleared. No request sent; press Space to fetch this tab."
 	return nil
 }
 
@@ -2144,18 +2065,6 @@ func repoHasCI(repo repository) bool {
 	return repo.WorkflowCount > 0 || len(repo.Runs) > 0
 }
 
-func (m *model) queueRun(name string, priority bool) {
-	if m.busyRuns[name] || m.queuedRuns[name] {
-		return
-	}
-	m.queuedRuns[name] = true
-	if priority {
-		m.runQueue = append([]string{name}, m.runQueue...)
-	} else {
-		m.runQueue = append(m.runQueue, name)
-	}
-}
-
 func (m *model) backoff(key string) {
 	m.failures[key]++
 	power := min(6, m.failures[key]-1)
@@ -2167,21 +2076,6 @@ func (m *model) backoff(key string) {
 }
 func (m *model) clearBackoff(key string) { delete(m.failures, key); delete(m.retryAt, key) }
 
-func (m *model) drainRunQueue() []tea.Cmd {
-	var cmds []tea.Cmd
-	for m.inFlightRuns < 4 && len(m.runQueue) > 0 {
-		name := m.runQueue[0]
-		m.runQueue = m.runQueue[1:]
-		delete(m.queuedRuns, name)
-		if m.busyRuns[name] {
-			continue
-		}
-		m.busyRuns[name] = true
-		m.inFlightRuns++
-		cmds = append(cmds, fetchRunsCmd(m.api, name, m.refreshGeneration))
-	}
-	return cmds
-}
 func mergeRepositorySnapshot(next, previous repository) repository {
 	next.Branches = previous.Branches
 	next.BranchesFetched = previous.BranchesFetched
@@ -3165,7 +3059,14 @@ func (m model) inFlightView() string {
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
 	trace, footer := m.renderTracePanel(w, min(8, max(4, h/3))), m.renderFooter(w)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
-	body := box("IN FLIGHT / WAITING", m.renderInFlightRows(w-2, bodyH-2), w, bodyH, true)
+	title := fmt.Sprintf("IN FLIGHT / WAITING · %d RUNNING · %d WAITING", m.runningCI(), m.queuedCI())
+	for _, repo := range m.repos {
+		if repo.CIRunsTruncated {
+			title += " · PARTIAL BRANCH SAMPLE"
+			break
+		}
+	}
+	body := box(title, m.renderInFlightRows(w-2, bodyH-2), w, bodyH, true)
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, body, trace, footer)
 }
 
@@ -3584,7 +3485,7 @@ func (m model) renderHeader(w int) string {
 	pulseFrames := []string{"●", "◉", "●", "◉", "●", "◉", "●", "◉"}
 	spinnerColors := []lipgloss.Color{cyan, blue, purple, teal}
 	indicator := goodStyle.Render("●")
-	busy := m.busyRepos || m.inFlightRuns > 0 || m.busyCommitHistory || m.busyBranchHistory || m.busyBaseline || m.logBusy || m.busyAgentPoll
+	busy := m.busyRepos || m.busyCommitHistory || m.busyBranchHistory || m.busyBaseline || m.logBusy || m.busyAgentPoll
 	if m.animationEnabled {
 		frame := m.animationFrame % len(spinnerColors)
 		glyph := pulseFrames[m.animationFrame%len(pulseFrames)]
@@ -4874,11 +4775,10 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview uses only the paginated GraphQL snapshot: repository metadata, PR/issue totals, default-branch HEAD Check Suites, and optional baseline counts.",
-		"  Overview sends no per-repository Actions REST requests. Full cross-branch workflow runs are available only in CI queue and In Flight / Waiting, via bounded REST requests.",
-		"  Failed Actions requests invalidate that repository's CI snapshot instead of presenting old cached runs as current.",
-		"  Repository/PR summaries refresh every 3 minutes; Actions: 5 minutes (quiet repos: 15 minutes).",
-		"  Selected repository detail refreshes Actions every 60 seconds; rate-limit resets pause all requests.",
+		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from the three newest commits on sampled branch heads.",
+		"  Refreshing any of these views refreshes workflow status in the same batched GraphQL request; no per-repository Actions REST polling is used.",
+		"  Branch-head CheckSuite sampling is capped at 50 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
+		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause all requests.",
 		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
 		"  r refreshes; R bypasses ETags; C clears local cache and refreshes.",
