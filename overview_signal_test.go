@@ -17,13 +17,15 @@ func TestOverviewCountsRecentQueuedRunsButNotStaleCheckSuites(t *testing.T) {
 	if isCurrentQueued(stale, now) {
 		t.Fatal("stale queued check suite must not count as current waiting")
 	}
-	if got := repoCIState(repository{CIKnown: true, Runs: []run{stale}}); got != "STALE QUEUED" {
+	staleForState := run{Status: "queued", CreatedAt: time.Now().Add(-45 * time.Minute).Format(time.RFC3339)}
+	recentForState := run{Status: "queued", CreatedAt: time.Now().Add(-3 * time.Minute).Format(time.RFC3339)}
+	if got := repoCIState(repository{CIKnown: true, Runs: []run{staleForState}}); got != "STALE QUEUED" {
 		t.Fatalf("stale queue state = %q, want STALE QUEUED", got)
 	}
-	if got := repoCIState(repository{CIKnown: true, Runs: []run{recent}}); got != "1 WAITING" {
+	if got := repoCIState(repository{CIKnown: true, Runs: []run{recentForState}}); got != "1 WAITING" {
 		t.Fatalf("current queue state = %q, want 1 WAITING", got)
 	}
-	model := model{repos: []repository{{Runs: []run{recent, stale}}}}
+	model := model{repos: []repository{{Runs: []run{recentForState, staleForState}}}}
 	if got := model.queuedCI(); got != 1 {
 		t.Fatalf("Overview queued total = %d, want 1 current queued workflow", got)
 	}
