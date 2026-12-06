@@ -1328,7 +1328,8 @@ func TestOverviewRefreshUsesSingleBatchedGraphQLSnapshot(t *testing.T) {
 }
 
 func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
-	widths := []int{overviewColumnWidths(160)}
+	nameW, pushW, activityW, commitsW, ciW, prW, issuesW := overviewColumnWidths(160)
+	widths := []int{nameW, pushW, activityW, commitsW, ciW, prW, issuesW}
 	header := strings.Join([]string{
 		overviewColumnCell("REPOSITORY", widths[0], false),
 		overviewColumnCell("LAST PUSH", widths[1], false),
