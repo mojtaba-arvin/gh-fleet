@@ -109,6 +109,33 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 	}
 }
 
+
+func TestRequestRetriesTransientGETGatewayFailures(t *testing.T) {
+	var attempts atomic.Int32
+	client := &apiClient{
+		token: "test",
+		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			n := attempts.Add(1)
+			status := http.StatusOK
+			body := "ok"
+			if n == 1 {
+				status = http.StatusBadGateway
+				body = "temporary gateway failure"
+			}
+			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		})},
+		etags: map[string]string{},
+	}
+	resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/demo", nil, "")
+	if err != nil {
+		t.Fatalf("request after transient gateway failure: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || attempts.Load() != 2 {
+		t.Fatalf("request result = status %d after %d attempts, want 200 after one retry", resp.StatusCode, attempts.Load())
+	}
+}
+
 func TestFormatTraceBodyTruncatesLargeResponses(t *testing.T) {
 	body := strings.Repeat("x", maxTraceBodyBytes+10)
 	got := formatTraceBody([]byte(body))

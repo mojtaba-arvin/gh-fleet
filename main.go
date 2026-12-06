@@ -399,7 +399,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           name
           target {
             ... on Commit {
-              checkSuites(last:5) { totalCount
+              checkSuites(last:10) { totalCount
                 nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
               }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
@@ -4825,6 +4825,7 @@ func (m model) helpView() string {
 		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from the two newest commits on sampled branch heads.",
 		"  Refreshing any of these views refreshes workflow status in the same batched GraphQL request; no per-repository Actions REST polling is used.",
 		"  Branch-head CheckSuite sampling is capped at 20 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
+		"  Each sampled branch includes its two newest commits and up to 5 CheckSuites per commit; the default branch includes up to 10 CheckSuites.",
 		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause all requests.",
 		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
