@@ -392,7 +392,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:100) {
+        refs(refPrefix:"refs/heads/", first:50) {
           totalCount
           nodes {
             name
@@ -4765,7 +4765,7 @@ func (m model) helpView() string {
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
 		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from sampled branch heads.",
 		"  Refreshing any of these views refreshes workflow status in the same batched GraphQL request; no per-repository Actions REST polling is used.",
-		"  Branch-head CheckSuite sampling is capped at 100 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
+		"  Branch-head CheckSuite sampling is capped at 50 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
 		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause all requests.",
 		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
