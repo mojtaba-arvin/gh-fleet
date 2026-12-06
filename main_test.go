@@ -1372,3 +1372,41 @@ func TestActionsRequestFailureInvalidatesCachedOverviewCI(t *testing.T) {
 		t.Fatalf("failed Actions request state = %q, want CI NOT VERIFIED", state)
 	}
 }
+
+func TestBaselineActivityUsesExplicitPushFallbackWithoutInventingCommitCounts(t *testing.T) {
+	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	now := baseline.Add(2 * time.Hour)
+	pushed := baseline.Add(30 * time.Minute)
+
+	// A repository-level push after the mark is visible even when default-
+	// branch history is unavailable; the commit count remains explicitly n/a.
+	unavailable := repository{
+		PushedAt:      pushed.Format(time.RFC3339),
+		BaselineError: "history field unavailable",
+	}
+	if got := baselineActivityLabel(unavailable, baseline, false, now); got != "PUSH 1h ago" {
+		t.Fatalf("push fallback = %q, want PUSH 1h ago", got)
+	}
+	if got := baselineCommitCountLabel(unavailable, baseline, false); got != "n/a" {
+		t.Fatalf("unknown commit count = %q, want n/a", got)
+	}
+
+	// A successful zero count remains zero, while a non-default-branch push
+	// still appears in the activity column.
+	zero := repository{PushedAt: pushed.Format(time.RFC3339), BaselineCountKnown: true}
+	if got := baselineActivityLabel(zero, baseline, false, now); got != "PUSH 1h ago" {
+		t.Fatalf("zero-count push fallback = %q, want PUSH 1h ago", got)
+	}
+	if got := baselineCommitCountLabel(zero, baseline, false); got != "0" {
+		t.Fatalf("known zero commit count = %q, want 0", got)
+	}
+
+	noActivity := repository{BaselineCountKnown: true}
+	if got := baselineActivityLabel(noActivity, baseline, false, now); got != "NO ACTIVITY" {
+		t.Fatalf("no activity label = %q, want NO ACTIVITY", got)
+	}
+	noDefault := repository{BaselineError: "no default branch"}
+	if got := baselineActivityLabel(noDefault, baseline, false, now); got != "NO DEFAULT BRANCH" {
+		t.Fatalf("no default branch label = %q, want NO DEFAULT BRANCH", got)
+	}
+}
