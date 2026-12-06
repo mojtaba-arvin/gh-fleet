@@ -507,11 +507,11 @@ type repoResponse struct {
 						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
-								Total int `json:"totalCount"`
+								Total int                 `json:"totalCount"`
 								Nodes []graphQLCheckSuite `json:"nodes"`
 							} `json:"checkSuites"`
 							History *struct {
-								Total int `json:"totalCount"`
+								Total int                 `json:"totalCount"`
 								Nodes []struct {
 									Date string `json:"committedDate"`
 								} `json:"nodes"`
@@ -519,7 +519,7 @@ type repoResponse struct {
 						} `json:"target"`
 					} `json:"defaultBranchRef"`
 					PRs struct {
-						Total int `json:"totalCount"`
+						Total int                 `json:"totalCount"`
 						Nodes []struct {
 							Number           int    `json:"number"`
 							Title            string `json:"title"`
@@ -552,10 +552,10 @@ type repoResponse struct {
 						} `json:"pageInfo"`
 					} `json:"pullRequests"`
 					Issues struct {
-						Total int `json:"totalCount"`
+						Total int                 `json:"totalCount"`
 					} `json:"issues"`
 					Refs struct {
-						Total int `json:"totalCount"`
+						Total int                 `json:"totalCount"`
 						Nodes []struct {
 							Name   string `json:"name"`
 							Target struct {
@@ -576,7 +576,7 @@ type repoResponse struct {
 										OID         string `json:"oid"`
 										Date        string `json:"committedDate"`
 										CheckSuites struct {
-											Total int `json:"totalCount"`
+											Total int                 `json:"totalCount"`
 											Nodes []graphQLCheckSuite `json:"nodes"`
 										} `json:"checkSuites"`
 									} `json:"nodes"`
