@@ -85,7 +85,7 @@ The left side lists recent executions; the right side displays the selected full
 
 ## Overview activity baseline
 
-Press **b** in Overview to store the current UTC time as the activity baseline. gh-fleet then queries each repository's default branch for commits at or after that timestamp (up to four repositories concurrently) and displays both the commit count and the age of the latest matching commit. A repository with no matching commits is marked **NO ACTIVITY**. The baseline and per-repository results are saved in the owner-only local cache and survive restarts; pressing **b** again replaces the baseline and recounts. Pressing **Space** in Overview refreshes these counts against the same baseline. This is a count of default-branch commits, not a count of Git push events or commits across every feature branch. If a repository's query fails, its result is shown as unavailable rather than incorrectly reporting no activity.
+Press **b**** in Overview to store the current UTC time as the activity baseline. The repository snapshot query then returns, for every default branch, the total number of commits at or after that timestamp and the newest matching commit timestamp. The count and age are rendered from that same response. A successful zero count is **NO ACTIVITY**; missing default branches or query failures remain unavailable and are never converted to zero. The baseline timestamp and per-repository results are saved in the owner-only local cache and survive restarts; pressing **b** again replaces the baseline and recounts. Pressing **Space** refreshes LAST PUSH, CI Check Suites, and baseline activity in the same paginated GraphQL request (one request per 100 repositories) without changing the baseline. This is a count of default-branch commits, not a count of Git push events or commits across every feature branch.
 
 ## Repository copy template
 
@@ -99,7 +99,7 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 | --- | ---: |
 | App startup (cold or warm cache) | **0** |
 | Any tab navigation / first tab display | **0** |
-| Overview + Space | GraphQL: one request per page of up to 100 repositories, then one Actions REST request per repository with detected CI (max 4 concurrent) |
+| Overview + Space | GraphQL: one request per page of up to 100 repositories, including CI Check Suites and (when marked) baseline activity |
 | Repositories + Space | GraphQL: one request per page of up to 100 repositories |
 | CI queue + Space | One GraphQL repository snapshot, then one Actions REST request per repository with detected CI; max 4 concurrent |
 | In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository with detected CI |
@@ -108,12 +108,12 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 
 For an account with **N accessible repositories**, the expected request counts for a normal Space refresh are:
 
-- Overview: `ceil(N / 100)` GraphQL requests plus `W` Actions REST requests for repositories with detected CI.
+- Overview: `ceil(N / 100)` GraphQL requests total; no per-repository Actions REST fan-out.
 - Repositories: `ceil(N / 100)` GraphQL requests.
 - CI queue: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for the `W` repositories with detected workflows or check suites).
 - In Flight / Waiting: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for repositories with detected CI).
 
-Every Overview, CI queue, and In Flight / Waiting refresh first fetches a GraphQL repository snapshot (one request per 100-repository page). GitHub's GraphQL API exposes check suites, but it does not expose GitHub Actions workflow runs; therefore the Overview follows the GraphQL discovery snapshot with one `GET /repos/{owner}/{repo}/actions/runs?per_page=100` REST request for every repository with detected CI. This gives the Overview current workflow-run state across branches instead of treating a default-branch Check Suite as the complete Actions picture. Actions requests use ETags when available and are bounded to four concurrent repositories. A successful empty result replaces old runs; failed requests invalidate that repository's CI snapshot and show it as unverified rather than silently presenting cached state as current. Stale `in_progress` records older than 24 hours are shown as stale rather than counted as currently running; latest CI state is selected by timestamps, never slice order. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
+Overview deliberately uses the GraphQL repository snapshot as its single batched source: the same query returns repository metadata, up to 20 recent Check Suites for the default branch, and (when a baseline exists) the total number plus newest commit timestamp since that baseline. This avoids an Actions REST request for every CI-enabled repository on every Overview refresh. GitHub GraphQL does not expose full Actions workflow runs, so this Overview CI signal is limited to Check Suites attached to the default-branch HEAD; it must not be interpreted as a complete cross-branch workflow-run inventory. The CI queue and In Flight / Waiting views still fetch full Actions workflow runs through REST, one request per CI-enabled repository, bounded to four concurrent requests and using ETags when available. A successful empty Actions result replaces old runs; failed requests invalidate that repository's CI snapshot and show it as unverified rather than silently presenting cached state as current. Stale `in_progress` records older than 24 hours are shown as stale rather than counted as currently running; latest CI state is selected by timestamps, never slice order. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
 
 Timer messages never refresh GitHub metadata, Actions runs, or workflow logs. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
 
