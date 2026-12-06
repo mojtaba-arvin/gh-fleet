@@ -46,7 +46,7 @@ func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testin
 			t.Errorf("repository GraphQL query missing %q", want)
 		}
 	}
-	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:20)") {
+	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:100)") {
 		t.Fatal("repository GraphQL query does not load branch refs for commit counting")
 	}
 }
@@ -68,6 +68,10 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 			]}}}
 		],"pageInfo":{"hasNextPage":false,"endCursor":""}}
 	}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
+	recentAt := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	payload = strings.ReplaceAll(payload, "2026-12-06T10:00:00Z", recentAt)
+	payload = strings.ReplaceAll(payload, "2026-12-06T10:01:00Z", recentAt)
+	payload = strings.ReplaceAll(payload, "2026-12-06T10:02:00Z", recentAt)
 	var requests atomic.Int32
 	client := &apiClient{
 		token: "test",
