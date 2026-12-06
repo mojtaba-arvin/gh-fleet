@@ -27,8 +27,7 @@ func TestStartupAndTabNavigationIssueNoGitHubRequests(t *testing.T) {
 			}, nil
 		})},
 		etags: map[string]string{},
-		cache: map[string][]run{},
-	}
+			}
 	m := newModel(client, filepath.Join(t.TempDir(), "cache.json"))
 	m.animationEnabled = false
 	m.agentEventsPath = ""
@@ -95,8 +94,7 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 			}, nil
 		})},
 		etags: map[string]string{},
-		cache: map[string][]run{},
-	}
+			}
 
 	_, repos, err := client.fetchRepositories(context.Background(), time.Time{})
 	if err != nil {
@@ -128,8 +126,7 @@ func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
 		})},
 		etags: map[string]string{},
-		cache: map[string][]run{},
-	}
+			}
 
 	_, repos, err := client.fetchRepositories(context.Background(), baseline)
 	if err != nil {
@@ -160,7 +157,7 @@ func TestOverviewBaselineKeepsRepositorySnapshotWhenOneHistoryFieldFails(t *test
 			}
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
 		})},
-		etags: map[string]string{}, cache: map[string][]run{},
+		etags: map[string]string{},
 	}
 
 	_, repos, err := client.fetchRepositories(context.Background(), baseline)
@@ -208,7 +205,7 @@ func TestOverviewBaselineHandlesMissingHistoryAndDefaultBranch(t *testing.T) {
 		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
 		})},
-		etags: map[string]string{}, cache: map[string][]run{},
+		etags: map[string]string{},
 	}
 	_, repos, err := client.fetchRepositories(context.Background(), baseline)
 	if err != nil {
