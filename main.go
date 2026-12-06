@@ -405,7 +405,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
 
 type graphQLError struct {
 	Message string `json:"message"`
-	Path []any `json:"path"`
+	Path    []any  `json:"path"`
 }
 
 func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
@@ -425,10 +425,18 @@ func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
 				}
 			}
 		}
-		if !isHistory || nodeIndex < 0 { return nil, fmt.Errorf("GitHub GraphQL: %s", item.Message) }
+		if !isHistory || nodeIndex < 0 {
+			return nil, fmt.Errorf("GitHub GraphQL: %s", item.Message)
+		}
 		message := strings.TrimSpace(item.Message)
-		if message == "" { message = "commit history field unavailable" }
-		if previous := out[nodeIndex]; previous != "" { out[nodeIndex] = previous + "; " + message } else { out[nodeIndex] = message }
+		if message == "" {
+			message = "commit history field unavailable"
+		}
+		if previous := out[nodeIndex]; previous != "" {
+			out[nodeIndex] = previous + "; " + message
+		} else {
+			out[nodeIndex] = message
+		}
 	}
 	return out, nil
 }
@@ -563,7 +571,9 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 			return login, nil, fmt.Errorf("decode repository snapshot: %w", err)
 		}
 		historyErrors, historyErr := repositoryHistoryErrors(result.Errors)
-		if historyErr != nil { return login, nil, historyErr }
+		if historyErr != nil {
+			return login, nil, historyErr
+		}
 		login = result.Data.Viewer.Login
 		for nodeIndex, n := range result.Data.Viewer.Repositories.Nodes {
 			ciFetchedAt := time.Now()
