@@ -479,8 +479,8 @@ type repoResponse struct {
 									UpdatedAt  string `json:"updatedAt"`
 									URL        string `json:"url"`
 									App        struct {
-									Name string `json:"name"`
-									Slug string `json:"slug"`
+										Name string `json:"name"`
+										Slug string `json:"slug"`
 								} `json:"app"`
 								WorkflowRun struct {
 									DatabaseID int64  `json:"databaseId"`
