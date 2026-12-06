@@ -37,7 +37,7 @@ func TestOverviewCountsRecentQueuedRunsButNotStaleCheckSuites(t *testing.T) {
 
 func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testing.T) {
 	for _, want := range []string{
-		`refs(refPrefix:"refs/heads/", first:20)`,
+		`refs(refPrefix:"refs/heads/", first:100)`,
 		"history(first:50,since:$baseline)",
 		"workflowRun { databaseId runNumber event url }",
 		"app { name slug }",
