@@ -388,9 +388,20 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:1) {
+        refs(refPrefix:"refs/heads/", first:20) {
           totalCount
-          nodes { name target { ... on Commit { oid committedDate messageHeadline } } }
+          nodes {
+            name
+            target {
+              ... on Commit {
+                oid committedDate messageHeadline
+                history(first:50,since:$baseline) @include(if:$hasBaseline) {
+                  nodes { oid committedDate }
+                  pageInfo { hasNextPage }
+                }
+              }
+            }
+          } }
           pageInfo { hasNextPage endCursor }
         }
       }
