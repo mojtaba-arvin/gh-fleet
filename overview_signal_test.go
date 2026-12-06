@@ -37,7 +37,7 @@ func TestOverviewCountsRecentQueuedRunsButNotStaleCheckSuites(t *testing.T) {
 
 func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testing.T) {
 	for _, want := range []string{
-		`refs(refPrefix:"refs/heads/", first:100)`,
+		`refs(refPrefix:"refs/heads/", first:50)`,
 		"history(first:50,since:$baseline)",
 		"workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }",
 		"app { name slug }",
@@ -46,7 +46,7 @@ func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testin
 			t.Errorf("repository GraphQL query missing %q", want)
 		}
 	}
-	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:100)") {
+	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:50)") {
 		t.Fatal("repository GraphQL query does not load branch refs for commit counting")
 	}
 }
@@ -81,7 +81,7 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 				t.Fatalf("CI snapshot made non-GraphQL request: %s %s", req.Method, req.URL)
 			}
 			body, _ := io.ReadAll(req.Body)
-			if !strings.Contains(string(body), `refs(refPrefix:"refs/heads/", first:100)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
+			if !strings.Contains(string(body), `refs(refPrefix:"refs/heads/", first:50)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
 				t.Fatalf("GraphQL request omitted branch workflow-run fields: %s", body)
 			}
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
