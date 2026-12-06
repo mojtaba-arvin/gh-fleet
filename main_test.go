@@ -1276,6 +1276,11 @@ func TestRepositorySnapshotDoesNotRestoreCachedCIWhenFreshGraphQLResultIsEmpty(t
 	if len(merged.Branches) != 1 || !merged.BaselineCountKnown || merged.BaselineCommitCount != 4 {
 		t.Fatal("non-CI cached metadata was not preserved")
 	}
+	freshBaseline := repository{BaselineCountKnown: true, BaselineCommitCount: 0}
+	mergedFreshBaseline := mergeRepositorySnapshot(freshBaseline, previous)
+	if !mergedFreshBaseline.BaselineCountKnown || mergedFreshBaseline.BaselineCommitCount != 0 {
+		t.Fatalf("fresh zero-commit baseline result was overwritten by cache: %+v", mergedFreshBaseline)
+	}
 }
 
 func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
