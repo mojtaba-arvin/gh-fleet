@@ -139,8 +139,8 @@ func TestRefreshCommandsAreScopedToTheActiveTab(t *testing.T) {
 	}
 
 	overview := newModelFor(0)
-	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || !overview.refreshRunsRequested || !overview.refreshRunsAfterRepos {
-		t.Fatalf("Overview refresh should fetch GraphQL first, then Actions runs: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
+	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || overview.refreshRunsRequested || overview.refreshRunsAfterRepos {
+		t.Fatalf("Overview refresh should use only its batched GraphQL snapshot: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
 	}
 
 	repositories := newModelFor(1)
