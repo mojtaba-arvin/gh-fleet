@@ -413,11 +413,15 @@ func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
 	for _, item := range items {
 		isHistory, nodeIndex := false, -1
 		for i, part := range item.Path {
-			if part == "history" { isHistory = true }
-			if part == "nodes" && i+1 < len(item.Path) {
-				switch value := item.Path[i+1].(type) {
-				case float64: nodeIndex = int(value)
-				case int: nodeIndex = value
+			if part == "history" {
+				isHistory = true
+			}
+			if part == "repositories" && i+2 < len(item.Path) && item.Path[i+1] == "nodes" {
+				switch value := item.Path[i+2].(type) {
+				case float64:
+					nodeIndex = int(value)
+				case int:
+					nodeIndex = value
 				}
 			}
 		}
@@ -4764,7 +4768,7 @@ func (m model) helpView() string {
 		"  c                   Copy selected repository URL or template output",
 		"  t                   Paste a hidden copy template (Ctrl+S save, Esc cancel)",
 		"  a                   Optional activity diagnostic (not a people ranking)",
-		"  b                   Mark Overview baseline and count default-branch commits since then",
+		"  b                   Mark baseline; show default-branch commits and post-mark pushes",
 		"  Esc                 Return from detail or filter",
 		"  /                   Filter repositories", "",
 		"CI OPERATIONS",
@@ -4775,7 +4779,7 @@ func (m model) helpView() string {
 		"  , / .                Select previous / next execution in the bottom trace",
 		"  [ / ]                Scroll the full request / response on the right",
 		"  r / R / C            No network action; Space is the only refresh trigger",
-		"  b                   Set the activity baseline; fetch commit counts for each repository",
+		"  b                   Set baseline; count default-branch commits and show later pushes",
 		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
 		"SOURCES + FRESHNESS",
 		m.agentRuntimeNotice(),
