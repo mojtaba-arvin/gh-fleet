@@ -427,7 +427,7 @@ type graphQLCheckSuite struct {
 	Conclusion string `json:"conclusion"`
 	CreatedAt  string `json:"createdAt"`
 	UpdatedAt  string `json:"updatedAt"`
-	App struct {
+	App        struct {
 		Name string `json:"name"`
 		Slug string `json:"slug"`
 	} `json:"app"`
@@ -699,7 +699,9 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 					Status: status, Conclusion: strings.ToLower(suite.Conclusion),
 					CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
 					URL: suite.WorkflowRun.URL,
-					Actor: struct { Login string `json:"login"` }{Login: suite.Creator.Login},
+					Actor: struct {
+						Login string `json:"login"`
+					}{Login: suite.Creator.Login},
 				})
 			}
 			if n.Default != nil {
@@ -1482,7 +1484,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.repos[i].BaselineError = ""
 			}
 			saveCache(m)
-						m.busyRepos = true
+			m.busyRepos = true
 			return m, fetchReposCmd(m.api, m.activityBaseline)
 		}
 		if msg.String() == "R" {
