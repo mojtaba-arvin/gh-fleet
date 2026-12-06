@@ -363,7 +363,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
               checkSuites(last:20) {
                 nodes { status conclusion createdAt updatedAt url app { name } }
               }
-              history(first:1,since:$baseline,orderBy:{field:COMMITTER_DATE,direction:DESC}) @include(if:$hasBaseline) {
+              history(first:1,since:$baseline) @include(if:$hasBaseline) {
                 totalCount
                 nodes { committedDate }
               }
