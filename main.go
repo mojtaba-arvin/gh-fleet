@@ -439,7 +439,9 @@ type repoResponse struct {
 							} `json:"checkSuites"`
 							History struct {
 								Total int `json:"totalCount"`
-								Nodes []struct { Date string `json:"committedDate"` } `json:"nodes"`
+								Nodes []struct {
+									Date string `json:"committedDate"`
+								} `json:"nodes"`
 							} `json:"history"`
 						} `json:"target"`
 					} `json:"defaultBranchRef"`
