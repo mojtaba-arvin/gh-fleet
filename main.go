@@ -392,13 +392,16 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:20) {
+        refs(refPrefix:"refs/heads/", first:100) {
           totalCount
           nodes {
             name
             target {
               ... on Commit {
                 oid committedDate messageHeadline
+                checkSuites(last:20) {
+                  nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
+                }
                 history(first:50,since:$baseline) @include(if:$hasBaseline) {
                   nodes { oid committedDate }
                   pageInfo { hasNextPage }
@@ -417,6 +420,29 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
 type graphQLError struct {
 	Message string `json:"message"`
 	Path    []any  `json:"path"`
+}
+
+type graphQLCheckSuite struct {
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	CreatedAt  string `json:"createdAt"`
+	UpdatedAt  string `json:"updatedAt"`
+	App struct {
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	} `json:"app"`
+	Creator struct {
+		Login string `json:"login"`
+	} `json:"creator"`
+	WorkflowRun struct {
+		DatabaseID   int64  `json:"databaseId"`
+		RunNumber    int    `json:"runNumber"`
+		Event        string `json:"event"`
+		URL          string `json:"url"`
+		CreatedAt    string `json:"createdAt"`
+		UpdatedAt    string `json:"updatedAt"`
+		DisplayTitle string `json:"displayTitle"`
+	} `json:"workflowRun"`
 }
 
 func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
@@ -476,23 +502,7 @@ type repoResponse struct {
 						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
-								Nodes []struct {
-									Status     string `json:"status"`
-									Conclusion string `json:"conclusion"`
-									CreatedAt  string `json:"createdAt"`
-									UpdatedAt  string `json:"updatedAt"`
-									URL        string `json:"url"`
-									App        struct {
-										Name string `json:"name"`
-										Slug string `json:"slug"`
-									} `json:"app"`
-									WorkflowRun struct {
-										DatabaseID int64  `json:"databaseId"`
-										RunNumber  int    `json:"runNumber"`
-										Event      string `json:"event"`
-										URL        string `json:"url"`
-									} `json:"workflowRun"`
-								} `json:"nodes"`
+								Nodes []graphQLCheckSuite `json:"nodes"`
 							} `json:"checkSuites"`
 							History *struct {
 								Total int `json:"totalCount"`
@@ -555,6 +565,9 @@ type repoResponse struct {
 										More bool `json:"hasNextPage"`
 									} `json:"pageInfo"`
 								} `json:"history"`
+								CheckSuites struct {
+									Nodes []graphQLCheckSuite `json:"nodes"`
+								} `json:"checkSuites"`
 							} `json:"target"`
 						} `json:"nodes"`
 						Page struct {
