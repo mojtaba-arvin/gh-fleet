@@ -1964,7 +1964,7 @@ func repoNameStyle(repo *repository, now time.Time) lipgloss.Style {
 		if repositoryIsStale(*repo, now) {
 			foreground = muted
 		}
-		return lipgloss.NewStyle().Foreground(foreground).Background(lipgloss.Color("#3b3155")).Bold(true).Padding(0, 1)
+		return lipgloss.NewStyle().Foreground(foreground).Background(lipgloss.Color("#3b3155")).Bold(true)
 	}
 	if repo != nil && repositoryIsStale(*repo, now) {
 		return mutedStyle
@@ -2775,6 +2775,25 @@ func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) st
 	return strconv.Itoa(repo.BaselineCommitCount)
 }
 
+func overviewColumnWidths(w int) (nameW, pushW, activityW, commitsW, ciW, prW, issuesW int) {
+	pushW, activityW, commitsW, ciW, prW, issuesW = 12, 11, 7, 15, 5, 6
+	separators := 6
+	fixed := pushW + activityW + commitsW + ciW + prW + issuesW + separators
+	nameW = max(12, min(40, w-fixed))
+	return
+}
+
+// overviewColumnCell pads by terminal display width, not bytes or rune count.
+// This keeps Unicode repository names and ANSI-styled values in their columns.
+func overviewColumnCell(value string, width int, rightAlign bool) string {
+	cell := fit(value, width)
+	padding := max(0, width-lipgloss.Width(cell))
+	if rightAlign {
+		return strings.Repeat(" ", padding) + cell
+	}
+	return cell + strings.Repeat(" ", padding)
+}
+
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
 	if w < 88 {
@@ -2810,7 +2829,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 				labelStyle, stateStyle = mutedStyle, mutedStyle
 				pushStyle, ciTextStyle, prTextStyle, issueTextStyle = mutedStyle, mutedStyle, mutedStyle, mutedStyle
 			}
-			first := nameStyle.Render(m.repoLabel(repo)) + labelStyle.Render("  ·  PUSH ") + pushStyle.Render(push) + labelStyle.Render("  ·  ") + stateStyle.Render(state)
+			first := nameStyle.Render(fit(m.repoLabel(repo), max(1, w/2))) + labelStyle.Render("  ·  PUSH ") + pushStyle.Render(push) + labelStyle.Render("  ·  ") + stateStyle.Render(state)
 			activity := baselineActivityLabel(*repo, m.activityBaseline, m.busyBaseline, now)
 			commits := baselineCommitCountLabel(*repo, m.activityBaseline, m.busyBaseline)
 			second := ciTextStyle.Render("CI "+ci) + labelStyle.Render("  ·  PR ") + prTextStyle.Render(strconv.Itoa(repo.PRs)) + labelStyle.Render("  ·  SINCE "+activity+" · COMMITS "+commits+" · ISSUES ") + issueTextStyle.Render(strconv.Itoa(repo.Issues))
@@ -2826,7 +2845,17 @@ func (m model) renderAttentionRows(w, h int) []string {
 		return rows[:min(len(rows), h)]
 	}
 
-	rows := []string{mutedStyle.Render(fit("REPOSITORY                 LAST PUSH   SINCE MARK   COMMITS   CI STATE       PR  ISSUES", w))}
+	nameW, pushW, activityW, commitsW, ciW, prW, issuesW := overviewColumnWidths(w)
+	header := strings.Join([]string{
+		overviewColumnCell("REPOSITORY", nameW, false),
+		overviewColumnCell("LAST PUSH", pushW, false),
+		overviewColumnCell("SINCE MARK", activityW, false),
+		overviewColumnCell("COMMITS", commitsW, false),
+		overviewColumnCell("CI STATE", ciW, false),
+		overviewColumnCell("PR", prW, true),
+		overviewColumnCell("ISSUES", issuesW, true),
+	}, " ")
+	rows := []string{mutedStyle.Render(header)}
 	if len(repos) == 0 {
 		message := "Waiting for the first GitHub repository snapshot…"
 		if len(m.repos) > 0 {
@@ -2847,8 +2876,8 @@ func (m model) renderAttentionRows(w, h int) []string {
 			pushStyle = repositoryPushAgeStyle(age)
 		}
 		ci := repoCI(*repo)
-		nameW, pushW, activityW, commitsW, ciW, countW := max(10, w/5), 10, 11, 7, 13, 4
-		activity, commitCount := baselineActivityLabel(*repo, m.activityBaseline, m.busyBaseline, now), baselineCommitCountLabel(*repo, m.activityBaseline, m.busyBaseline)
+		activity := baselineActivityLabel(*repo, m.activityBaseline, m.busyBaseline, now)
+		commitCount := baselineCommitCountLabel(*repo, m.activityBaseline, m.busyBaseline)
 		nameStyle, ciTextStyle := repoNameStyle(repo, now), ciStyle(ci)
 		prTextStyle, issueTextStyle := prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
 		if stale {
@@ -2858,11 +2887,13 @@ func (m model) renderAttentionRows(w, h int) []string {
 			pushStyle, ciTextStyle = mutedStyle, mutedStyle
 			prTextStyle, issueTextStyle = mutedStyle, mutedStyle
 		}
-		line := nameStyle.Render(fit(m.repoLabel(repo), nameW)) + " " +
-			pushStyle.Render(fit(push, pushW)) + " " + branchDataStyle.Render(fit(activity, activityW)) + " " +
-			numberStyle.Render(fit(commitCount, commitsW)) + " " + ciTextStyle.Render(fit(ci, ciW)) + " " +
-			prTextStyle.Render(fit(strconv.Itoa(repo.PRs), countW)) + " " +
-			issueTextStyle.Render(fit(strconv.Itoa(repo.Issues), countW))
+		line := nameStyle.Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) + " " +
+			pushStyle.Render(overviewColumnCell(push, pushW, false)) + " " +
+			branchDataStyle.Render(overviewColumnCell(activity, activityW, false)) + " " +
+			numberStyle.Render(overviewColumnCell(commitCount, commitsW, true)) + " " +
+			ciTextStyle.Render(overviewColumnCell(ci, ciW, false)) + " " +
+			prTextStyle.Render(overviewColumnCell(strconv.Itoa(repo.PRs), prW, true)) + " " +
+			issueTextStyle.Render(overviewColumnCell(strconv.Itoa(repo.Issues), issuesW, true))
 		if i == m.cursor && m.overviewPane == 0 {
 			line = selectedRow(line, w)
 		}
@@ -4706,8 +4737,8 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview CI uses GitHub Actions REST workflow runs for every repository with detected CI; at most four repositories are fetched concurrently.",
-		"  The GraphQL snapshot discovers repositories and CI capability in pages of 100; Actions workflow runs are REST resources, not exposed by GitHub GraphQL.",
+		"  Overview uses only the paginated GraphQL snapshot: repository metadata, PR/issue totals, default-branch HEAD Check Suites, and optional baseline counts.",
+		"  Overview sends no per-repository Actions REST requests. Full cross-branch workflow runs are available only in CI queue and In Flight / Waiting, via bounded REST requests.",
 		"  Failed Actions requests invalidate that repository's CI snapshot instead of presenting old cached runs as current.",
 		"  Repository/PR summaries refresh every 3 minutes; Actions: 5 minutes (quiet repos: 15 minutes).",
 		"  Selected repository detail refreshes Actions every 60 seconds; rate-limit resets pause all requests.",
