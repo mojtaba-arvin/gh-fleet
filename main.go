@@ -360,7 +360,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           name
           target {
             ... on Commit {
-              checkSuites(last:20) {
+              checkSuites(last:20) { totalCount
                 nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
               }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
@@ -402,7 +402,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
                 recentHistory: history(first:3) {
                   nodes {
                     oid committedDate
-                    checkSuites(last:10) {
+                    checkSuites(last:10) { totalCount
                       nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
                     }
                   }
@@ -507,6 +507,7 @@ type repoResponse struct {
 						Name   string `json:"name"`
 						Target struct {
 							CheckSuites struct {
+								Total int `json:"totalCount"`
 								Nodes []graphQLCheckSuite `json:"nodes"`
 							} `json:"checkSuites"`
 							History *struct {
@@ -575,6 +576,7 @@ type repoResponse struct {
 										OID         string `json:"oid"`
 										Date        string `json:"committedDate"`
 										CheckSuites struct {
+											Total int `json:"totalCount"`
 											Nodes []graphQLCheckSuite `json:"nodes"`
 										} `json:"checkSuites"`
 									} `json:"nodes"`
@@ -716,18 +718,24 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 				})
 			}
 			if n.Default != nil {
+				if n.Default.Target.CheckSuites.Total > len(n.Default.Target.CheckSuites.Nodes) {
+					r.CIRunsTruncated = true
+				}
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
 					appendSuite(n.Default.Name, suite)
 				}
 			}
 			for _, ref := range n.Refs.Nodes {
 				for _, commit := range ref.Target.RecentHistory.Nodes {
+					if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
+						r.CIRunsTruncated = true
+					}
 					for _, suite := range commit.CheckSuites.Nodes {
 						appendSuite(ref.Name, suite)
 					}
 				}
 			}
-			r.CIRunsTruncated = n.Refs.Page.HasNext
+			r.CIRunsTruncated = r.CIRunsTruncated || n.Refs.Page.HasNext
 			if len(r.Runs) > 0 {
 				r.Fetched = ciFetchedAt
 			}
@@ -3062,7 +3070,7 @@ func (m model) inFlightView() string {
 	title := fmt.Sprintf("IN FLIGHT / WAITING · %d RUNNING · %d WAITING", m.runningCI(), m.queuedCI())
 	for _, repo := range m.repos {
 		if repo.CIRunsTruncated {
-			title += " · PARTIAL BRANCH SAMPLE"
+			title += " · PARTIAL CI SAMPLE"
 			break
 		}
 	}
