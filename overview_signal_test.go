@@ -23,6 +23,10 @@ func TestOverviewCountsRecentQueuedRunsButNotStaleCheckSuites(t *testing.T) {
 	if got := repoCIState(repository{CIKnown: true, Runs: []run{recent}}); got != "1 WAITING" {
 		t.Fatalf("current queue state = %q, want 1 WAITING", got)
 	}
+	model := model{repos: []repository{{Runs: []run{recent, stale}}}}
+	if got := model.queuedCI(); got != 1 {
+		t.Fatalf("Overview queued total = %d, want 1 current queued workflow", got)
+	}
 }
 
 func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testing.T) {
