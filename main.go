@@ -619,37 +619,36 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 				case n.Default == nil:
 					r.BaselineError = "no default branch"
 				default:
-					unique := make(map[string]string)
-					complete := !n.Refs.Page.HasNext
-					for _, ref := range n.Refs.Nodes {
-						if ref.Target.History.Page.More {
-							complete = false
-						}
-						for _, commit := range ref.Target.History.Nodes {
-							if commit.OID != "" {
-								unique[commit.OID] = commit.Date
-							}
-						}
-					}
 					if len(n.Refs.Nodes) == 0 && n.Default.Target.History != nil {
 						// Compatibility fallback for a repository whose branch-ref
 						// connection is empty in a partial GraphQL response.
-						for _, commit := range n.Default.Target.History.Nodes {
-							key := commit.Date
-							if key != "" { unique[key] = commit.Date }
-						}
-						if n.Default.Target.History.Total > len(unique) {
-							complete = false
-						}
-					}
-					if !complete {
-						r.BaselineError = "branch commit history truncated"
-					} else {
 						r.BaselineCountKnown = true
-						r.BaselineCommitCount = len(unique)
-						for _, date := range unique {
-							if parsed := parseTime(date); parsed.After(parseTime(r.BaselineLastCommitAt)) {
-								r.BaselineLastCommitAt = date
+						r.BaselineCommitCount = n.Default.Target.History.Total
+						if len(n.Default.Target.History.Nodes) > 0 {
+							r.BaselineLastCommitAt = n.Default.Target.History.Nodes[0].Date
+						}
+					} else {
+						unique := make(map[string]string)
+						complete := !n.Refs.Page.HasNext
+						for _, ref := range n.Refs.Nodes {
+							if ref.Target.History.Page.More {
+								complete = false
+							}
+							for _, commit := range ref.Target.History.Nodes {
+								if commit.OID != "" {
+									unique[commit.OID] = commit.Date
+								}
+							}
+						}
+						if !complete {
+							r.BaselineError = "branch commit history truncated"
+						} else {
+							r.BaselineCountKnown = true
+							r.BaselineCommitCount = len(unique)
+							for _, date := range unique {
+								if parsed := parseTime(date); parsed.After(parseTime(r.BaselineLastCommitAt)) {
+									r.BaselineLastCommitAt = date
+								}
 							}
 						}
 					}
