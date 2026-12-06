@@ -159,7 +159,8 @@ type apiClient struct {
 	mu             sync.Mutex
 	traceMu        sync.RWMutex
 	trace          []exchangeLog
-	etags          map[string]string	rateLimitUntil time.Time
+	etags          map[string]string
+	rateLimitUntil time.Time
 }
 
 func (c *apiClient) appendTrace(entry exchangeLog) {
@@ -2050,7 +2051,7 @@ func repoHasCI(repo repository) bool {
 	return repo.WorkflowCount > 0 || len(repo.Runs) > 0
 }
 
-(key string) {
+func (m *model) backoff(key string) {
 	m.failures[key]++
 	power := min(6, m.failures[key]-1)
 	delay := 5 * time.Second * time.Duration(1<<power)
