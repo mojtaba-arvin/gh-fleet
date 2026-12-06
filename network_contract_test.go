@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -97,7 +98,7 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 		cache: map[string][]run{},
 	}
 
-	_, repos, err := client.fetchRepositories(context.Background())
+	_, repos, err := client.fetchRepositories(context.Background(), time.Time{})
 	if err != nil {
 		t.Fatalf("fetchRepositories: %v", err)
 	}
@@ -111,3 +112,34 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 		t.Fatalf("mapped CheckSuite = %+v, want in_progress CI", repos[0].Runs[0])
 	}
 }
+
+func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
+	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[{"nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-06T10:10:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[]},"history":{"totalCount":2,"nodes":[{"committedDate":"2026-12-06T10:08:00Z"}]}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
+	var requests atomic.Int32
+	client := &apiClient{
+		token: "test",
+		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests.Add(1)
+			body, _ := io.ReadAll(req.Body)
+			if !strings.Contains(string(body), `"hasBaseline":true`) || !strings.Contains(string(body), baseline.Format(time.RFC3339)) {
+				t.Fatalf("GraphQL request omitted fixed baseline variables: %s", body)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+		})},
+		etags: map[string]string{},
+		cache: map[string][]run{},
+	}
+
+	_, repos, err := client.fetchRepositories(context.Background(), baseline)
+	if err != nil {
+		t.Fatalf("fetchRepositories with baseline: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("baseline Overview made %d requests, want one batched GraphQL request", got)
+	}
+	if len(repos) != 1 || !repos[0].BaselineCountKnown || repos[0].BaselineCommitCount != 2 || repos[0].BaselineLastCommitAt != "2026-12-06T10:08:00Z" {
+		t.Fatalf("baseline result = %+v, want 2 commits and newest timestamp", repos)
+	}
+}
+
