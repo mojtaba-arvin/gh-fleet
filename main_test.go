@@ -1298,10 +1298,13 @@ func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
 }
 
 func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
-	for _, want := range []string{"checkSuites(last:20)", "history(first:1,since:$baseline,orderBy:", "totalCount", "@include(if:$hasBaseline)"} {
+	for _, want := range []string{"checkSuites(last:20)", "history(first:1,since:$baseline)", "totalCount", "@include(if:$hasBaseline)"} {
 		if !strings.Contains(repoQuery, want) {
 			t.Fatalf("repository GraphQL query missing %q", want)
 		}
+	}
+	if strings.Contains(repoQuery, "history(first:1,since:$baseline,orderBy:") {
+		t.Fatal("repository GraphQL query uses unsupported Commit.history orderBy argument")
 	}
 	if strings.Contains(repoQuery, "checkSuites(last:1)") {
 		t.Fatal("repository GraphQL query still truncates CI to one check suite")
