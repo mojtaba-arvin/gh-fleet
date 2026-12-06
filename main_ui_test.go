@@ -45,7 +45,7 @@ func TestRefreshKeysNeverStartNetworkRequests(t *testing.T) {
 	}
 	client := &apiClient{
 		etags: map[string]string{"repos": "etag-1"},
-			}
+	}
 	m := model{
 		api: client, cachePath: cachePath,
 		busyBranches: map[string]bool{}, retryAt: map[string]time.Time{},
