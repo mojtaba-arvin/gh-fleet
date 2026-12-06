@@ -143,7 +143,6 @@ func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
 	}
 }
 
-
 func TestOverviewBaselineKeepsRepositorySnapshotWhenOneHistoryFieldFails(t *testing.T) {
 	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[
@@ -205,8 +204,12 @@ func TestOverviewBaselineHandlesMissingHistoryAndDefaultBranch(t *testing.T) {
 		etags: map[string]string{}, cache: map[string][]run{},
 	}
 	_, repos, err := client.fetchRepositories(context.Background(), baseline)
-	if err != nil { t.Fatalf("fetchRepositories: %v", err) }
-	if len(repos) != 2 { t.Fatalf("got %d repos, want 2", len(repos)) }
+	if err != nil {
+		t.Fatalf("fetchRepositories: %v", err)
+	}
+	if len(repos) != 2 {
+		t.Fatalf("got %d repos, want 2", len(repos))
+	}
 	if !repos[0].BaselineCountKnown || repos[0].BaselineCommitCount != 0 {
 		t.Fatalf("empty successful history must be a known zero: %+v", repos[0])
 	}
