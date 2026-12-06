@@ -346,7 +346,7 @@ func responseError(resp *http.Response) error {
 	return fmt.Errorf("GitHub API %s: %s", resp.Status, detail.Message)
 }
 
-const repoQuery = `query($after:String) {
+const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boolean!) {
   viewer {
     login
     repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
@@ -361,6 +361,10 @@ const repoQuery = `query($after:String) {
             ... on Commit {
               checkSuites(last:20) {
                 nodes { status conclusion createdAt updatedAt url app { name } }
+              }
+              history(first:1,since:$baseline,orderBy:{field:COMMITTER_DATE,direction:DESC}) @include(if:$hasBaseline) {
+                totalCount
+                nodes { committedDate }
               }
             }
           }
@@ -433,6 +437,12 @@ type repoResponse struct {
 									} `json:"app"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
+							History struct {
+								Total int `json:"totalCount"`
+								Nodes []struct {
+									Date string `json:"committedDate"`
+								} `json:"nodes"`
+							} `json:"history"`
 						} `json:"target"`
 					} `json:"defaultBranchRef"`
 					PRs struct {
@@ -499,11 +509,15 @@ type repoResponse struct {
 	} `json:"errors"`
 }
 
-func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository, error) {
+func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (string, []repository, error) {
 	var all []repository
 	var login, after string
 	for {
-		payload, _ := json.Marshal(map[string]any{"query": repoQuery, "variables": map[string]any{"after": nullable(after)}})
+		var baselineValue any
+		if !baseline.IsZero() {
+			baselineValue = baseline.UTC().Format(time.RFC3339)
+		}
+		payload, _ := json.Marshal(map[string]any{"query": repoQuery, "variables": map[string]any{"after": nullable(after), "baseline": baselineValue, "hasBaseline": !baseline.IsZero()}})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 		if err != nil {
 			return login, nil, err
@@ -535,6 +549,13 @@ func (c *apiClient) fetchRepositories(ctx context.Context) (string, []repository
 			r.HasCI = r.WorkflowCount > 0
 			if n.Default != nil {
 				r.Default = n.Default.Name
+				if !baseline.IsZero() {
+					r.BaselineCountKnown = true
+					r.BaselineCommitCount = n.Default.Target.History.Total
+					if len(n.Default.Target.History.Nodes) > 0 {
+						r.BaselineLastCommitAt = n.Default.Target.History.Nodes[0].Date
+					}
+				}
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
 					r.HasCI = true
 					status := strings.ToLower(suite.Status)
@@ -760,88 +781,6 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 	return commits, nil
 }
 
-func (c *apiClient) fetchBaselineActivity(ctx context.Context, repo repository, baseline time.Time) (baselineRepoActivity, error) {
-	if repo.Default == "" {
-		return baselineRepoActivity{}, nil
-	}
-	since := baseline.UTC().Format(time.RFC3339)
-	result := baselineRepoActivity{}
-	for page := 1; ; page++ {
-		endpoint := fmt.Sprintf("%s/repos/%s/commits?sha=%s&since=%s&per_page=100&page=%d", apiRoot, repo.FullName, url.QueryEscape(repo.Default), url.QueryEscape(since), page)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil {
-			return result, err
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return result, err
-		}
-		var data []struct {
-			Commit struct {
-				Committer struct {
-					Date string `json:"date"`
-				} `json:"committer"`
-			} `json:"commit"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&data)
-		resp.Body.Close()
-		if err != nil {
-			return result, fmt.Errorf("decode baseline commits for %s: %w", repo.FullName, err)
-		}
-		for _, item := range data {
-			date := item.Commit.Committer.Date
-			if t := parseTime(date); !t.IsZero() && !t.Before(baseline) {
-				result.Count++
-				if result.Last == "" || t.After(parseTime(result.Last)) {
-					result.Last = date
-				}
-			}
-		}
-		if len(data) < 100 {
-			break
-		}
-	}
-	return result, nil
-}
-
-func fetchBaselineActivityCmd(c *apiClient, repos []repository, baseline time.Time) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		msg := baselineActivityMsg{baseline: baseline, results: make(map[string]baselineRepoActivity), errors: make(map[string]string)}
-		sem := make(chan struct{}, 4)
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		for _, repo := range repos {
-			repo := repo
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				select {
-				case sem <- struct{}{}:
-				case <-ctx.Done():
-					mu.Lock()
-					msg.errors[repo.FullName] = ctx.Err().Error()
-					mu.Unlock()
-					return
-				}
-				defer func() { <-sem }()
-				result, err := c.fetchBaselineActivity(ctx, repo, baseline)
-				mu.Lock()
-				defer mu.Unlock()
-				if err != nil {
-					msg.errors[repo.FullName] = err.Error()
-					return
-				}
-				msg.results[repo.FullName] = result
-			}()
-		}
-		wg.Wait()
-		return msg
-	}
-}
-
 type commitHistoryMsg struct {
 	commits map[string][]commitInfo
 	errors  map[string]string
@@ -933,15 +872,6 @@ type reposMsg struct {
 	login string
 	repos []repository
 	err   error
-}
-type baselineRepoActivity struct {
-	Count int
-	Last  string
-}
-type baselineActivityMsg struct {
-	baseline time.Time
-	results  map[string]baselineRepoActivity
-	errors   map[string]string
 }
 type runsMsg struct {
 	repo       string
@@ -1044,11 +974,11 @@ type model struct {
 	animationActive           bool
 }
 
-func fetchReposCmd(c *apiClient) tea.Cmd {
+func fetchReposCmd(c *apiClient, baseline time.Time) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		login, repos, err := c.fetchRepositories(ctx)
+		login, repos, err := c.fetchRepositories(ctx, baseline)
 		return reposMsg{login, repos, err}
 	}
 }
@@ -1448,13 +1378,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(cmds...)
 			}
 			cmds := m.refreshActiveTab(false)
-			if m.focus == 0 && !m.activityBaseline.IsZero() && !m.busyBaseline {
+			if m.focus == 0 && !m.activityBaseline.IsZero() {
 				m.busyBaseline = true
-				cmds = append(cmds, fetchBaselineActivityCmd(m.api, m.repos, m.activityBaseline))
 			}
 			return m, tea.Batch(cmds...)
 		}
 		if msg.String() == "b" && m.focus == 0 && m.overviewPane == 0 {
+			if m.busyRepos {
+				m.lastErr = "Refresh already in progress; set the baseline after it completes."
+				return m, nil
+			}
 			if len(m.repos) == 0 {
 				m.lastErr = "Fetch the repository snapshot first (Space), then set an activity baseline."
 				return m, nil
@@ -1466,7 +1399,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.repos[i].BaselineCountKnown = false
 			}
 			saveCache(m)
-			return m, fetchBaselineActivityCmd(m.api, m.repos, m.activityBaseline)
+			m.refreshRunsAfterRepos = false
+			m.refreshRunsRequested = false
+			m.busyRepos = true
+			return m, fetchReposCmd(m.api, m.activityBaseline)
 		}
 		if msg.String() == "R" {
 			m.lastErr = "No request sent. Press Space in the active tab to refresh."
@@ -1708,31 +1644,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "backspace":
 			// Search input is handled above while filter mode is active.
 		}
-	case baselineActivityMsg:
-		if !msg.baseline.Equal(m.activityBaseline) {
-			return m, nil
-		}
-		m.busyBaseline = false
-		for name, result := range msg.results {
-			if repo := m.repoByName(name); repo != nil {
-				repo.BaselineCommitCount = result.Count
-				repo.BaselineLastCommitAt = result.Last
-				repo.BaselineCountKnown = true
-			}
-		}
-		for name, message := range msg.errors {
-			m.lastErr = name + ": " + message
-		}
-		if len(msg.errors) == 0 {
-			m.lastErr = ""
-		}
-		saveCache(m)
 	case reposMsg:
 		m.busyRepos = false
 		if msg.err != nil {
 			m.lastErr = msg.err.Error()
+			m.busyBaseline = false
 			m.backoff("repos")
 		} else {
+			m.busyBaseline = false
 			m.clearBackoff("repos")
 			old := make(map[string]repository, len(m.repos))
 			for _, r := range m.repos {
@@ -1934,12 +1853,21 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		m.refreshGeneration++
 		m.runQueue = nil
 		m.queuedRuns = make(map[string]bool)
-		m.refreshRunsAfterRepos = m.focus == 0 || m.focus == 2 || m.focus == 3
-		m.refreshRunsRequested = m.focus == 0 || m.focus == 2 || m.focus == 3
+		// Overview uses the batched GraphQL check-suite snapshot. The detailed
+		// CI and In Flight tabs fetch full Actions workflow runs via REST.
+		m.refreshRunsAfterRepos = m.focus == 2 || m.focus == 3
+		m.refreshRunsRequested = m.focus == 2 || m.focus == 3
 		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
-		return []tea.Cmd{fetchReposCmd(m.api)}
+		if m.focus == 0 && !m.activityBaseline.IsZero() {
+			m.busyBaseline = true
+		}
+		baseline := time.Time{}
+		if m.focus == 0 {
+			baseline = m.activityBaseline
+		}
+		return []tea.Cmd{fetchReposCmd(m.api, baseline)}
 	}
 	return nil
 }
@@ -2156,9 +2084,11 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 	next.Commits = previous.Commits
 	next.CommitHistoryDays = previous.CommitHistoryDays
 	next.CommitsFetched = previous.CommitsFetched
-	next.BaselineCommitCount = previous.BaselineCommitCount
-	next.BaselineLastCommitAt = previous.BaselineLastCommitAt
-	next.BaselineCountKnown = previous.BaselineCountKnown
+	if !next.BaselineCountKnown {
+		next.BaselineCommitCount = previous.BaselineCommitCount
+		next.BaselineLastCommitAt = previous.BaselineLastCommitAt
+		next.BaselineCountKnown = previous.BaselineCountKnown
+	}
 	return next
 }
 

@@ -139,8 +139,8 @@ func TestRefreshCommandsAreScopedToTheActiveTab(t *testing.T) {
 	}
 
 	overview := newModelFor(0)
-	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || !overview.refreshRunsRequested || !overview.refreshRunsAfterRepos {
-		t.Fatalf("Overview refresh should fetch GraphQL first, then Actions runs: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
+	if cmds := overview.refreshActiveTab(false); len(cmds) != 1 || overview.refreshRunsRequested || overview.refreshRunsAfterRepos {
+		t.Fatalf("Overview refresh should use only its batched GraphQL snapshot: commands=%d runsRequested=%v afterRepos=%v", len(cmds), overview.refreshRunsRequested, overview.refreshRunsAfterRepos)
 	}
 
 	repositories := newModelFor(1)
@@ -1276,6 +1276,11 @@ func TestRepositorySnapshotDoesNotRestoreCachedCIWhenFreshGraphQLResultIsEmpty(t
 	if len(merged.Branches) != 1 || !merged.BaselineCountKnown || merged.BaselineCommitCount != 4 {
 		t.Fatal("non-CI cached metadata was not preserved")
 	}
+	freshBaseline := repository{BaselineCountKnown: true, BaselineCommitCount: 0}
+	mergedFreshBaseline := mergeRepositorySnapshot(freshBaseline, previous)
+	if !mergedFreshBaseline.BaselineCountKnown || mergedFreshBaseline.BaselineCommitCount != 0 {
+		t.Fatalf("fresh zero-commit baseline result was overwritten by cache: %+v", mergedFreshBaseline)
+	}
 }
 
 func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
@@ -1290,20 +1295,22 @@ func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
 	}
 }
 
-func TestRepositoryGraphQLQueryLoadsMultipleRecentCheckSuites(t *testing.T) {
-	if !strings.Contains(repoQuery, "checkSuites(last:20)") {
-		t.Fatal("repository GraphQL query must load multiple recent check suites")
+func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
+	for _, want := range []string{"checkSuites(last:20)", "history(first:1,since:$baseline,orderBy:", "totalCount", "@include(if:$hasBaseline)"} {
+		if !strings.Contains(repoQuery, want) {
+			t.Fatalf("repository GraphQL query missing %q", want)
+		}
 	}
 	if strings.Contains(repoQuery, "checkSuites(last:1)") {
 		t.Fatal("repository GraphQL query still truncates CI to one check suite")
 	}
 }
 
-func TestOverviewRefreshSchedulesActionsWorkflowRunRequests(t *testing.T) {
+func TestOverviewRefreshUsesSingleBatchedGraphQLSnapshot(t *testing.T) {
 	m := model{focus: 0, api: &apiClient{}, busyRuns: map[string]bool{}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
 	cmds := m.refreshActiveTab(false)
-	if len(cmds) != 1 || !m.busyRepos || !m.refreshRunsAfterRepos || !m.refreshRunsRequested {
-		t.Fatalf("Overview refresh did not schedule GraphQL discovery followed by Actions requests: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
+	if len(cmds) != 1 || !m.busyRepos || m.refreshRunsAfterRepos || m.refreshRunsRequested {
+		t.Fatalf("Overview refresh must use only the batched GraphQL snapshot: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
 	}
 }
 
