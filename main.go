@@ -399,8 +399,13 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
             target {
               ... on Commit {
                 oid committedDate messageHeadline
-                checkSuites(last:20) {
-                  nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
+                recentHistory: history(first:3) {
+                  nodes {
+                    oid committedDate
+                    checkSuites(last:10) {
+                      nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
+                    }
+                  }
                 }
                 history(first:50,since:$baseline) @include(if:$hasBaseline) {
                   nodes { oid committedDate }
@@ -565,9 +570,15 @@ type repoResponse struct {
 										More bool `json:"hasNextPage"`
 									} `json:"pageInfo"`
 								} `json:"history"`
-								CheckSuites struct {
-									Nodes []graphQLCheckSuite `json:"nodes"`
-								} `json:"checkSuites"`
+								RecentHistory struct {
+									Nodes []struct {
+										OID  string `json:"oid"`
+										Date string `json:"committedDate"`
+										CheckSuites struct {
+											Nodes []graphQLCheckSuite `json:"nodes"`
+										} `json:"checkSuites"`
+									} `json:"nodes"`
+								} `json:"recentHistory"`
 							} `json:"target"`
 						} `json:"nodes"`
 						Page struct {
@@ -710,8 +721,10 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 				}
 			}
 			for _, ref := range n.Refs.Nodes {
-				for _, suite := range ref.Target.CheckSuites.Nodes {
-					appendSuite(ref.Name, suite)
+				for _, commit := range ref.Target.RecentHistory.Nodes {
+					for _, suite := range commit.CheckSuites.Nodes {
+						appendSuite(ref.Name, suite)
+					}
 				}
 			}
 			r.CIRunsTruncated = n.Refs.Page.HasNext
@@ -4763,7 +4776,7 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from sampled branch heads.",
+		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from the three newest commits on sampled branch heads.",
 		"  Refreshing any of these views refreshes workflow status in the same batched GraphQL request; no per-repository Actions REST polling is used.",
 		"  Branch-head CheckSuite sampling is capped at 50 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
 		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause all requests.",
