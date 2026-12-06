@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
+
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -1312,8 +1314,48 @@ func TestOverviewRefreshUsesSingleBatchedGraphQLSnapshot(t *testing.T) {
 	if len(cmds) != 1 || !m.busyRepos || m.refreshRunsAfterRepos || m.refreshRunsRequested {
 		t.Fatalf("Overview refresh must use only the batched GraphQL snapshot: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
 	}
+	updated, followUp := m.Update(reposMsg{login: "tester", repos: []repository{{
+		FullName: "acme/api", HasCI: true, CIKnown: true,
+		Runs: []run{{Name: "CI", Status: "in_progress", CreatedAt: time.Now().Format(time.RFC3339)}},
+	}}})
+	if followUp != nil {
+		t.Fatal("Overview GraphQL response scheduled a separate per-repository Actions request")
+	}
+	got := updated.(model)
+	if got.refreshRunsAfterRepos || got.refreshRunsRequested || len(got.runQueue) != 0 || got.inFlightRuns != 0 {
+		t.Fatalf("Overview response unexpectedly queued Actions REST work: %+v", got)
+	}
 }
 
+func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
+	widths := []int{overviewColumnWidths(160)}
+	header := strings.Join([]string{
+		overviewColumnCell("REPOSITORY", widths[0], false),
+		overviewColumnCell("LAST PUSH", widths[1], false),
+		overviewColumnCell("SINCE MARK", widths[2], false),
+		overviewColumnCell("COMMITS", widths[3], false),
+		overviewColumnCell("CI STATE", widths[4], false),
+		overviewColumnCell("PR", widths[5], true),
+		overviewColumnCell("ISSUES", widths[6], true),
+	}, " ")
+	row := strings.Join([]string{
+		overviewColumnCell("remote-vault-contract界", widths[0], false),
+		overviewColumnCell("3m ago", widths[1], false),
+		overviewColumnCell("NO ACTIVITY", widths[2], false),
+		overviewColumnCell("0", widths[3], true),
+		overviewColumnCell("1 RUNNING", widths[4], false),
+		overviewColumnCell("13", widths[5], true),
+		overviewColumnCell("100", widths[6], true),
+	}, " ")
+	if lipgloss.Width(header) != lipgloss.Width(row) {
+		t.Fatalf("header display width %d != row display width %d", lipgloss.Width(header), lipgloss.Width(row))
+	}
+	for i, width := range widths {
+		if got := lipgloss.Width(overviewColumnCell("界", width, false)); got != width {
+			t.Fatalf("column %d display width = %d, want %d", i, got, width)
+		}
+	}
+}
 func TestActionsRequestFailureInvalidatesCachedOverviewCI(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{api: &apiClient{}, refreshGeneration: 3, busyRuns: map[string]bool{"acme/api": true}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}, inFlightRuns: 1,
