@@ -142,4 +142,3 @@ func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
 		t.Fatalf("baseline result = %+v, want 2 commits and newest timestamp", repos)
 	}
 }
-
