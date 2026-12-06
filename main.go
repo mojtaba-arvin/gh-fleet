@@ -3790,7 +3790,7 @@ func (m model) queuedCI() int {
 	n := 0
 	for _, repo := range m.repos {
 		for _, item := range repo.Runs {
-			if queuedRun(item) {
+			if isCurrentQueued(item, time.Now()) {
 				n++
 			}
 		}
