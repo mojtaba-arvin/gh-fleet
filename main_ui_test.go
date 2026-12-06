@@ -45,12 +45,10 @@ func TestRefreshKeysNeverStartNetworkRequests(t *testing.T) {
 	}
 	client := &apiClient{
 		etags: map[string]string{"repos": "etag-1"},
-		cache: map[string][]run{"acme/api": {{ID: 7}}},
-	}
+			}
 	m := model{
 		api: client, cachePath: cachePath,
-		busyRuns: map[string]bool{}, busyBranches: map[string]bool{},
-		queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{},
+		busyBranches: map[string]bool{}, retryAt: map[string]time.Time{},
 		failures: map[string]int{}, animationEnabled: false,
 	}
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'R', Text: "R"})
@@ -58,8 +56,8 @@ func TestRefreshKeysNeverStartNetworkRequests(t *testing.T) {
 	if cmd != nil || got.busyRepos {
 		t.Fatal("R must not start a network refresh")
 	}
-	if len(client.etags) != 1 || len(client.cache) != 1 {
-		t.Fatalf("R unexpectedly mutated cache state: etags=%v cache=%v", client.etags, client.cache)
+	if len(client.etags) != 1 {
+		t.Fatalf("R unexpectedly mutated ETags: etags=%v", client.etags)
 	}
 
 	updated, cmd = got.Update(tea.KeyPressMsg{Code: 'C', Text: "C"})
@@ -70,8 +68,8 @@ func TestRefreshKeysNeverStartNetworkRequests(t *testing.T) {
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("cache file still exists after C: err=%v", err)
 	}
-	if len(client.etags) != 0 || len(client.cache) != 0 {
-		t.Fatalf("C did not clear local ETags/cache: etags=%v cache=%v", client.etags, client.cache)
+	if len(client.etags) != 0 {
+		t.Fatalf("C did not clear local ETags: etags=%v", client.etags)
 	}
 }
 
