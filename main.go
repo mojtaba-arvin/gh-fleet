@@ -1299,7 +1299,8 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 	client.etags = c.ETags
 	if client.etags == nil {
 		client.etags = make(map[string]string)
-	}	var refsAt, commitsAt, branchHistoryAt time.Time
+	}
+	var refsAt, commitsAt, branchHistoryAt time.Time
 	needsActivityHistory := false
 	for _, r := range c.Repos {
 		if r.CommitHistoryDays < activityHistoryDays {
@@ -1313,7 +1314,8 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 		}
 		if r.BranchHistoryDays >= activityHistoryDays && r.BranchesFetched.After(branchHistoryAt) {
 			branchHistoryAt = r.BranchesFetched
-		}	}
+		}
+	}
 	if needsActivityHistory {
 		commitsAt = time.Time{}
 	}
@@ -1499,7 +1501,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			m.api.mu.Lock()
-			m.api.etags = make(map[string]string)			m.api.mu.Unlock()
+			m.api.etags = make(map[string]string)
+			m.api.mu.Unlock()
 			m.lastErr = "Local cache cleared. No request sent; press Space to fetch this tab."
 			return m, nil
 		}
@@ -1857,7 +1860,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 	if force {
 		m.api.mu.Lock()
-		m.api.etags = make(map[string]string)		m.api.mu.Unlock()
+		m.api.etags = make(map[string]string)
+		m.api.mu.Unlock()
 	}
 	if m.focus == 0 || m.focus == 1 || m.focus == 2 || m.focus == 3 {
 		if m.busyRepos {
@@ -1865,10 +1869,8 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 			return nil
 		}
 		m.refreshGeneration++
-		m.runQueue = nil
-		m.queuedRuns = make(map[string]bool)
 		// Overview, CI queue, and In Flight / Waiting share this GraphQL snapshot.
-				m.busyRepos = true
+		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
 		if m.focus == 0 && !m.activityBaseline.IsZero() {
