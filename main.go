@@ -361,13 +361,13 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           target {
             ... on Commit {
               checkSuites(last:20) {
-                nodes { status conclusion createdAt updatedAt url app { name } }
+                nodes { status conclusion createdAt updatedAt url app { name slug } workflowRun { databaseId runNumber event url } }
               }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
                 totalCount
                 nodes { committedDate }
               }
-            }
+}
           }
         }
         pullRequests(states:OPEN, first:10, orderBy:{field:UPDATED_AT,direction:DESC}) {
@@ -392,9 +392,20 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:1) {
+        refs(refPrefix:"refs/heads/", first:20) {
           totalCount
-          nodes { name target { ... on Commit { oid committedDate messageHeadline } } }
+          nodes {
+            name
+            target {
+              ... on Commit {
+                oid committedDate messageHeadline
+                history(first:50,since:$baseline) @include(if:$hasBaseline) {
+                  nodes { oid committedDate }
+                  pageInfo { hasNextPage }
+                }
+              }
+            }
+          }
           pageInfo { hasNextPage endCursor }
         }
       }
@@ -473,7 +484,14 @@ type repoResponse struct {
 									URL        string `json:"url"`
 									App        struct {
 										Name string `json:"name"`
+										Slug string `json:"slug"`
 									} `json:"app"`
+									WorkflowRun struct {
+										DatabaseID int64  `json:"databaseId"`
+										RunNumber  int    `json:"runNumber"`
+										Event      string `json:"event"`
+										URL        string `json:"url"`
+									} `json:"workflowRun"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
 							History *struct {
@@ -528,6 +546,15 @@ type repoResponse struct {
 								OID     string `json:"oid"`
 								Date    string `json:"committedDate"`
 								Message string `json:"messageHeadline"`
+								History struct {
+									Nodes []struct {
+										OID  string `json:"oid"`
+										Date string `json:"committedDate"`
+									} `json:"nodes"`
+									Page struct {
+										More bool `json:"hasNextPage"`
+									} `json:"pageInfo"`
+								} `json:"history"`
 							} `json:"target"`
 						} `json:"nodes"`
 						Page struct {
@@ -591,29 +618,59 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 					r.BaselineError = historyErrors[nodeIndex]
 				case n.Default == nil:
 					r.BaselineError = "no default branch"
-				case n.Default.Target.History == nil:
-					r.BaselineError = "commit history unavailable"
 				default:
-					r.BaselineCountKnown = true
-					r.BaselineCommitCount = n.Default.Target.History.Total
-					if len(n.Default.Target.History.Nodes) > 0 {
-						r.BaselineLastCommitAt = n.Default.Target.History.Nodes[0].Date
+					if len(n.Refs.Nodes) == 0 && n.Default.Target.History != nil {
+						// Compatibility fallback for a repository whose branch-ref
+						// connection is empty in a partial GraphQL response.
+						r.BaselineCountKnown = true
+						r.BaselineCommitCount = n.Default.Target.History.Total
+						if len(n.Default.Target.History.Nodes) > 0 {
+							r.BaselineLastCommitAt = n.Default.Target.History.Nodes[0].Date
+						}
+					} else {
+						unique := make(map[string]string)
+						complete := !n.Refs.Page.HasNext
+						for _, ref := range n.Refs.Nodes {
+							if ref.Target.History.Page.More {
+								complete = false
+							}
+							for _, commit := range ref.Target.History.Nodes {
+								if commit.OID != "" {
+									unique[commit.OID] = commit.Date
+								}
+							}
+						}
+						if !complete {
+							r.BaselineError = "branch commit history truncated"
+						} else {
+							r.BaselineCountKnown = true
+							r.BaselineCommitCount = len(unique)
+							for _, date := range unique {
+								if parsed := parseTime(date); parsed.After(parseTime(r.BaselineLastCommitAt)) {
+									r.BaselineLastCommitAt = date
+								}
+							}
+						}
 					}
 				}
 			}
 			if n.Default != nil {
 				r.Default = n.Default.Name
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
+					if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 {
+						continue
+					}
 					r.HasCI = true
 					status := strings.ToLower(suite.Status)
 					if status == "queued" || status == "requested" || status == "pending" {
 						status = "queued"
 					}
 					r.Runs = append(r.Runs, run{
-						Name: suite.App.Name, Title: suite.App.Name,
+						ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: suite.App.Name,
+						Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
 						Status: status, Conclusion: strings.ToLower(suite.Conclusion),
 						CreatedAt: suite.CreatedAt, StartedAt: suite.CreatedAt,
-						UpdatedAt: suite.UpdatedAt, URL: suite.URL,
+						UpdatedAt: suite.UpdatedAt, URL: suite.WorkflowRun.URL,
 					})
 				}
 				if len(r.Runs) > 0 {
@@ -3717,6 +3774,23 @@ func queuedRun(r run) bool {
 		return false
 	}
 }
+
+func isCurrentQueued(r run, now time.Time) bool {
+	if !queuedRun(r) {
+		return false
+	}
+	started := r.CreatedAt
+	if started == "" {
+		started = r.UpdatedAt
+	}
+	if started == "" {
+		// Preserve an undated queued status as waiting; absence of a timestamp
+		// is not evidence that the queue entry is stale.
+		return true
+	}
+	age := now.Sub(parseTime(started))
+	return age >= 0 && age < queuedFollowUpAfter
+}
 func (m model) runningCI() int {
 	n := 0
 	for _, repo := range m.repos {
@@ -3732,7 +3806,7 @@ func (m model) queuedCI() int {
 	n := 0
 	for _, repo := range m.repos {
 		for _, item := range repo.Runs {
-			if queuedRun(item) {
+			if isCurrentQueued(item, time.Now()) {
 				n++
 			}
 		}
@@ -3843,7 +3917,7 @@ func repoCIState(repo repository) string {
 		if isCurrentRunning(item, time.Now()) {
 			running++
 		}
-		if queuedRun(item) {
+		if isCurrentQueued(item, time.Now()) {
 			waiting++
 		}
 	}
@@ -3854,6 +3928,11 @@ func repoCIState(repo repository) string {
 		return fmt.Sprintf("%d RUNNING", running)
 	case waiting > 0:
 		return fmt.Sprintf("%d WAITING", waiting)
+	}
+	for _, item := range repo.Runs {
+		if queuedRun(item) {
+			return "STALE QUEUED"
+		}
 	}
 	if latest := latestRun(repo); latest != nil {
 		if latest.Status == "in_progress" && !isCurrentRunning(*latest, time.Now()) {
