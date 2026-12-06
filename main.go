@@ -360,7 +360,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           target {
             ... on Commit {
               checkSuites(last:20) {
-                nodes { status conclusion createdAt updatedAt url app { name slug } workflowRun { databaseId runNumber event url } }
+                nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
               }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
                 totalCount
