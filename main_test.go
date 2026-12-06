@@ -1373,7 +1373,6 @@ func TestActionsRequestFailureInvalidatesCachedOverviewCI(t *testing.T) {
 	}
 }
 
-
 func TestBaselineActivityUsesExplicitPushFallbackWithoutInventingCommitCounts(t *testing.T) {
 	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	now := baseline.Add(2 * time.Hour)
@@ -1382,7 +1381,7 @@ func TestBaselineActivityUsesExplicitPushFallbackWithoutInventingCommitCounts(t 
 	// A repository-level push after the mark is visible even when default-
 	// branch history is unavailable; the commit count remains explicitly n/a.
 	unavailable := repository{
-		PushedAt: pushed.Format(time.RFC3339),
+		PushedAt:      pushed.Format(time.RFC3339),
 		BaselineError: "history field unavailable",
 	}
 	if got := baselineActivityLabel(unavailable, baseline, false, now); got != "PUSH 1h ago" {
