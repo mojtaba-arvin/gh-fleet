@@ -116,7 +116,7 @@ func TestRefreshCommandsUseOneSharedGraphQLSnapshotOnEveryTab(t *testing.T) {
 	for focus := 0; focus < 4; focus++ {
 		m := model{
 			api: &apiClient{}, focus: focus,
-			repos: []repository{{FullName: "acme/one"}, {FullName: "acme/two"}},
+			repos:   []repository{{FullName: "acme/one"}, {FullName: "acme/two"}},
 			retryAt: map[string]time.Time{}, failures: map[string]int{},
 		}
 		cmds := m.refreshActiveTab(false)
