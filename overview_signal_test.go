@@ -42,7 +42,7 @@ func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testin
 			t.Errorf("repository GraphQL query missing %q", want)
 		}
 	}
-	if strings.Contains(repoQuery, "history(first:1,since:$baseline)") {
-		t.Fatal("repository GraphQL query still limits commit count to the default branch")
+	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:20)") {
+		t.Fatal("repository GraphQL query does not load branch refs for commit counting")
 	}
 }
