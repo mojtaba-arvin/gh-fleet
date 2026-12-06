@@ -116,6 +116,7 @@ type repository struct {
 	BaselineCommitCount  int                  `json:"baseline_commit_count,omitempty"`
 	BaselineLastCommitAt string               `json:"baseline_last_commit_at,omitempty"`
 	BaselineCountKnown   bool                 `json:"baseline_count_known,omitempty"`
+	BaselineError        string               `json:"baseline_error,omitempty"`
 	Default              string               `json:"default_branch"`
 	PRs                  int                  `json:"open_prs"`
 	PullRequests         []pullRequestSummary `json:"pull_requests,omitempty"`
@@ -402,6 +403,32 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
   }
 }`
 
+type graphQLError struct {
+	Message string `json:"message"`
+	Path []any `json:"path"`
+}
+
+func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
+	out := make(map[int]string)
+	for _, item := range items {
+		isHistory, nodeIndex := false, -1
+		for i, part := range item.Path {
+			if part == "history" { isHistory = true }
+			if part == "nodes" && i+1 < len(item.Path) {
+				switch value := item.Path[i+1].(type) {
+				case float64: nodeIndex = int(value)
+				case int: nodeIndex = value
+				}
+			}
+		}
+		if !isHistory || nodeIndex < 0 { return nil, fmt.Errorf("GitHub GraphQL: %s", item.Message) }
+		message := strings.TrimSpace(item.Message)
+		if message == "" { message = "commit history field unavailable" }
+		if previous := out[nodeIndex]; previous != "" { out[nodeIndex] = previous + "; " + message } else { out[nodeIndex] = message }
+	}
+	return out, nil
+}
+
 type repoResponse struct {
 	Data struct {
 		Viewer struct {
@@ -437,7 +464,7 @@ type repoResponse struct {
 									} `json:"app"`
 								} `json:"nodes"`
 							} `json:"checkSuites"`
-							History struct {
+							History *struct {
 								Total int `json:"totalCount"`
 								Nodes []struct {
 									Date string `json:"committedDate"`
@@ -504,9 +531,7 @@ type repoResponse struct {
 			} `json:"repositories"`
 		} `json:"viewer"`
 	} `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+	Errors []graphQLError `json:"errors"`
 }
 
 func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (string, []repository, error) {
@@ -533,11 +558,10 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 		if err != nil {
 			return login, nil, fmt.Errorf("decode repository snapshot: %w", err)
 		}
-		if len(result.Errors) > 0 {
-			return login, nil, errors.New(result.Errors[0].Message)
-		}
+		historyErrors, historyErr := repositoryHistoryErrors(result.Errors)
+		if historyErr != nil { return login, nil, historyErr }
 		login = result.Data.Viewer.Login
-		for _, n := range result.Data.Viewer.Repositories.Nodes {
+		for nodeIndex, n := range result.Data.Viewer.Repositories.Nodes {
 			ciFetchedAt := time.Now()
 			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: ciFetchedAt, CIKnown: true, CIFetchedAt: ciFetchedAt}
 			for _, entry := range n.WorkflowFiles.Entries {
@@ -547,15 +571,24 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 				}
 			}
 			r.HasCI = r.WorkflowCount > 0
-			if n.Default != nil {
-				r.Default = n.Default.Name
-				if !baseline.IsZero() {
+			if !baseline.IsZero() {
+				switch {
+				case historyErrors[nodeIndex] != "":
+					r.BaselineError = historyErrors[nodeIndex]
+				case n.Default == nil:
+					r.BaselineError = "no default branch"
+				case n.Default.Target.History == nil:
+					r.BaselineError = "commit history unavailable"
+				default:
 					r.BaselineCountKnown = true
 					r.BaselineCommitCount = n.Default.Target.History.Total
 					if len(n.Default.Target.History.Nodes) > 0 {
 						r.BaselineLastCommitAt = n.Default.Target.History.Nodes[0].Date
 					}
 				}
+			}
+			if n.Default != nil {
+				r.Default = n.Default.Name
 				for _, suite := range n.Default.Target.CheckSuites.Nodes {
 					r.HasCI = true
 					status := strings.ToLower(suite.Status)
@@ -1397,6 +1430,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.repos[i].BaselineCommitCount = 0
 				m.repos[i].BaselineLastCommitAt = ""
 				m.repos[i].BaselineCountKnown = false
+				m.repos[i].BaselineError = ""
 			}
 			saveCache(m)
 			m.refreshRunsAfterRepos = false
@@ -2084,10 +2118,11 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 	next.Commits = previous.Commits
 	next.CommitHistoryDays = previous.CommitHistoryDays
 	next.CommitsFetched = previous.CommitsFetched
-	if !next.BaselineCountKnown {
+	if !next.BaselineCountKnown && next.BaselineError == "" {
 		next.BaselineCommitCount = previous.BaselineCommitCount
 		next.BaselineLastCommitAt = previous.BaselineLastCommitAt
 		next.BaselineCountKnown = previous.BaselineCountKnown
+		next.BaselineError = previous.BaselineError
 	}
 	return next
 }
@@ -2750,17 +2785,26 @@ func baselineActivityLabel(repo repository, baseline time.Time, busy bool, now t
 	if busy {
 		return "loading…"
 	}
+	// Repository pushedAt includes pushes to non-default branches. It is not
+	// a commit count, but it provides a truthful activity fallback.
+	pushed := parseTime(repo.PushedAt)
+	pushAfterMark := !pushed.IsZero() && !pushed.Before(baseline)
+	if repo.BaselineCountKnown && repo.BaselineCommitCount > 0 && repo.BaselineLastCommitAt != "" {
+		last := parseTime(repo.BaselineLastCommitAt)
+		if !last.IsZero() && !last.Before(baseline) {
+			return ageLabel(now.Sub(last)) + " ago"
+		}
+	}
+	if pushAfterMark {
+		return "PUSH " + ageLabel(now.Sub(pushed)) + " ago"
+	}
 	if !repo.BaselineCountKnown {
+		if repo.BaselineError == "no default branch" {
+			return "NO DEFAULT BRANCH"
+		}
 		return "unavailable"
 	}
-	if repo.BaselineCommitCount == 0 || repo.BaselineLastCommitAt == "" {
-		return "NO ACTIVITY"
-	}
-	last := parseTime(repo.BaselineLastCommitAt)
-	if last.IsZero() || last.Before(baseline) {
-		return "NO ACTIVITY"
-	}
-	return ageLabel(now.Sub(last)) + " ago"
+	return "NO ACTIVITY"
 }
 func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) string {
 	if baseline.IsZero() {
@@ -2770,7 +2814,7 @@ func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) st
 		return "…"
 	}
 	if !repo.BaselineCountKnown {
-		return "—"
+		return "n/a"
 	}
 	return strconv.Itoa(repo.BaselineCommitCount)
 }
