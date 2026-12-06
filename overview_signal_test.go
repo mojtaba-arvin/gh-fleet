@@ -38,6 +38,7 @@ func TestOverviewCountsRecentQueuedRunsButNotStaleCheckSuites(t *testing.T) {
 func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testing.T) {
 	for _, want := range []string{
 		`refs(refPrefix:"refs/heads/", first:50)`,
+		"recentHistory: history(first:3)",
 		"history(first:50,since:$baseline)",
 		"workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }",
 		"app { name slug }",
@@ -52,22 +53,7 @@ func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testin
 }
 
 func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(t *testing.T) {
-	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[{
-		"nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-06T10:00:00Z",
-		"defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[
-			{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}
-		]}}},
-		"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},
-		"issues":{"totalCount":0},
-		"refs":{"totalCount":2,"nodes":[
-			{"name":"main","target":{"oid":"main-sha","committedDate":"2026-12-06T10:00:00Z","messageHeadline":"main","checkSuites":{"nodes":[
-				{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}
-			]}}},
-			{"name":"feature/login","target":{"oid":"feature-sha","committedDate":"2026-12-06T10:02:00Z","messageHeadline":"feature","checkSuites":{"nodes":[
-				{"status":"QUEUED","conclusion":null,"createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":202,"runNumber":3,"event":"pull_request","url":"https://github.com/acme/api/actions/runs/202","createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","displayTitle":"Test feature"}}
-			]}}}
-		],"pageInfo":{"hasNextPage":false,"endCursor":""}}
-	}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
+	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[{"nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-06T10:00:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}]}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":2,"nodes":[{"name":"main","target":{"oid":"main-sha","committedDate":"2026-12-06T10:00:00Z","messageHeadline":"main","recentHistory":{"nodes":[{"oid":"main-sha","committedDate":"2026-12-06T10:00:00Z","checkSuites":{"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}]}}]}}},{"name":"feature/login","target":{"oid":"feature-sha","committedDate":"2026-12-06T10:02:00Z","messageHeadline":"feature","recentHistory":{"nodes":[{"oid":"feature-sha","committedDate":"2026-12-06T10:02:00Z","checkSuites":{"nodes":[{"status":"QUEUED","conclusion":null,"createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":202,"runNumber":3,"event":"pull_request","url":"https://github.com/acme/api/actions/runs/202","createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","displayTitle":"Test feature"}}]}}]}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
 	recentAt := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	payload = strings.ReplaceAll(payload, "2026-12-06T10:00:00Z", recentAt)
 	payload = strings.ReplaceAll(payload, "2026-12-06T10:01:00Z", recentAt)
