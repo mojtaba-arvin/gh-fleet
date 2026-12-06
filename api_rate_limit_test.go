@@ -22,7 +22,7 @@ func TestRequestPausesAllEndpointsAfterRateLimitExhaustion(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &apiClient{token: "test", http: server.Client(), etags: map[string]string{}, cache: map[string][]run{}}
+	client := &apiClient{token: "test", http: server.Client(), etags: map[string]string{}}
 	resp, err := client.request(context.Background(), http.MethodGet, server.URL+"/first", nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestRequestHonorsRetryAfterForSecondaryRateLimit(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &apiClient{token: "test", http: server.Client(), etags: map[string]string{}, cache: map[string][]run{}}
+	client := &apiClient{token: "test", http: server.Client(), etags: map[string]string{}}
 	resp, err := client.request(context.Background(), http.MethodGet, server.URL, nil, "")
 	if err != nil {
 		t.Fatal(err)
