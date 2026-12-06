@@ -1290,20 +1290,22 @@ func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
 	}
 }
 
-func TestRepositoryGraphQLQueryLoadsMultipleRecentCheckSuites(t *testing.T) {
-	if !strings.Contains(repoQuery, "checkSuites(last:20)") {
-		t.Fatal("repository GraphQL query must load multiple recent check suites")
+func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
+	for _, want := range []string{"checkSuites(last:20)", "history(first:1,since:$baseline)", "totalCount", "@include(if:$hasBaseline)"} {
+		if !strings.Contains(repoQuery, want) {
+			t.Fatalf("repository GraphQL query missing %q", want)
+		}
 	}
 	if strings.Contains(repoQuery, "checkSuites(last:1)") {
 		t.Fatal("repository GraphQL query still truncates CI to one check suite")
 	}
 }
 
-func TestOverviewRefreshSchedulesActionsWorkflowRunRequests(t *testing.T) {
+func TestOverviewRefreshUsesSingleBatchedGraphQLSnapshot(t *testing.T) {
 	m := model{focus: 0, api: &apiClient{}, busyRuns: map[string]bool{}, queuedRuns: map[string]bool{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
 	cmds := m.refreshActiveTab(false)
-	if len(cmds) != 1 || !m.busyRepos || !m.refreshRunsAfterRepos || !m.refreshRunsRequested {
-		t.Fatalf("Overview refresh did not schedule GraphQL discovery followed by Actions requests: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
+	if len(cmds) != 1 || !m.busyRepos || m.refreshRunsAfterRepos || m.refreshRunsRequested {
+		t.Fatalf("Overview refresh must use only the batched GraphQL snapshot: cmds=%d busy=%v afterRepos=%v requested=%v", len(cmds), m.busyRepos, m.refreshRunsAfterRepos, m.refreshRunsRequested)
 	}
 }
 
