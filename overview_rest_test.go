@@ -173,7 +173,6 @@ func TestOverviewSpaceRefreshUsesRESTSnapshot(t *testing.T) {
 	}
 }
 
-
 func TestOverviewRESTPreservesCachedDetailSnapshots(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path == "/user/repos" {
@@ -183,11 +182,12 @@ func TestOverviewRESTPreservesCachedDetailSnapshots(t *testing.T) {
 	})
 	previous := []repository{{
 		FullName: "acme/api", Name: "old-name", PRs: 1, Issues: 2,
-		PullRequests: []pullRequestSummary{{Number: 10}},
-		Runs:         []run{{ID: 11, Status: "completed"}},
-		Branches:     []branch{{Name: "feature"}},
-		Commits:      []commitInfo{{SHA: "commit"}},
-		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true,
+		PullRequests:              []pullRequestSummary{{Number: 10}},
+		Runs:                      []run{{ID: 11, Status: "completed"}},
+		Branches:                  []branch{{Name: "feature"}},
+		Commits:                   []commitInfo{{SHA: "commit"}},
+		RunningWorkflowCount:      3,
+		RunningWorkflowCountKnown: true,
 	}}
 	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
 	if err != nil {
