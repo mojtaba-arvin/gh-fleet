@@ -2773,7 +2773,11 @@ func (m model) renderOverviewSummary() string {
 		}
 		totalRunning += repo.RunningWorkflowCount
 	}
-	label := fmt.Sprintf("REPOSITORIES %d   ·   RUNNING ACTIONS %d", len(m.repos), totalRunning)
+	runningLabel := fmt.Sprintf("RUNNING ACTIONS %d", totalRunning)
+	if unavailable > 0 {
+		runningLabel = fmt.Sprintf("RUNNING ACTIONS ≥%d", totalRunning)
+	}
+	label := fmt.Sprintf("REPOSITORIES %d   ·   %s", len(m.repos), runningLabel)
 	if unavailable > 0 {
 		label += fmt.Sprintf("   ·   UNVERIFIED REPOSITORIES %d", unavailable)
 	}
