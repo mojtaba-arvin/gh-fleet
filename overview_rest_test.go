@@ -142,3 +142,34 @@ func TestOverviewRESTPaginatesRepositoryDiscovery(t *testing.T) {
 		t.Fatalf("pages=%d Actions counts=%d repositories=%d; want 2, 101, 101", pages.Load(), counts.Load(), len(repos))
 	}
 }
+
+
+func TestOverviewSpaceRefreshUsesRESTSnapshot(t *testing.T) {
+	var graphQLRequests atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/graphql" {
+			graphQLRequests.Add(1)
+			t.Fatalf("Overview refresh must not issue GraphQL: %s", req.URL)
+		}
+		if req.URL.Path == "/user/repos" {
+			return overviewResponse(req, http.StatusOK, `[{"full_name":"acme/api","name":"api"}]`, nil), nil
+		}
+		if req.URL.Path == "/repos/acme/api/actions/runs" {
+			return overviewResponse(req, http.StatusOK, `{"total_count":2}`, nil), nil
+		}
+		t.Fatalf("unexpected Overview request: %s", req.URL)
+		return nil, nil
+	})
+	m := model{api: client, focus: 0}
+	cmds := m.refreshActiveTab(false)
+	if len(cmds) != 1 {
+		t.Fatalf("Overview refresh returned %d commands, want 1", len(cmds))
+	}
+	msg, ok := cmds[0]().(overviewMsg)
+	if !ok || msg.err != nil || len(msg.repos) != 1 || msg.repos[0].RunningWorkflowCount != 2 {
+		t.Fatalf("Overview refresh message = %#v, want one REST snapshot with count 2", msg)
+	}
+	if graphQLRequests.Load() != 0 {
+		t.Fatalf("Overview issued %d GraphQL requests, want 0", graphQLRequests.Load())
+	}
+}
