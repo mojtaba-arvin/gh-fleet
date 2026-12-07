@@ -207,7 +207,6 @@ func TestOverviewRESTPreservesCachedDetailSnapshots(t *testing.T) {
 	}
 }
 
-
 func TestOverviewRESTBoundsConcurrentActionsRequests(t *testing.T) {
 	var active, maximum atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
