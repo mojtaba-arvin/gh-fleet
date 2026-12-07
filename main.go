@@ -131,6 +131,10 @@ type repository struct {
 	Runs                 []run                `json:"runs"`
 	Fetched              time.Time            `json:"fetched"`
 	CIFetchedAt          time.Time            `json:"ci_fetched_at,omitempty"`
+	RunningWorkflowCount      int       `json:"running_workflow_count"`
+	RunningWorkflowCountKnown bool      `json:"running_workflow_count_known"`
+	RunningWorkflowFetchedAt  time.Time `json:"running_workflow_fetched_at,omitempty"`
+	RunningWorkflowError      string    `json:"running_workflow_error,omitempty"`
 	BranchesFetched      time.Time            `json:"branches_fetched"`
 	CommitsFetched       time.Time            `json:"commits_fetched"`
 }
@@ -1786,6 +1790,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "backspace":
 			// Search input is handled above while filter mode is active.
 		}
+	case overviewMsg:
+		m.busyRepos = false
+		if msg.err != nil {
+			m.lastErr = msg.err.Error()
+			m.backoff("repos")
+		} else {
+			m.clearBackoff("repos")
+			m.repos = msg.repos
+			m.login = msg.login
+			m.lastRepos = time.Now()
+			m.lastErr = ""
+			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
+			saveCache(m)
+		}
 	case reposMsg:
 		m.busyRepos = false
 		if msg.err != nil {
@@ -1930,18 +1948,16 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 			m.lastErr = "Refresh already in progress"
 			return nil
 		}
-		// Overview, CI queue, and In Flight / Waiting share this GraphQL snapshot.
 		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
 		if m.focus == 0 && !m.activityBaseline.IsZero() {
 			m.busyBaseline = true
 		}
-		baseline := time.Time{}
 		if m.focus == 0 {
-			baseline = m.activityBaseline
+			return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 		}
-		return []tea.Cmd{fetchReposCmd(m.api, baseline)}
+		return []tea.Cmd{fetchReposCmd(m.api, time.Time{})}
 	}
 	return nil
 }
@@ -2751,43 +2767,19 @@ func (m model) selectedAttention() *attentionItem {
 }
 
 func (m model) renderOverviewSummary() string {
-	items := m.attentionItems()
-	var openPRs, running, queued int
+	totalRunning, unavailable := 0, 0
 	for _, repo := range m.repos {
-		openPRs += repo.PRs
-		running += runningRuns(repo)
-		queued += queuedRuns(repo)
-	}
-	if m.width < 70 {
-		return fit(fmt.Sprintf("ATT %d  ·  PR %d  ·  RUN %d  ·  QUEUED %d", len(items), openPRs, running, queued), m.width)
-	}
-	fleetLabel := fmt.Sprintf("REPOSITORIES %d", len(m.repos))
-	if m.agentEventsPath != "" {
-		switch {
-		case m.agentLastErr != "":
-			fleetLabel = "AGENTS ?"
-		case m.busyAgentPoll || m.lastAgentPoll.IsZero():
-			fleetLabel = "AGENTS …"
-		default:
-			activeAgents, _ := countAgentTasks(m.agentTasks, time.Now())
-			fleetLabel = fmt.Sprintf("AGENTS %d", activeAgents)
+		if !repo.RunningWorkflowCountKnown || time.Since(repo.RunningWorkflowFetchedAt) > allRefreshInterval {
+			unavailable++
+			continue
 		}
+		totalRunning += repo.RunningWorkflowCount
 	}
-	parts := []string{
-		badStyle.Render(fmt.Sprintf("ATTENTION %d", len(items))),
-		prCountStyle(openPRs).Render(fmt.Sprintf("OPEN PRs %d", openPRs)),
-		activeStyle.Render(fmt.Sprintf("CI RUNNING %d", running)),
-		branchStyle.Render(fmt.Sprintf("CI QUEUED %d", queued)),
-		mutedStyle.Render(fleetLabel),
+	label := fmt.Sprintf("REPOSITORIES %d   ·   RUNNING ACTIONS %d", len(m.repos), totalRunning)
+	if unavailable > 0 {
+		label += fmt.Sprintf("   ·   UNVERIFIED REPOSITORIES %d", unavailable)
 	}
-	if !m.activityBaseline.IsZero() {
-		baselineLabel := "BASELINE " + m.activityBaseline.Local().Format("Jan 02 15:04 MST")
-		if m.busyBaseline {
-			baselineLabel += " · counting"
-		}
-		parts = append(parts, mutedStyle.Render(baselineLabel))
-	}
-	return fit(strings.Join(parts, mutedStyle.Render("   ·   ")), m.width)
+	return fit(label, m.width)
 }
 
 func baselineActivityLabel(repo repository, baseline time.Time, busy bool, now time.Time) string {
@@ -2850,68 +2842,29 @@ func overviewColumnCell(value string, width int, rightAlign bool) string {
 	return cell + strings.Repeat(" ", padding)
 }
 
+func overviewRunningLabel(repo repository, now time.Time) string {
+	if !repo.RunningWorkflowCountKnown {
+		if repo.RunningWorkflowError != "" {
+			return "UNAVAILABLE"
+		}
+		return "—"
+	}
+	if repo.RunningWorkflowFetchedAt.IsZero() || now.Sub(repo.RunningWorkflowFetchedAt) > allRefreshInterval {
+		return fmt.Sprintf("%d · STALE", repo.RunningWorkflowCount)
+	}
+	return strconv.Itoa(repo.RunningWorkflowCount)
+}
+
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
-	if w < 88 {
-		rows := make([]string, 0, h)
-		if len(repos) == 0 {
-			message := "Waiting for the first GitHub repository snapshot…"
-			if len(m.repos) > 0 {
-				message = "No repositories match the current filter."
-			}
-			return []string{mutedStyle.Render(fit(message, w))}
-		}
-		capacity := max(1, h/2)
-		start := max(0, min(m.cursor-capacity/2, max(0, len(repos)-capacity)))
-		for i := start; i < min(len(repos), start+capacity) && len(rows)+1 < h; i++ {
-			repo := repos[i]
-			now := time.Now()
-			stale := repositoryIsStale(*repo, now)
-			push := "NO PUSH DATA"
-			pushStyle := mutedStyle
-			if t := parseTime(repo.PushedAt); !t.IsZero() {
-				age := now.Sub(t)
-				push = ageLabel(age) + " ago"
-				pushStyle = repositoryPushAgeStyle(age)
-			}
-			state := repoPortfolioState(*repo, now)
-			ci := repoCI(*repo)
-			nameStyle, labelStyle, stateStyle := repoNameStyle(repo, now), mutedStyle, repoStateStyle(state)
-			ciTextStyle, prTextStyle, issueTextStyle := ciStyle(ci), prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
-			if stale {
-				if !repo.Private {
-					nameStyle = mutedStyle
-				}
-				labelStyle, stateStyle = mutedStyle, mutedStyle
-				pushStyle, ciTextStyle, prTextStyle, issueTextStyle = mutedStyle, mutedStyle, mutedStyle, mutedStyle
-			}
-			first := nameStyle.Render(fit(m.repoLabel(repo), max(1, w/2))) + labelStyle.Render("  ·  PUSH ") + pushStyle.Render(push) + labelStyle.Render("  ·  ") + stateStyle.Render(state)
-			activity := baselineActivityLabel(*repo, m.activityBaseline, m.busyBaseline, now)
-			commits := baselineCommitCountLabel(*repo, m.activityBaseline, m.busyBaseline)
-			second := ciTextStyle.Render("CI "+ci) + labelStyle.Render("  ·  PR ") + prTextStyle.Render(strconv.Itoa(repo.PRs)) + labelStyle.Render("  ·  SINCE "+activity+" · COMMITS "+commits+" · ISSUES ") + issueTextStyle.Render(strconv.Itoa(repo.Issues))
-			first, second = fit(first, w), fit(second, w)
-			if i == m.cursor && m.overviewPane == 0 {
-				first, second = selectedRow(first, w), selectedRow(second, w)
-			}
-			rows = append(rows, first, second)
-		}
-		for len(rows) < h {
-			rows = append(rows, "")
-		}
-		return rows[:min(len(rows), h)]
-	}
-
-	nameW, pushW, activityW, commitsW, ciW, prW, issuesW := overviewColumnWidths(w)
+	nameW := max(12, w-34)
+	pushW, runningW := 14, 16
 	header := strings.Join([]string{
 		overviewColumnCell("REPOSITORY", nameW, false),
 		overviewColumnCell("LAST PUSH", pushW, false),
-		overviewColumnCell("SINCE MARK", activityW, false),
-		overviewColumnCell("COMMITS", commitsW, false),
-		overviewColumnCell("CI STATE", ciW, false),
-		overviewColumnCell("PR", prW, true),
-		overviewColumnCell("ISSUES", issuesW, true),
+		overviewColumnCell("RUNNING ACTIONS", runningW, true),
 	}, " ")
-	rows := []string{mutedStyle.Render(header)}
+	rows := []string{mutedStyle.Render(fit(header, w))}
 	if len(repos) == 0 {
 		message := "Waiting for the first GitHub repository snapshot…"
 		if len(m.repos) > 0 {
@@ -2923,37 +2876,25 @@ func (m model) renderAttentionRows(w, h int) []string {
 	start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
 	for i := start; i < min(len(repos), start+room); i++ {
 		repo := repos[i]
-		now := time.Now()
-		stale := repositoryIsStale(*repo, now)
 		push, pushStyle := "NO PUSH DATA", mutedStyle
-		if t := parseTime(repo.PushedAt); !t.IsZero() {
-			age := now.Sub(t)
-			push = ageLabel(age) + " ago"
-			pushStyle = repositoryPushAgeStyle(age)
+		if pushed := parseTime(repo.PushedAt); !pushed.IsZero() {
+			push = ageLabel(time.Since(pushed)) + " ago"
+			pushStyle = repositoryPushAgeStyle(time.Since(pushed))
 		}
-		ci := repoCI(*repo)
-		activity := baselineActivityLabel(*repo, m.activityBaseline, m.busyBaseline, now)
-		commitCount := baselineCommitCountLabel(*repo, m.activityBaseline, m.busyBaseline)
-		nameStyle, ciTextStyle := repoNameStyle(repo, now), ciStyle(ci)
-		prTextStyle, issueTextStyle := prCountStyle(repo.PRs), issueCountStyle(repo.Issues)
-		if stale {
-			if !repo.Private {
-				nameStyle = mutedStyle
-			}
-			pushStyle, ciTextStyle = mutedStyle, mutedStyle
-			prTextStyle, issueTextStyle = mutedStyle, mutedStyle
+		running := overviewRunningLabel(*repo, time.Now())
+		runningStyle := numberStyle
+		if running == "UNAVAILABLE" || strings.Contains(running, "STALE") {
+			runningStyle = mutedStyle
+		} else if running != "0" {
+			runningStyle = activeStyle
 		}
-		line := nameStyle.Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) + " " +
+		line := repoNameStyle(repo, time.Now()).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) + " " +
 			pushStyle.Render(overviewColumnCell(push, pushW, false)) + " " +
-			branchDataStyle.Render(overviewColumnCell(activity, activityW, false)) + " " +
-			numberStyle.Render(overviewColumnCell(commitCount, commitsW, true)) + " " +
-			ciTextStyle.Render(overviewColumnCell(ci, ciW, false)) + " " +
-			prTextStyle.Render(overviewColumnCell(strconv.Itoa(repo.PRs), prW, true)) + " " +
-			issueTextStyle.Render(overviewColumnCell(strconv.Itoa(repo.Issues), issuesW, true))
+			runningStyle.Render(overviewColumnCell(running, runningW, true))
 		if i == m.cursor && m.overviewPane == 0 {
 			line = selectedRow(line, w)
 		}
-		rows = append(rows, line)
+		rows = append(rows, fit(line, w))
 	}
 	for len(rows) < h {
 		rows = append(rows, "")
@@ -3083,22 +3024,10 @@ func (m model) overviewView() string {
 	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
 	traceHeight := min(8, max(4, h/3))
 	trace := m.renderTracePanel(w, traceHeight)
-	if h < 18 {
-		var summary string
-		if h >= 14 {
-			summary = m.renderOverviewSummary()
-		}
-		bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer))
-		health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
-		if summary == "" {
-			return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
-		}
-		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, trace, footer)
-	}
-	summary, ciChart := m.renderOverviewSummary(), m.renderCIHealthChart(w)
-	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(ciChart)-lipgloss.Height(footer)-lipgloss.Height(trace)-3)
-	health := box("REPOSITORY HEALTH · PUSH AGE + CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, ciChart, " ", health, trace, footer)
+	summary := m.renderOverviewSummary()
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
+	health := box("REPOSITORY OVERVIEW · LAST PUSH + RUNNING GITHUB ACTIONS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, trace, footer)
 }
 
 func (m model) inFlightView() string {
