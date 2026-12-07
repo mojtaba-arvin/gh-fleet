@@ -65,7 +65,7 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 			repo := repository{
 				FullName: item.FullName, Name: item.Name, URL: item.HTMLURL,
 				Private: item.Private, Fork: item.Fork, Stars: item.Stars,
-				Forks: item.Forks, PushedAt: item.PushedAt, Default: item.DefaultBranch,
+				Forks: item.Forks, PushedAt: item.PushedAt, Default: item.DefaultBranch, Fetched: time.Now(),
 			}
 			if previousRepo, ok := old[item.FullName]; ok {
 				repo = mergeRepositorySnapshot(repo, previousRepo)
