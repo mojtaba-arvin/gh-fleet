@@ -3042,9 +3042,15 @@ func (m model) overviewView() string {
 	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
 	traceHeight := min(8, max(4, h/3))
 	trace := m.renderTracePanel(w, traceHeight)
-	summary := m.renderOverviewSummary()
+	summary := ""
+	if h >= 14 {
+		summary = m.renderOverviewSummary()
+	}
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	health := box("REPOSITORY OVERVIEW · LAST PUSH + RUNNING GITHUB ACTIONS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	if summary == "" {
+		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, trace, footer)
 }
 
