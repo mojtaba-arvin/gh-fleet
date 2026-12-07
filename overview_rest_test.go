@@ -206,3 +206,34 @@ func TestOverviewRESTPreservesCachedDetailSnapshots(t *testing.T) {
 		t.Fatalf("lightweight Overview refresh discarded cached detail data: %+v", got)
 	}
 }
+
+
+func TestOverviewRESTBoundsConcurrentActionsRequests(t *testing.T) {
+	var active, maximum atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/user/repos" {
+			var b strings.Builder
+			b.WriteString("[")
+			for i := 0; i < 20; i++ {
+				if i > 0 {
+					b.WriteString(",")
+				}
+				fmt.Fprintf(&b, `{"full_name":"acme/r%02d","name":"r%02d"}`, i, i)
+			}
+			b.WriteString("]")
+			return overviewResponse(req, http.StatusOK, b.String(), nil), nil
+		}
+		now := active.Add(1)
+		for seen := maximum.Load(); now > seen && !maximum.CompareAndSwap(seen, now); seen = maximum.Load() {
+		}
+		time.Sleep(10 * time.Millisecond)
+		active.Add(-1)
+		return overviewResponse(req, http.StatusOK, `{"total_count":0}`, nil), nil
+	})
+	if _, err := client.fetchOverviewRepositories(context.Background(), nil); err != nil {
+		t.Fatalf("fetchOverviewRepositories: %v", err)
+	}
+	if got := maximum.Load(); got > overviewActionsConcurrency {
+		t.Fatalf("maximum concurrent Actions requests = %d, limit is %d", got, overviewActionsConcurrency)
+	}
+}
