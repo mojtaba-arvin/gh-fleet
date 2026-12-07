@@ -1951,9 +1951,6 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		m.busyRepos = true
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
-		if m.focus == 0 && !m.activityBaseline.IsZero() {
-			m.busyBaseline = true
-		}
 		if m.focus == 0 {
 			return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 		}
@@ -2843,6 +2840,9 @@ func overviewColumnCell(value string, width int, rightAlign bool) string {
 }
 
 func overviewRunningLabel(repo repository, now time.Time) string {
+	if repo.RunningWorkflowError != "" && repo.RunningWorkflowCountKnown {
+		return fmt.Sprintf("%d · STALE", repo.RunningWorkflowCount)
+	}
 	if !repo.RunningWorkflowCountKnown {
 		if repo.RunningWorkflowError != "" {
 			return "UNAVAILABLE"
