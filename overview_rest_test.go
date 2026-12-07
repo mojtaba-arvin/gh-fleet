@@ -14,7 +14,7 @@ import (
 func overviewTestClient(fn roundTripFunc) *apiClient {
 	return &apiClient{
 		token: "test",
-		http: &http.Client{Transport: fn},
+		http:  &http.Client{Transport: fn},
 		etags: map[string]string{},
 	}
 }
@@ -121,7 +121,9 @@ func TestOverviewRESTPaginatesRepositoryDiscovery(t *testing.T) {
 				var b strings.Builder
 				b.WriteString("[")
 				for i := 0; i < 100; i++ {
-					if i > 0 { b.WriteString(",") }
+					if i > 0 {
+						b.WriteString(",")
+					}
 					fmt.Fprintf(&b, `{"full_name":"acme/r%03d","name":"r%03d"}`, i, i)
 				}
 				b.WriteString("]")
