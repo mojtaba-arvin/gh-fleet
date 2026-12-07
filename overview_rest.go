@@ -15,15 +15,11 @@ import (
 const overviewActionsConcurrency = 4
 
 type overviewRepoRecord struct {
-	FullName      string `json:"full_name"`
-	Name          string `json:"name"`
-	HTMLURL       string `json:"html_url"`
-	Private       bool   `json:"private"`
-	Fork          bool   `json:"fork"`
-	Stars         int    `json:"stargazers_count"`
-	Forks         int    `json:"forks_count"`
-	PushedAt      string `json:"pushed_at"`
-	DefaultBranch string `json:"default_branch"`
+	FullName string `json:"full_name"`
+	Name     string `json:"name"`
+	HTMLURL  string `json:"html_url"`
+	Private  bool   `json:"private"`
+	PushedAt string `json:"pushed_at"`
 }
 
 type overviewRunCount struct {
@@ -63,15 +59,18 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 			}
 			repo := repository{
 				FullName: item.FullName, Name: item.Name, URL: item.HTMLURL,
-				Private: item.Private, Fork: item.Fork, Stars: item.Stars,
-				Forks: item.Forks, PushedAt: item.PushedAt, Default: item.DefaultBranch, Fetched: time.Now(),
+				Private: item.Private, PushedAt: item.PushedAt, Fetched: time.Now(),
 			}
 			if previousRepo, ok := old[item.FullName]; ok {
-				repo = mergeRepositorySnapshot(repo, previousRepo)
-				repo.RunningWorkflowCount = previousRepo.RunningWorkflowCount
-				repo.RunningWorkflowCountKnown = previousRepo.RunningWorkflowCountKnown
-				repo.RunningWorkflowFetchedAt = previousRepo.RunningWorkflowFetchedAt
-				repo.RunningWorkflowError = previousRepo.RunningWorkflowError
+				// Refresh only the fields Overview owns. Preserve the richer
+				// cached snapshot for the separately opened detail tabs.
+				repo = previousRepo
+				repo.FullName = item.FullName
+				repo.Name = item.Name
+				repo.URL = item.HTMLURL
+				repo.Private = item.Private
+				repo.PushedAt = item.PushedAt
+				repo.Fetched = time.Now()
 			}
 			repos = append(repos, repo)
 		}
