@@ -1528,26 +1528,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds := m.refreshActiveTab(false)
 			return m, tea.Batch(cmds...)
 		}
-		if msg.String() == "b" && m.focus == 0 && m.overviewPane == 0 {
-			if m.busyRepos {
-				m.lastErr = "Refresh already in progress; set the baseline after it completes."
-				return m, nil
-			}
-			if len(m.repos) == 0 {
-				m.lastErr = "Fetch the repository snapshot first (Space), then set an activity baseline."
-				return m, nil
-			}
-			m.activityBaseline, m.busyBaseline = time.Now().UTC(), true
-			for i := range m.repos {
-				m.repos[i].BaselineCommitCount = 0
-				m.repos[i].BaselineLastCommitAt = ""
-				m.repos[i].BaselineCountKnown = false
-				m.repos[i].BaselineError = ""
-			}
-			saveCache(m)
-			m.busyRepos = true
-			return m, fetchReposCmd(m.api, m.activityBaseline)
-		}
 		if msg.String() == "R" {
 			m.lastErr = "No request sent. Press Space in the active tab to refresh."
 			return m, nil
@@ -4585,7 +4565,7 @@ func (m model) renderFooter(w int) string {
 	left := "↑↓ select · ←/→ queues · Enter open · l logs · r refresh · R force · C clear cache · ? help"
 	switch m.focus {
 	case 0:
-		left = "↑↓ select · ←/→ tabs · b mark baseline · " + copyHint + " · Space refresh"
+		left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
 	case 1:
 		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · o browser"
 		if m.detail {
