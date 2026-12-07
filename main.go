@@ -2767,7 +2767,7 @@ func (m model) selectedAttention() *attentionItem {
 func (m model) renderOverviewSummary() string {
 	totalRunning, unavailable := 0, 0
 	for _, repo := range m.repos {
-		if !repo.RunningWorkflowCountKnown || time.Since(repo.RunningWorkflowFetchedAt) > allRefreshInterval {
+		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowError != "" || time.Since(repo.RunningWorkflowFetchedAt) > allRefreshInterval {
 			unavailable++
 			continue
 		}
