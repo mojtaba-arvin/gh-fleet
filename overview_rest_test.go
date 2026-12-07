@@ -172,3 +172,37 @@ func TestOverviewSpaceRefreshUsesRESTSnapshot(t *testing.T) {
 		t.Fatalf("Overview issued %d GraphQL requests, want 0", graphQLRequests.Load())
 	}
 }
+
+
+func TestOverviewRESTPreservesCachedDetailSnapshots(t *testing.T) {
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/user/repos" {
+			return overviewResponse(req, http.StatusOK, `[{"full_name":"acme/api","name":"api","html_url":"https://github.com/acme/api","pushed_at":"2026-12-07T10:00:00Z"}]`, nil), nil
+		}
+		return overviewResponse(req, http.StatusOK, `{"total_count":5}`, nil), nil
+	})
+	previous := []repository{{
+		FullName: "acme/api", Name: "old-name", PRs: 1, Issues: 2,
+		PullRequests: []pullRequestSummary{{Number: 10}},
+		Runs:         []run{{ID: 11, Status: "completed"}},
+		Branches:     []branch{{Name: "feature"}},
+		Commits:      []commitInfo{{SHA: "commit"}},
+		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true,
+	}}
+	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
+	if err != nil {
+		t.Fatalf("fetchOverviewRepositories: %v", err)
+	}
+	if len(repos) != 1 {
+		t.Fatalf("repositories = %d, want 1", len(repos))
+	}
+	got := repos[0]
+	if got.Name != "api" || got.PushedAt == "" || got.RunningWorkflowCount != 5 {
+		t.Fatalf("Overview-owned fields were not refreshed: %+v", got)
+	}
+	if got.PRs != 1 || got.Issues != 2 || len(got.PullRequests) != 1 || got.PullRequests[0].Number != 10 ||
+		len(got.Runs) != 1 || got.Runs[0].ID != 11 || len(got.Branches) != 1 || got.Branches[0].Name != "feature" ||
+		len(got.Commits) != 1 || got.Commits[0].SHA != "commit" {
+		t.Fatalf("lightweight Overview refresh discarded cached detail data: %+v", got)
+	}
+}
