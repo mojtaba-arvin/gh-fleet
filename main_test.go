@@ -1181,7 +1181,7 @@ func TestOverviewShowsOnlyPushAndRunningActionsWhileRetainingPrivateRepositorySt
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, activityBaseline: now.Add(-time.Hour), repos: []repository{{
 		FullName: "acme/private-api", Name: "private-api", Private: true,
-		PushedAt: now.Add(-30 * time.Minute).Format(time.RFC3339),
+		PushedAt:             now.Add(-30 * time.Minute).Format(time.RFC3339),
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 		BaselineLastCommitAt: now.Add(-10 * time.Minute).Format(time.RFC3339),
