@@ -6,7 +6,7 @@ The GitHub-only mode does not claim to know whether an external coding agent is 
 
 ## Operations dashboard
 
-The default screen is **Overview**, a repository-health view sorted by each repository's latest push time (newest first), showing push age and CI state. Press **b** to record an activity baseline; Overview then shows the elapsed time since each repository's latest default-branch commit after that baseline and the number of default-branch commits since it. Private repository names have a distinct background. **In Flight / Waiting** is a separate tab for running or queued workflows and PRs with an explicitly requested reviewer. **Repositories** contains the repository portfolio and PR details; **CI queue** contains active and recent failed workflows. Opening any tab is local-only and never refreshes data.
+The default screen is **Overview**, a lightweight view sorted by each repository's latest push time (newest first), showing push age and the exact number of running GitHub Actions workflow runs. Private repository names have a distinct background. **In Flight / Waiting** is a separate tab for running or queued workflows and PRs with an explicitly requested reviewer. **Repositories** contains the repository portfolio and PR details; **CI queue** contains active and recent failed workflows. Opening any tab is local-only and never refreshes data.
 
 The first screen does not rank repositories or people by commit volume. The optional `a` diagnostic view groups GitHub-observed identities; it does not establish whether an identity is a person, bot, or coding agent.
 
@@ -72,7 +72,6 @@ Private repository names use a distinct purple-tinted background so visibility i
 | C | Clear the local cache only; no network action |
 | o | Open the selected GitHub page in a browser |
 | c | Copy the selected repository URL or template output in Repository Health; a ✓ confirmation is shown in the footer |
-| b | Record the current time as the Overview activity baseline and count default-branch commits since it |
 | t | Open a hidden paste prompt for the repository copy template; paste any length, use `@@@` for the URL, Ctrl+S to save, Esc to cancel |
 | ? | Show help |
 | q | Quit |
@@ -82,10 +81,6 @@ Private repository names use a distinct purple-tinted background so visibility i
 Every primary dashboard tab includes a persistent bottom trace panel. It records each GitHub HTTP exchange with the exact method, URL, non-secret request headers, raw request body, response status, response headers, and complete raw response body. Background GitHub CLI operations such as `gh run view ... --log` are recorded with their command line, stdout, stderr, and exit error. The local `gh auth token` command is shown with its token output redacted.
 
 The left side lists recent executions; the right side displays the selected full exchange. Use `,` / `.` to select older / newer entries and `[` / `]` to scroll the request and response independently of the dashboard list. The trace is kept in process memory (latest 40 operations) and is not written to the cache or sent anywhere. Authorization, proxy-authorization, cookie, and set-cookie header values are redacted; request and response bodies are not truncated or summarized.
-
-## Overview activity baseline
-
-Press **b** in Overview to store the current UTC time as the activity baseline. The repository snapshot query then returns, for every default branch, the total number of commits at or after that timestamp and the newest matching commit timestamp. The count and age are rendered from that same response. A successful zero count is **0**; if a repository push happened after the mark but default-branch history is empty or unavailable, SINCE MARK shows an explicit `PUSH <age>` fallback while COMMITS remains `0` or `n/a` as appropriate. Push timestamps are repository-wide and may reflect a non-default branch; they are never converted into a commit count. A missing default branch and a history-field error remain distinct from a successful zero count. The baseline timestamp and per-repository results are saved in the owner-only local cache and survive restarts; pressing **b** again replaces the baseline and recounts. Pressing **Space** refreshes LAST PUSH, CI Check Suites, and baseline activity in the same paginated GraphQL request (one request per 100 repositories) without changing the baseline. This is a count of default-branch commits, not a count of Git push events or commits across every feature branch.
 
 ## Repository copy template
 
@@ -99,7 +94,7 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 | --- | ---: |
 | App startup (cold or warm cache) | **0** |
 | Any tab navigation / first tab display | **0** |
-| Overview + Space | GraphQL: one request per page of up to 100 repositories, including CI Check Suites and (when marked) baseline activity |
+| Overview + Space | Paginated REST repository metadata, then one Actions REST count per repository (`status=in_progress`, `per_page=1`); at most 4 count requests concurrently |
 | Repositories + Space | GraphQL: one request per page of up to 100 repositories |
 | CI queue + Space | One GraphQL repository snapshot, then one Actions REST request per repository with detected CI; max 4 concurrent |
 | In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository with detected CI |
@@ -108,12 +103,12 @@ In the Overview's **Repository Health** panel, press **t** to open a hidden past
 
 For an account with **N accessible repositories**, the expected request counts for a normal Space refresh are:
 
-- Overview: `ceil(N / 100)` GraphQL requests total; no per-repository Actions REST fan-out.
+- Overview: `ceil(N / 100) + N` REST requests (repository pages plus exact running-workflow counts); at most four Actions requests run concurrently.
 - Repositories: `ceil(N / 100)` GraphQL requests.
 - CI queue: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for the `W` repositories with detected workflows or check suites).
 - In Flight / Waiting: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for repositories with detected CI).
 
-Overview deliberately uses the GraphQL repository snapshot as its single batched source: the same query returns repository metadata, up to 20 recent Check Suites for the default branch, and (when a baseline exists) the total number plus newest commit timestamp since that baseline. This avoids an Actions REST request for every CI-enabled repository on every Overview refresh. Every visible Overview table field is taken from that same GraphQL response: `pushedAt`, the optional default-branch commit history count/timestamp, `checkSuites`, `pullRequests.totalCount`, and `issues.totalCount`. The client does not schedule a follow-up REST request after the Overview response. GitHub GraphQL does not expose full Actions workflow runs, so this Overview CI signal is limited to Check Suites attached to the default-branch HEAD; it must not be interpreted as a complete cross-branch workflow-run inventory. The CI queue and In Flight / Waiting views still fetch full Actions workflow runs through REST, one request per CI-enabled repository, bounded to four concurrent requests and using ETags when available. A successful empty Actions result replaces old runs; failed requests invalidate that repository's CI snapshot and show it as unverified rather than silently presenting cached state as current. Stale `in_progress` records older than 24 hours are shown as stale rather than counted as currently running; latest CI state is selected by timestamps, never slice order. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
+Overview uses a deliberately small REST contract: paginated `/user/repos` responses provide repository identity, visibility, URL, and `pushed_at`; each repository then gets `/actions/runs?status=in_progress&per_page=1`, whose `total_count` is the exact number of currently running workflow runs (the returned one-item sample is not used as the count). Actions requests are bounded to four concurrent workers and use ETags. A successful zero is shown as `0`; a failed or inaccessible count is shown as unavailable, or as a stale last-known value with an explicit stale marker. One repository failure does not discard other repositories or the last good count. Overview displays only repository name, last push age, and running Actions count. The Repositories, CI queue, and In Flight / Waiting tabs retain their richer, separately requested data paths; those views are not part of the lightweight Overview refresh. Overview no longer exposes the activity-baseline action; its only repository signals are last push age and running Actions count. Counts above are request attempts, not successful responses; conditional responses, rate limits, and failures do not change the number of attempted requests.
 
 Timer messages never refresh GitHub metadata, Actions runs, or workflow logs. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
 
