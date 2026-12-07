@@ -130,12 +130,12 @@ type repository struct {
 	BranchHistoryDays    int                  `json:"branch_history_days,omitempty"`
 	Runs                 []run                `json:"runs"`
 	Fetched              time.Time            `json:"fetched"`
-	CIFetchedAt          time.Time            `json:"ci_fetched_at,omitempty"`
+	CIFetchedAt               time.Time `json:"ci_fetched_at,omitempty"`
 	RunningWorkflowCount      int       `json:"running_workflow_count"`
 	RunningWorkflowCountKnown bool      `json:"running_workflow_count_known"`
 	RunningWorkflowFetchedAt  time.Time `json:"running_workflow_fetched_at,omitempty"`
 	RunningWorkflowError      string    `json:"running_workflow_error,omitempty"`
-	BranchesFetched      time.Time            `json:"branches_fetched"`
+	BranchesFetched           time.Time `json:"branches_fetched"`
 	CommitsFetched       time.Time            `json:"commits_fetched"`
 }
 
