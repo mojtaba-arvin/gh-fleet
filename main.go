@@ -2777,6 +2777,19 @@ func (m model) renderOverviewSummary() string {
 	if unavailable > 0 {
 		label += fmt.Sprintf("   ·   UNVERIFIED REPOSITORIES %d", unavailable)
 	}
+	if m.agentEventsPath != "" {
+		fleetLabel := ""
+		switch {
+		case m.agentLastErr != "":
+			fleetLabel = "AGENTS ?"
+		case m.busyAgentPoll || m.lastAgentPoll.IsZero():
+			fleetLabel = "AGENTS …"
+		default:
+			activeAgents, _ := countAgentTasks(m.agentTasks, time.Now())
+			fleetLabel = fmt.Sprintf("AGENTS %d", activeAgents)
+		}
+		label += "   ·   " + fleetLabel
+	}
 	return fit(label, m.width)
 }
 
