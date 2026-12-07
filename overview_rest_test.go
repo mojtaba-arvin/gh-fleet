@@ -143,7 +143,6 @@ func TestOverviewRESTPaginatesRepositoryDiscovery(t *testing.T) {
 	}
 }
 
-
 func TestOverviewSpaceRefreshUsesRESTSnapshot(t *testing.T) {
 	var graphQLRequests atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
