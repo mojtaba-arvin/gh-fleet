@@ -1526,9 +1526,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(cmds...)
 			}
 			cmds := m.refreshActiveTab(false)
-			if m.focus == 0 && !m.activityBaseline.IsZero() {
-				m.busyBaseline = true
-			}
 			return m, tea.Batch(cmds...)
 		}
 		if msg.String() == "b" && m.focus == 0 && m.overviewPane == 0 {
@@ -2137,6 +2134,10 @@ func (m *model) backoff(key string) {
 func (m *model) clearBackoff(key string) { delete(m.failures, key); delete(m.retryAt, key) }
 
 func mergeRepositorySnapshot(next, previous repository) repository {
+	next.RunningWorkflowCount = previous.RunningWorkflowCount
+	next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
+	next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
+	next.RunningWorkflowError = previous.RunningWorkflowError
 	next.Branches = previous.Branches
 	next.BranchesFetched = previous.BranchesFetched
 	next.BranchHistoryDays = previous.BranchHistoryDays
