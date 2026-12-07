@@ -19,6 +19,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		width: 120, height: 30, lastRepos: now,
 		repos: []repository{{
 			FullName: "acme/checkout", Name: "checkout", PRs: 1,
+			RunningWorkflowCount: 0, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 			Runs: []run{{
 				ID: 7, Name: "unit-tests", Status: "completed", Conclusion: "failure",
 				UpdatedAt: now.Add(-time.Hour).Format(time.RFC3339),
@@ -32,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY HEALTH", "FAILED"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY OVERVIEW", "RUNNING ACTIONS 0"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -59,7 +60,7 @@ func TestNarrowDashboardShowsOperatorAttentionAndReviewQueue(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOSITORY HEALTH"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOSITORY OVERVIEW"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("narrow operator dashboard does not contain %q:\n%s", want, view)
 		}
@@ -112,7 +113,7 @@ func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
 	}
 }
 
-func TestRefreshCommandsUseOneSharedGraphQLSnapshotOnEveryTab(t *testing.T) {
+func TestRefreshCommandsUseOneSnapshotCommandOnEveryTab(t *testing.T) {
 	for focus := 0; focus < 4; focus++ {
 		m := model{
 			api: &apiClient{}, focus: focus,
@@ -121,7 +122,7 @@ func TestRefreshCommandsUseOneSharedGraphQLSnapshotOnEveryTab(t *testing.T) {
 		}
 		cmds := m.refreshActiveTab(false)
 		if len(cmds) != 1 || !m.busyRepos {
-			t.Fatalf("tab %d refresh = %d commands, busy=%v; want one shared GraphQL snapshot", focus, len(cmds), m.busyRepos)
+			t.Fatalf("tab %d refresh = %d commands, busy=%v; want one snapshot command", focus, len(cmds), m.busyRepos)
 		}
 	}
 }
@@ -507,7 +508,7 @@ func TestOverviewDefaultsToRepositoryAndWorkflowQueues(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY HEALTH", "ATTENTION 1"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUNNING ACTIONS 0"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -560,7 +561,7 @@ func TestOverviewResponsiveLayoutAtEightyColumns(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 80, height: 24, lastRepos: now, repos: []repository{{FullName: "acme/api", Name: "api"}}}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOSITORY HEALTH"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOSITORY OVERVIEW"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("80-column overview missing %q:\n%s", want, view)
 		}
@@ -621,7 +622,7 @@ func TestRepositoryDetailShowsSelectablePullRequests(t *testing.T) {
 func TestCompactOverviewKeepsGitHubStateWithoutExternalSourceNag(t *testing.T) {
 	m := model{width: 40, height: 14, focus: 0}
 	view := m.viewContent()
-	for _, want := range []string{"ATT 0", "REPOSITORY HEALTH"} {
+	for _, want := range []string{"REPOSITORIES 0", "REPOSITORY OVERVIEW"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("40-column overview missing %q:\n%s", want, view)
 		}
