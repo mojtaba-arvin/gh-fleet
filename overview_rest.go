@@ -15,15 +15,15 @@ import (
 const overviewActionsConcurrency = 4
 
 type overviewRepoRecord struct {
-	FullName       string `json:"full_name"`
-	Name           string `json:"name"`
-	HTMLURL        string `json:"html_url"`
-	Private        bool   `json:"private"`
-	Fork           bool   `json:"fork"`
-	Stars          int    `json:"stargazers_count"`
-	Forks          int    `json:"forks_count"`
-	PushedAt       string `json:"pushed_at"`
-	DefaultBranch  string `json:"default_branch"`
+	FullName      string `json:"full_name"`
+	Name          string `json:"name"`
+	HTMLURL       string `json:"html_url"`
+	Private       bool   `json:"private"`
+	Fork          bool   `json:"fork"`
+	Stars         int    `json:"stargazers_count"`
+	Forks         int    `json:"forks_count"`
+	PushedAt      string `json:"pushed_at"`
+	DefaultBranch string `json:"default_branch"`
 }
 
 type overviewRunCount struct {
