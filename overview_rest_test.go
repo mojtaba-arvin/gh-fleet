@@ -442,3 +442,138 @@ func TestOverviewWorkflowStatusErrorsDoNotEraseOtherStatusCounts(t *testing.T) {
 		t.Fatalf("running refresh changed queued count: %+v", repo)
 	}
 }
+
+func TestOverviewGraphQLBatchTimeoutFallsBackToIndependentActionsRESTCounts(t *testing.T) {
+	headSHA := strings.Repeat("c", 40)
+	var discovery, actions atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			body, _ := io.ReadAll(req.Body)
+			if strings.Contains(string(body), "repositories(first:100") {
+				discovery.Add(1)
+				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
+			}
+			return nil, fmt.Errorf("Post %s: context deadline exceeded", graphQLURL)
+		}
+		switch {
+		case strings.Contains(req.URL.Path, "/issues"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/issues?state=open&per_page=1&page=7>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"id":1}]`, h), nil
+		case strings.Contains(req.URL.Path, "/pulls"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/pulls?state=open&per_page=1&page=3>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"id":2}]`, h), nil
+		case strings.Contains(req.URL.Path, "/branches"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/branches?per_page=1&page=5>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"name":"main"}]`, h), nil
+		case strings.Contains(req.URL.Path, "/commits/main"):
+			return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"sha":%q}`, headSHA), nil), nil
+		case strings.Contains(req.URL.Path, "/actions/runs") && req.URL.Query().Get("head_sha") != "":
+			actions.Add(1)
+			payload := fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":20,"name":"CI","head_sha":%q,"head_branch":"main","status":"completed","conclusion":"success","event":"push","created_at":"2026-12-08T10:00:00Z","updated_at":"2026-12-08T10:01:00Z","html_url":"https://example.test/20"}]}`, headSHA)
+			return overviewResponse(req, http.StatusOK, payload, nil), nil
+		case req.URL.Query().Get("status") == "in_progress":
+			return overviewResponse(req, http.StatusOK, `{"total_count":4,"workflow_runs":[{"id":10,"status":"in_progress"}]}`, nil), nil
+		case req.URL.Query().Get("status") == "queued":
+			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":11,"status":"queued"}]}`, nil), nil
+		default:
+			t.Fatalf("unexpected REST request after GraphQL timeout: %s", req.URL)
+			return nil, fmt.Errorf("unexpected request")
+		}
+	})
+
+	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("fetchOverviewRepositories: %v", err)
+	}
+	if discovery.Load() != 1 || actions.Load() != 1 {
+		t.Fatalf("requests: discovery=%d HEAD Actions=%d; want 1 and 1", discovery.Load(), actions.Load())
+	}
+	if len(repos) != 1 {
+		t.Fatalf("repositories=%d, want 1", len(repos))
+	}
+	got := repos[0]
+	if got.OverviewPending {
+		t.Fatal("repository remained pending after REST fallback")
+	}
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 4 {
+		t.Fatalf("running count = %d known=%v; want 4 and known", got.RunningWorkflowCount, got.RunningWorkflowCountKnown)
+	}
+	if !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 2 {
+		t.Fatalf("queued count = %d known=%v; want 2 and known", got.QueuedWorkflowCount, got.QueuedWorkflowCountKnown)
+	}
+	if !got.OverviewCountsKnown || got.Issues != 4 || got.PRs != 3 || got.BranchN != 5 {
+		t.Fatalf("REST issue/PR/branch metrics not recovered: %+v", got)
+	}
+	if !got.OverviewLatestCheckKnown || got.OverviewLatestCheck.ID != 20 || got.OverviewLatestCheck.Conclusion != "success" {
+		t.Fatalf("REST exact-HEAD CI fallback not recovered: %+v", got)
+	}
+	if got.OverviewCountsError != "" || got.OverviewLatestCheckError != "" ||
+		got.RunningWorkflowError != "" || got.QueuedWorkflowError != "" {
+		t.Fatalf("successful REST fallback retained errors: %+v", got)
+	}
+}
+
+func TestOverviewDiscoveryTimeoutFallsBackToRESTAndHydratesRepository(t *testing.T) {
+	headSHA := strings.Repeat("d", 40)
+	var graphqlCalls, restDiscoveryCalls atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			graphqlCalls.Add(1)
+			return nil, fmt.Errorf("Post %s: context deadline exceeded", graphQLURL)
+		}
+		switch {
+		case req.URL.Path == "/user/repos":
+			restDiscoveryCalls.Add(1)
+			payload := `[{"full_name":"acme/api","name":"api","html_url":"https://github.com/acme/api","private":false,"pushed_at":"2026-12-08T10:00:00Z","default_branch":"main"}]`
+			return overviewResponse(req, http.StatusOK, payload, nil), nil
+		case strings.HasSuffix(req.URL.Path, "/issues"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/issues?state=open&per_page=1&page=6>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"id":1}]`, h), nil
+		case strings.HasSuffix(req.URL.Path, "/pulls"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/pulls?state=open&per_page=1&page=2>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"id":2}]`, h), nil
+		case strings.HasSuffix(req.URL.Path, "/branches"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/branches?per_page=1&page=4>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"name":"main"}]`, h), nil
+		case strings.HasSuffix(req.URL.Path, "/commits/main"):
+			return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"sha":%q}`, headSHA), nil), nil
+		case req.URL.Query().Get("head_sha") == headSHA:
+			return overviewResponse(req, http.StatusOK,
+				fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":30,"head_sha":%q,"status":"completed","conclusion":"success","event":"push","created_at":"2026-12-08T10:00:00Z","updated_at":"2026-12-08T10:01:00Z"}]}`, headSHA), nil), nil
+		case req.URL.Query().Get("status") == "in_progress":
+			return overviewResponse(req, http.StatusOK, `{"total_count":3,"workflow_runs":[{"id":31,"status":"in_progress"}]}`, nil), nil
+		case req.URL.Query().Get("status") == "queued":
+			return overviewResponse(req, http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":32,"status":"queued"}]}`, nil), nil
+		default:
+			t.Fatalf("unexpected REST request: %s", req.URL)
+			return nil, fmt.Errorf("unexpected request")
+		}
+	})
+
+	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("fetchOverviewRepositories: %v", err)
+	}
+	if graphqlCalls.Load() != 1 || restDiscoveryCalls.Load() != 1 {
+		t.Fatalf("discovery requests: GraphQL=%d REST=%d; want 1 each", graphqlCalls.Load(), restDiscoveryCalls.Load())
+	}
+	if len(repos) != 1 {
+		t.Fatalf("repositories=%d, want 1", len(repos))
+	}
+	got := repos[0]
+	if got.FullName != "acme/api" || got.Default != "main" || got.OverviewPending {
+		t.Fatalf("REST-discovered repository was not hydrated: %+v", got)
+	}
+	if !got.OverviewCountsKnown || got.Issues != 4 || got.PRs != 2 || got.BranchN != 4 {
+		t.Fatalf("repository metrics = issues:%d PRs:%d branches:%d known:%v",
+			got.Issues, got.PRs, got.BranchN, got.OverviewCountsKnown)
+	}
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 3 ||
+		!got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 1 {
+		t.Fatalf("Actions counts = %d/%d known=%v/%v", got.RunningWorkflowCount,
+			got.QueuedWorkflowCount, got.RunningWorkflowCountKnown, got.QueuedWorkflowCountKnown)
+	}
+	if !got.OverviewLatestCheckKnown || got.OverviewLatestCheck.Conclusion != "success" {
+		t.Fatalf("default-branch HEAD CI not recovered: %+v", got.OverviewLatestCheck)
+	}
+}

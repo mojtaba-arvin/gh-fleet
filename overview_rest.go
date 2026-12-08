@@ -155,7 +155,7 @@ func overviewGraphQLBatchSize() int {
 	return size
 }
 
-func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []repository) (string, []repository, error) {
+func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, previous []repository) (string, []repository, error) {
 	old := make(map[string]repository, len(previous))
 	for _, repo := range previous {
 		old[repo.FullName] = repo
@@ -242,6 +242,144 @@ func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []
 		return repos[i].FullName < repos[j].FullName
 	})
 	return login, repos, nil
+}
+
+type overviewRESTRepository struct {
+	FullName      string `json:"full_name"`
+	Name          string `json:"name"`
+	HTMLURL       string `json:"html_url"`
+	Private       bool   `json:"private"`
+	PushedAt      string `json:"pushed_at"`
+	DefaultBranch string `json:"default_branch"`
+}
+
+func overviewNextPage(link string) (int, bool, error) {
+	for _, part := range strings.Split(link, ",") {
+		if !strings.Contains(part, `rel="next"`) {
+			continue
+		}
+		start, end := strings.Index(part, "<"), strings.Index(part, ">")
+		if start < 0 || end <= start {
+			return 0, false, fmt.Errorf("GitHub returned malformed pagination Link header")
+		}
+		parsed, err := url.Parse(part[start+1 : end])
+		if err != nil {
+			return 0, false, fmt.Errorf("parse GitHub pagination Link: %w", err)
+		}
+		page, err := strconv.Atoi(parsed.Query().Get("page"))
+		if err != nil || page < 1 {
+			return 0, false, fmt.Errorf("GitHub returned an invalid next page")
+		}
+		return page, true, nil
+	}
+	return 0, false, nil
+}
+
+// fetchOverviewRepositoryListREST is an independent discovery path used when
+// GitHub GraphQL is slow or unavailable. The REST user-repositories endpoint
+// exposes the identity and ordering fields needed to keep the Overview usable.
+func (c *apiClient) fetchOverviewRepositoryListREST(ctx context.Context, previous []repository) (string, []repository, error) {
+	old := make(map[string]repository, len(previous))
+	for _, repo := range previous {
+		old[repo.FullName] = repo
+	}
+	const perPage = 100
+	var repos []repository
+	seen := make(map[string]struct{})
+	for page := 1; ; {
+		endpoint := fmt.Sprintf("%s/user/repos?affiliation=owner%%2Ccollaborator%%2Corganization_member&sort=pushed&direction=desc&per_page=%d&page=%d",
+			apiRoot, perPage, page)
+		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if err != nil {
+			return "", nil, fmt.Errorf("REST repository discovery page %d: %w", page, err)
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			err = responseError(resp)
+			resp.Body.Close()
+			return "", nil, fmt.Errorf("REST repository discovery page %d: %w", page, err)
+		}
+		var items []overviewRESTRepository
+		err = json.NewDecoder(resp.Body).Decode(&items)
+		nextLink := resp.Header.Get("Link")
+		resp.Body.Close()
+		if err != nil {
+			return "", nil, fmt.Errorf("decode REST repository discovery page %d: %w", page, err)
+		}
+		if len(items) > perPage {
+			return "", nil, fmt.Errorf("GitHub returned too many repositories on page %d", page)
+		}
+		for _, item := range items {
+			if item.FullName == "" {
+				return "", nil, fmt.Errorf("GitHub returned a repository without full_name")
+			}
+			if _, duplicate := seen[item.FullName]; duplicate {
+				return "", nil, fmt.Errorf("GitHub returned duplicate repository %s during REST discovery", item.FullName)
+			}
+			seen[item.FullName] = struct{}{}
+			repo, ok := old[item.FullName]
+			if !ok {
+				repo = repository{FullName: item.FullName, Name: item.Name}
+			}
+			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.HTMLURL
+			repo.GraphQLID = ""
+			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.DefaultBranch
+			repo.OverviewPending = true
+			repo.OverviewCountsKnown = false
+			repo.OverviewCountsFetchedAt = time.Time{}
+			repo.OverviewCountsError = ""
+			repo.RunningWorkflowCountKnown = false
+			repo.RunningWorkflowFetchedAt = time.Time{}
+			repo.RunningWorkflowError = ""
+			repo.QueuedWorkflowCountKnown = false
+			repo.QueuedWorkflowFetchedAt = time.Time{}
+			repo.QueuedWorkflowError = ""
+			repo.OverviewLatestCheckKnown = false
+			repo.OverviewLatestCheckFetchedAt = time.Time{}
+			repo.OverviewLatestCheckError = ""
+			repo.OverviewLatestCheck = run{}
+			repos = append(repos, repo)
+		}
+		next, ok, err := overviewNextPage(nextLink)
+		if err != nil {
+			return "", nil, err
+		}
+		if !ok {
+			break
+		}
+		if next <= page {
+			return "", nil, fmt.Errorf("REST repository discovery pagination did not advance")
+		}
+		page = next
+	}
+	sort.SliceStable(repos, func(i, j int) bool {
+		ti, tj := parseTime(repos[i].PushedAt), parseTime(repos[j].PushedAt)
+		if !ti.Equal(tj) {
+			if ti.IsZero() {
+				return false
+			}
+			if tj.IsZero() {
+				return true
+			}
+			return ti.After(tj)
+		}
+		return repos[i].FullName < repos[j].FullName
+	})
+	return "", repos, nil
+}
+
+func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []repository) (string, []repository, error) {
+	login, repos, graphqlErr := c.fetchOverviewRepositoryListGraphQL(ctx, previous)
+	if graphqlErr == nil {
+		return login, repos, nil
+	}
+	restLogin, restRepos, restErr := c.fetchOverviewRepositoryListREST(ctx, previous)
+	if restErr != nil {
+		return "", nil, fmt.Errorf("GraphQL discovery failed: %v; REST fallback failed: %w", graphqlErr, restErr)
+	}
+	if len(restRepos) == 0 {
+		return "", nil, fmt.Errorf("GraphQL discovery failed: %v; REST fallback returned no repositories", graphqlErr)
+	}
+	return restLogin, restRepos, nil
 }
 
 func buildOverviewBatchQuery(repos []repository) (string, error) {
@@ -584,26 +722,191 @@ func markOverviewActionsFallbackError(repo repository, err error) repository {
 	return repo
 }
 
+func (c *apiClient) fetchOverviewRESTCount(ctx context.Context, fullName, resource, query string) (int, error) {
+	parts := strings.SplitN(fullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return 0, fmt.Errorf("invalid repository name %q for REST count lookup", fullName)
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/%s?%s", apiRoot,
+		url.PathEscape(parts[0]), url.PathEscape(parts[1]), resource, query)
+	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+	if err != nil {
+		return 0, fmt.Errorf("request %s for %s: %w", resource, fullName, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return 0, fmt.Errorf("request %s for %s: %w", resource, fullName, err)
+	}
+	var items []json.RawMessage
+	if err := json.NewDecoder(resp.Body).Decode(&items); err != nil {
+		resp.Body.Close()
+		return 0, fmt.Errorf("decode %s for %s: %w", resource, fullName, err)
+	}
+	link := resp.Header.Get("Link")
+	resp.Body.Close()
+	if count, ok := overviewLastPageCount(link); ok {
+		return count, nil
+	}
+	if len(items) > 1 {
+		return 0, fmt.Errorf("GitHub returned more than one %s item without pagination metadata for %s", resource, fullName)
+	}
+	return len(items), nil
+}
+
+func overviewLastPageCount(link string) (int, bool) {
+	for _, part := range strings.Split(link, ",") {
+		if !strings.Contains(part, `rel="last"`) {
+			continue
+		}
+		start, end := strings.Index(part, "<"), strings.Index(part, ">")
+		if start < 0 || end <= start {
+			return 0, false
+		}
+		parsed, err := url.Parse(part[start+1 : end])
+		if err != nil {
+			return 0, false
+		}
+		page, err := strconv.Atoi(parsed.Query().Get("page"))
+		if err != nil || page < 1 {
+			return 0, false
+		}
+		return page, true
+	}
+	return 0, false
+}
+
+func (c *apiClient) fetchOverviewDefaultHeadSHA(ctx context.Context, repo repository) (string, error) {
+	parts := strings.SplitN(repo.FullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || repo.Default == "" {
+		return "", fmt.Errorf("repository %q has no usable default branch", repo.FullName)
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/commits/%s", apiRoot,
+		url.PathEscape(parts[0]), url.PathEscape(parts[1]), url.PathEscape(repo.Default))
+	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+	if err != nil {
+		return "", fmt.Errorf("request default-branch HEAD for %s: %w", repo.FullName, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return "", fmt.Errorf("request default-branch HEAD for %s: %w", repo.FullName, err)
+	}
+	var payload struct {
+		SHA string `json:"sha"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		resp.Body.Close()
+		return "", fmt.Errorf("decode default-branch HEAD for %s: %w", repo.FullName, err)
+	}
+	resp.Body.Close()
+	if len(payload.SHA) != 40 {
+		return "", fmt.Errorf("GitHub returned an invalid default-branch HEAD SHA for %s", repo.FullName)
+	}
+	return payload.SHA, nil
+}
+
+func (c *apiClient) fetchOverviewRESTDetails(ctx context.Context, repo repository, cause error) repository {
+	repo.OverviewPending = false
+	repo.OverviewCountsKnown = false
+	repo.OverviewCountsFetchedAt = time.Time{}
+	repo.OverviewCountsError = "GraphQL repository enrichment unavailable: " + cause.Error()
+
+	combinedIssues, issuesErr := c.fetchOverviewRESTCount(ctx, repo.FullName, "issues", "state=open&per_page=1&page=1")
+	pullRequests, prsErr := c.fetchOverviewRESTCount(ctx, repo.FullName, "pulls", "state=open&per_page=1&page=1")
+	branches, branchesErr := c.fetchOverviewRESTCount(ctx, repo.FullName, "branches", "per_page=1&page=1")
+	if issuesErr == nil && prsErr == nil && branchesErr == nil && combinedIssues >= pullRequests {
+		repo.Issues, repo.PRs, repo.BranchN = combinedIssues-pullRequests, pullRequests, branches
+		repo.OverviewCountsKnown = true
+		repo.OverviewCountsFetchedAt = time.Now()
+		repo.OverviewCountsError = ""
+	} else {
+		var failures []string
+		if issuesErr != nil {
+			failures = append(failures, issuesErr.Error())
+		}
+		if prsErr != nil {
+			failures = append(failures, prsErr.Error())
+		}
+		if branchesErr != nil {
+			failures = append(failures, branchesErr.Error())
+		}
+		if issuesErr == nil && prsErr == nil && combinedIssues < pullRequests {
+			failures = append(failures, "open pull request count exceeds combined open issue endpoint count")
+		}
+		repo.OverviewCountsError = "REST metrics fallback incomplete: " + strings.Join(failures, "; ")
+	}
+
+	repo.OverviewLatestCheck = run{}
+	repo.OverviewLatestCheckKnown = false
+	repo.OverviewLatestCheckFetchedAt = time.Time{}
+	headSHA, headErr := c.fetchOverviewDefaultHeadSHA(ctx, repo)
+	if headErr == nil {
+		var runs []run
+		runs, headErr = c.fetchOverviewHeadActions(ctx, repo.FullName, headSHA)
+		if headErr == nil {
+			repo = applyOverviewActionsRuns(repo, runs, time.Now())
+		}
+	}
+	if headErr != nil {
+		repo.OverviewLatestCheckError = "REST default-branch HEAD CI fallback failed: " + headErr.Error()
+	}
+	return repo
+}
+
+// fetchOverviewBatchFallback keeps the Overview useful when GitHub GraphQL is
+// unavailable. Repository-wide Actions counts are independent REST facts and
+// must not be discarded just because enrichment (issues/PRs/branches/HEAD CI)
+// timed out. Metrics that require GraphQL remain explicitly unknown.
+func (c *apiClient) fetchOverviewBatchFallback(ctx context.Context, requested []repository, cause error) []repository {
+	updated := make([]repository, 0, len(requested))
+	for _, repo := range requested {
+		repo.OverviewPending = false
+		repo = c.fetchOverviewRESTDetails(ctx, repo, cause)
+
+		running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
+		if runningErr != nil {
+			repo = markOverviewWorkflowStatusCountError(repo, "running", runningErr)
+		} else {
+			repo = applyOverviewWorkflowStatusCount(repo, "running", running, time.Now())
+		}
+		queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
+		if queuedErr != nil {
+			repo = markOverviewWorkflowStatusCountError(repo, "queued", queuedErr)
+		} else {
+			repo = applyOverviewWorkflowStatusCount(repo, "queued", queued, time.Now())
+		}
+		updated = append(updated, repo)
+	}
+	return updated
+}
+
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	query, err := buildOverviewBatchQuery(requested)
 	if err != nil {
+		for _, repo := range requested {
+			if repo.GraphQLID == "" {
+				return c.fetchOverviewBatchFallback(ctx, requested, fmt.Errorf("GraphQL IDs unavailable after REST discovery: %w", err)), nil
+			}
+		}
 		return nil, err
 	}
 	payload, _ := json.Marshal(map[string]string{"query": query})
 	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 	if err != nil {
-		return nil, err
+		return c.fetchOverviewBatchFallback(ctx, requested, err), nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		err = responseError(resp)
 		resp.Body.Close()
-		return nil, err
+		return c.fetchOverviewBatchFallback(ctx, requested, err), nil
 	}
 	var result overviewBatchResponse
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	resp.Body.Close()
 	if err != nil {
-		return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err)
+		decodeErr := fmt.Errorf("decode Overview GraphQL batch: %w", err)
+		return c.fetchOverviewBatchFallback(ctx, requested, decodeErr), nil
 	}
 	var graphQLError string
 	if len(result.Errors) > 0 {
@@ -617,12 +920,8 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			if graphQLError == "" {
 				graphQLError = "GitHub returned no detail for this repository"
 			}
-			repo.OverviewPending = false
-			repo.OverviewCountsError = graphQLError
-			repo.RunningWorkflowError = graphQLError
-			repo.QueuedWorkflowError = graphQLError
-			repo.OverviewLatestCheckError = graphQLError
-			updated = append(updated, repo)
+			fallback := c.fetchOverviewBatchFallback(ctx, []repository{repo}, fmt.Errorf("%s", graphQLError))
+			updated = append(updated, fallback[0])
 			continue
 		}
 		enriched := applyOverviewDetail(repo, detail, now)
