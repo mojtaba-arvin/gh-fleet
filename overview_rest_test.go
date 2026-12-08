@@ -300,14 +300,14 @@ func TestOverviewBatchCompletionUpdatesRowsBeforeAllBatchesFinish(t *testing.T) 
 
 func TestPendingOverviewRowsUseStaticOrAnimatedPlaceholdersAsConfigured(t *testing.T) {
 	repo := &repository{OverviewPending: true}
-	static := overviewRowMetrics(repo, time.Now(), 0, false)
-	for _, value := range []string{static.running, static.queued, static.latest, static.issues, static.branches, static.prs} {
+	sr, sq, sl, si, sb, sp := overviewRowMetrics(repo, time.Now(), 0, false)
+	for _, value := range []string{sr, sq, sl, si, sb, sp} {
 		if value != "..." {
 			t.Fatalf("motion-disabled placeholder=%q, want ...", value)
 		}
 	}
-	animated := overviewRowMetrics(repo, time.Now(), 0, true)
-	if animated.running != "|" || animated.queued != "|" || animated.latest != "|" {
-		t.Fatalf("animated placeholders did not use spinner frame: %+v", animated)
+	ar, aq, al, _, _, _ := overviewRowMetrics(repo, time.Now(), 0, true)
+	if ar != "|" || aq != "|" || al != "|" {
+		t.Fatalf("animated placeholders = %q/%q/%q; want spinner frame", ar, aq, al)
 	}
 }
