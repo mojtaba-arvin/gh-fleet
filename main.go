@@ -2891,7 +2891,7 @@ func (m model) selectedAttention() *attentionItem {
 	return &item
 }
 
-func overviewCountsAvailable(repo repository) bool {
+func overviewCountsAvailable(repo *repository) bool {
 	return repo.OverviewCountsKnown || (!repo.OverviewPending && repo.OverviewCountsError == "" && !repo.Fetched.IsZero())
 }
 
@@ -2914,7 +2914,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "queued":
 			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
 		case "issues":
-			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
+			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		case "branches":
 			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		case "prs":
@@ -3120,7 +3120,7 @@ func overviewIsSpinner(value string) bool {
 	return value == "|" || value == "/" || value == "\\" || value == "."
 }
 
-func overviewRowMetrics(repo repository, now time.Time, frame int) (running, queued, latest, issues, branches, prs string) {
+func overviewRowMetrics(repo *repository, now time.Time, frame int) (running, queued, latest, issues, branches, prs string) {
 	running = overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
 	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
@@ -3162,7 +3162,7 @@ func overviewBranchStyle(value int, known bool) lipgloss.Style {
 	return bodyStyle
 }
 
-func overviewLatestCheckStyle(repo repository) lipgloss.Style {
+func overviewLatestCheckStyle(repo *repository) lipgloss.Style {
 	if !repo.OverviewLatestCheckKnown {
 		return mutedStyle
 	}
