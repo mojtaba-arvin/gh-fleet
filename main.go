@@ -3051,7 +3051,7 @@ func latestWorkflowStyle(repo *repository) lipgloss.Style {
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
 	now := time.Now()
-	if w < 70 {
+	if w < 82 {
 		rows := []string{
 			mutedStyle.Render(fit("REPOSITORY · LAST PUSH", w)),
 			mutedStyle.Render(fit("RUN QUEUE LAST CI ISSUES BRANCH PR", w)),
@@ -3268,7 +3268,7 @@ func (m model) overviewView() string {
 	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
 	trace := ""
 	if h >= 18 {
-		trace = m.renderTracePanel(w, min(max(8, h/3), max(8, h-14)))
+		trace = m.renderTracePanel(w, min(max(6, h/3), max(4, h-18)))
 	}
 	summary := ""
 	if h >= 14 {
@@ -5011,7 +5011,7 @@ func (m model) helpView() string {
 		"  QUEUED               Workflow is waiting for a runner",
 		"  FAILED               Workflow completed with a failure in the last 24h",
 		"  Space                Fetch only the active tab (or current logs)",
-		"  , / .                Select previous / next execution in the bottom trace",
+		"  , / .                Select previous / next request; each request has a session sequence number",
 		"  [ / ]                Scroll the full request / response on the right",
 		"  r / R / C            No network action; Space is the only refresh trigger",
 		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
@@ -5019,7 +5019,7 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview rows show running/queued Actions, latest CI state and age, open issues, branches, and open PRs.",
+		"  Overview rows show last-push age, running/queued Actions, latest CI state and age, open issues, branches, and open PRs.",
 		"  Overview batches repository totals 100 per GraphQL request; it does not fetch PR, branch, or commit lists.",
 		"  Each repository gets one latest-100 Actions sample; truncated histories use exact in_progress and queued total_count filters.",
 		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",
