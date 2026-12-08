@@ -71,7 +71,7 @@ Failed latest runs appear first, followed by repositories with running CI, queue
 
 ### Summary strip
 
-Show fleet totals for repositories, repositories with at least one currently running workflow, repositories with at least one queued workflow, open issues, branches, and open PRs. Do not sum per-repository workflow counts into a fleet concurrency figure: the Overview summary reports the number of repositories with active work (not a sum of workflow runs), while each repository row shows its exact RUNNING and QUEUED workflow counts. Each total must distinguish complete data from partial data:
+Show fleet totals for repositories, repositories with at least one currently running workflow (`R-REPOS`), repositories with at least one queued workflow (`Q-REPOS`), open issues, branches, and open PRs. Do not sum per-repository workflow counts into a fleet concurrency figure: the Overview summary reports active repository counts, while each repository row shows its exact all-branch RUNNING and QUEUED workflow run counts. Label the summary metrics explicitly so they cannot be confused with row-level run counts. Each total must distinguish complete data from partial data:
 - exact totals are plain numbers;
 - partial totals are prefixed with `≥`;
 - totals with no known values are shown as `?`.
@@ -88,7 +88,7 @@ The latest CI cell shows the latest workflow's actual status or conclusion and i
 
 The Overview uses one lightweight GraphQL query per page of up to 100 repositories to obtain repository identity and scalar totals for open issues, open PRs, and branches. It does not fetch PR lists, branch lists, commit histories, or CheckSuite samples.
 
-GitHub Actions has no cross-repository workflow-run endpoint. For each repository, fetch the newest 100 runs once. If that sample contains the complete run history, derive the exact running/queued counts from it. If the repository has more than 100 runs, use the Actions `total_count` filters for `in_progress` and `queued`; never treat a truncated sample as an exact count. Keep Actions request concurrency bounded, use conditional requests, and preserve last-known values when a refresh fails.
+GitHub Actions has no cross-repository workflow-run endpoint. Fetch repository-wide `in_progress` and `queued` status counts independently for each repository using the Actions runs endpoint's exact `total_count` with a one-run sample. Do not infer repository-wide counts from the bounded default-branch check-suite sample. A failure in one status query must not erase a successful result for the other status; display the failed metric as `ERR`, never as zero. Keep Actions request concurrency bounded and preserve exact error context for diagnosis.
 
 The main table is an inventory of current delivery state. Detailed PR review context, branch names, full workflow queues, and logs remain in their dedicated views and load only when requested. Optional agent telemetry is shown only when configured; GitHub workflow actors are not treated as coding agents.
 
