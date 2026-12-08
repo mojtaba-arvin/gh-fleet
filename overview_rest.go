@@ -167,13 +167,18 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 }
 
 func overviewRepoPriority(repo repository) int {
-	if repo.LatestWorkflowRunKnown && repo.LatestWorkflowRun.Status == "completed" && repo.LatestWorkflowRun.Conclusion == "failure" {
-		return 0
+	if repo.LatestWorkflowRunKnown && repo.LatestWorkflowRun.Status == "completed" {
+		switch repo.LatestWorkflowRun.Conclusion {
+		case "failure", "startup_failure", "timed_out", "action_required":
+			return 0
+		}
 	}
-	if repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0 {
+	if (repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0) ||
+		(repo.LatestWorkflowRunKnown && repo.LatestWorkflowRun.Status == "in_progress") {
 		return 1
 	}
-	if repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0 {
+	if (repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
+		(repo.LatestWorkflowRunKnown && (repo.LatestWorkflowRun.Status == "queued" || repo.LatestWorkflowRun.Status == "waiting")) {
 		return 2
 	}
 	if !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown || !repo.LatestWorkflowRunKnown || !repo.OverviewCountsKnown {
