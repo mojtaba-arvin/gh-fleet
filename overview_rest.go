@@ -593,7 +593,7 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 		return true
 	}
 	pushed := parseTime(repo.PushedAt)
-	if !repo.ActionsLastProbeAt.IsZero() && !pushed.IsZero() && pushed.After(repo.ActionsLastProbeAt) {
+	if repo.ActionsLastProbePushAt != "" && repo.PushedAt != repo.ActionsLastProbePushAt {
 		return true
 	}
 	if latest := runUpdatedAt(repo.OverviewLatestCheck); !latest.IsZero() &&
@@ -653,6 +653,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	var graphQLError string
 	if len(result.Errors) > 0 {
 		graphQLError = result.Errors[0].Message
+		return nil, fmt.Errorf("Overview GraphQL batch: %s", graphQLError)
 	}
 	now := time.Now()
 	updated := make([]repository, 0, len(requested))
