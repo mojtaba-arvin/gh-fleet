@@ -1400,9 +1400,9 @@ func TestOverviewWideRowsUseLabeledCountsAndVerticalSeparators(t *testing.T) {
 	}
 }
 
-func TestOverviewSummaryUsesRunTotalsAndMarksIncompleteData(t *testing.T) {
+func TestOverviewSummaryDistinguishesActiveRepositoriesFromRunCounts(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{width: 120, repos: []repository{
+	m := model{width: 160, repos: []repository{
 		{
 			FullName: "acme/agent-native",
 			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
@@ -1430,14 +1430,14 @@ func TestOverviewSummaryUsesRunTotalsAndMarksIncompleteData(t *testing.T) {
 		},
 	}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"REPO 5", "R ≥15", "Q ≥5", "ISS 5", "BR 7", "PR 2"} {
+	for _, want := range []string{"REPO 5", "R-REPOS ≥4", "Q-REPOS ≥2", "ISS 5", "BR 7", "PR 2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
 	}
 }
 
-func TestOverviewWorkflowRunTotalSumsRunsRatherThanRepositories(t *testing.T) {
+func TestOverviewActiveRepoTotalCountsRepositoriesNotRuns(t *testing.T) {
 	now := time.Now().UTC()
 	repos := []repository{
 		{RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
@@ -1446,12 +1446,11 @@ func TestOverviewWorkflowRunTotalSumsRunsRatherThanRepositories(t *testing.T) {
 		{RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
 		{RunningWorkflowError: "HTTP 403"},
 	}
-	total, incomplete := overviewWorkflowRunTotal(repos, "running", now)
-	if total != 15 || incomplete != 1 {
-		t.Fatalf("running run total = %d, incomplete repos = %d; want 15 and 1", total, incomplete)
+	total, incomplete := overviewActiveRepoTotal(repos, "running", now)
+	if total != 4 || incomplete != 1 {
+		t.Fatalf("active repo total = %d, incomplete repos = %d; want 4 and 1", total, incomplete)
 	}
 }
-
 func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	now := time.Now().UTC()
 	if got := overviewCountLabel(0, false, time.Time{}, "", now); got != "?" {
