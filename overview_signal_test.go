@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,7 +96,13 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithSelectiveCIQue
 			}
 			graphqlRequests.Add(1)
 			body, _ := io.ReadAll(req.Body)
-			query := string(body)
+			var graphQLRequest struct {
+				Query string `json:"query"`
+			}
+			if err := json.Unmarshal(body, &graphQLRequest); err != nil {
+				t.Fatalf("decode GraphQL request: %v", err)
+			}
+			query := graphQLRequest.Query
 			if graphqlRequests.Load() == 1 {
 				if strings.Contains(query, "checkSuites") || strings.Contains(query, "workflowRun") {
 					t.Fatalf("metadata query unexpectedly loaded CI: %s", query)
