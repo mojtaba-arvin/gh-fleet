@@ -54,7 +54,7 @@ func overviewBatchPayload(aliasCount, firstIndex int, runningAge time.Duration) 
 	return data.String()
 }
 
-func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testing.T) {
+func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
 	var discoveryRequests, enrichmentRequests, totalGraphQL atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
@@ -88,7 +88,7 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
 		enrichmentRequests.Add(1)
-		if !strings.Contains(query, "checkSuites(first:20)") || !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
+		if !strings.Contains(query, "checkSuites(first:5)") || !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
 			t.Fatalf("enrichment query omitted required bounded details: %s", query)
 		}
 		count := strings.Count(query, "node(id:")
@@ -115,8 +115,12 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 		if repo.OverviewPending {
 			t.Fatalf("repo %s remained pending after all batches", repo.FullName)
 		}
-		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 1 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 1 {
-			t.Fatalf("repo %s repository-wide Actions counts = %d/%d; want 1/1", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
+		if i < 10 {
+			if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 1 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 1 {
+				t.Fatalf("repo %s repository-wide Actions counts = %d/%d; want 1/1 within the ten-repository probe budget", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
+			}
+		} else if repo.RunningWorkflowCountKnown || repo.QueuedWorkflowCountKnown {
+			t.Fatalf("repo %s exceeded the fleet Actions probe budget", repo.FullName)
 		}
 		if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheck.Name != "CI" || repo.OverviewLatestCheck.Branch != "main" {
 			t.Fatalf("repo %s latest default-branch check = %+v", repo.FullName, repo.OverviewLatestCheck)
@@ -128,7 +132,11 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 }
 
 func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
-	repos := []repository{{FullName: "acme/api", GraphQLID: "gid-api"}, {FullName: "acme/web", GraphQLID: "gid-web"}, {FullName: "acme/worker", GraphQLID: "gid-worker"}}
+	repos := []repository{
+		{FullName: "acme/api", GraphQLID: "gid-api", CIKnown: true, HasCI: true, PushedAt: time.Now().UTC().Format(time.RFC3339)},
+		{FullName: "acme/web", GraphQLID: "gid-web", CIKnown: true, HasCI: true, PushedAt: time.Now().UTC().Format(time.RFC3339)},
+		{FullName: "acme/worker", GraphQLID: "gid-worker", CIKnown: true, HasCI: true, PushedAt: time.Now().UTC().Format(time.RFC3339)},
+	}
 	query, err := buildOverviewBatchQuery(repos)
 	if err != nil {
 		t.Fatal(err)
