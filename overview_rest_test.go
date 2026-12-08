@@ -311,7 +311,7 @@ func TestOverviewUpdateStreamsDiscoveryAndSchedulesBoundedBatches(t *testing.T) 
 	if cmd == nil || !got.overviewLoading || !got.busyRepos {
 		t.Fatalf("discovery update did not keep Overview loading: cmd=%v loading=%v busy=%v", cmd != nil, got.overviewLoading, got.busyRepos)
 	}
-	if got.overviewBatchInFlight != overviewBatchConcurrency || got.overviewBatchTotal != 12 || len(got.overviewPending) != 2 {
+	if got.overviewBatchInFlight != overviewBatchConcurrency || got.overviewBatchTotal != 12 || len(got.overviewPending) != 7 {
 		t.Fatalf("batch scheduler state: in-flight=%d pending=%d total=%d", got.overviewBatchInFlight, len(got.overviewPending), got.overviewBatchTotal)
 	}
 }
