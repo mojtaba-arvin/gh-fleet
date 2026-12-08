@@ -2068,8 +2068,8 @@ func overviewRepoNameStyle(repo *repository, now time.Time) lipgloss.Style {
 	if !pushed.IsZero() && !pushed.After(now) {
 		age := now.Sub(pushed)
 		if age > 30*time.Minute && age <= 7*24*time.Hour &&
-			repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount == 0 &&
-			repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount == 0 {
+			repo.RunningWorkflowCountKnown && repo.RunningWorkflowError == "" && repo.RunningWorkflowCount == 0 &&
+			repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowError == "" && repo.QueuedWorkflowCount == 0 {
 			return activeStyle
 		}
 	}
@@ -2986,7 +2986,7 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 }
 
 func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
-	if known && value == 0 && errText == "" {
+	if known && value == 0 {
 		return "-"
 	}
 	return overviewCountLabel(value, known, fetched, errText, now)
