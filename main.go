@@ -3286,7 +3286,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 				}
 				line := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(push) +
 					" " + mutedStyle.Render("│") + " " + overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) +
-					" " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) + " " + latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
+					" " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) + " " + latestWorkflowStyle(repo).Render("CI:"+latest) +
 					" " + overviewIssueStyle(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("PR:"+prs)
 				if i == m.cursor {
 					line = selectedRow(line, w)
@@ -3320,7 +3320,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			}
 			first := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render("  "+push)
 			second := overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) + " " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) +
-				" " + latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
+				" " + latestWorkflowStyle(repo).Render("CI:"+latest) +
 				" " + overviewIssueStyle(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("PR:"+prs)
 			if i == m.cursor {
 				first = selectedRow(first, w)
@@ -3358,7 +3358,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		if !parseTime(repo.PushedAt).IsZero() {
 			push = shortAge(repo.PushedAt) + " ago"
 		}
-		values := []string{m.repoLabel(repo), push, overviewWorkflowDisplay(running, "RUNNING", runningCountStyle), overviewWorkflowDisplay(queued, "QUEUED", queuedCountStyle), latestWorkflowLabel(repo, now), issues, branches, prs}
+		values := []string{m.repoLabel(repo), push, overviewWorkflowDisplay(running, "RUNNING", runningCountStyle), overviewWorkflowDisplay(queued, "QUEUED", queuedCountStyle), latest, issues, branches, prs}
 		lineCells := make([]string, len(values))
 		for j := range values {
 			lineCells[j] = overviewColumnCell(values[j], widths[j], false)
