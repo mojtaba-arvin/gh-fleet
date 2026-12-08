@@ -2769,7 +2769,7 @@ func (m model) selectedAttention() *attentionItem {
 	return &item
 }
 
-func overviewCountsFetchedAt(repo repository) time.Time {
+func overviewCountsFetchedAt(repo *repository) time.Time {
 	if !repo.OverviewCountsFetchedAt.IsZero() {
 		return repo.OverviewCountsFetchedAt
 	}
@@ -2788,7 +2788,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "queued":
 			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
 		case "issues":
-			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
+			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		case "branches":
 			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		case "prs":
