@@ -127,6 +127,9 @@ func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 		if req.URL.String() == graphQLURL {
 			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 8, 2, 5), false, ""), nil), nil
 		}
+		if req.URL.Query().Get("status") == "in_progress" {
+			return overviewResponse(req, http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":88,"status":"in_progress","updated_at":"`+time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
+		}
 		if req.Header.Get("If-None-Match") != `"actions-v1"` {
 			t.Fatalf("Actions request omitted cached ETag: %q", req.Header.Get("If-None-Match"))
 		}
@@ -147,8 +150,8 @@ func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 		t.Fatalf("304 should reuse the cached Actions snapshot: %v", err)
 	}
 	got := repos[0]
-	if !sawValidator.Load() || got.RunningWorkflowCount != 9 || got.QueuedWorkflowCount != 4 || got.LatestWorkflowRun.ID != 77 {
-		t.Fatalf("304 cache reuse failed: %+v", got)
+	if !sawValidator.Load() || got.RunningWorkflowCount != 1 || got.QueuedWorkflowCount != 4 || got.LatestWorkflowRun.ID != 77 {
+		t.Fatalf("304 cache reuse/recount failed: %+v", got)
 	}
 	if time.Since(got.LatestWorkflowRunFetchedAt) > time.Second || time.Since(got.RunningWorkflowFetchedAt) > time.Second {
 		t.Fatal("304 should refresh validation timestamps")
