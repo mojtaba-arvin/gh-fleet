@@ -29,6 +29,7 @@ const overviewGraphQLQuery = `query($after:String) {
 		login
 		repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
 			nodes {
+				id
 				nameWithOwner
 				name
 				url
@@ -60,6 +61,7 @@ type overviewGraphQLResponse struct {
 }
 
 type overviewRepoRecord struct {
+	ID       string `json:"id"`
 	FullName string `json:"nameWithOwner"`
 	Name     string `json:"name"`
 	URL      string `json:"url"`
@@ -189,6 +191,7 @@ func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []
 				repo = repository{FullName: item.FullName, Name: item.Name}
 			}
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
+			repo.GraphQLID = item.ID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
 			// Keep unrelated local/history data, but do not display old Overview values
 			// as if they belonged to this refresh.
@@ -241,12 +244,12 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 	var query strings.Builder
 	query.WriteString("query {")
 	for i, repo := range repos {
-		owner, name, ok := strings.Cut(repo.FullName, "/")
-		if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-			return "", fmt.Errorf("invalid repository name %q", repo.FullName)
+		if repo.GraphQLID == "" {
+			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
 		fmt.Fprintf(&query, `
-		r%d: repository(owner:%s, name:%s) {
+		r%d: node(id:%s) {
+			... on Repository {
 			nameWithOwner
 			issues(states:OPEN, first:1) { totalCount }
 			pullRequests(states:OPEN, first:1) { totalCount }
@@ -277,7 +280,8 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 					}
 				}
 			}
-		}`, i, strconv.Quote(owner), strconv.Quote(name), overviewChecksPerRepository)
+			}
+		}`, i, strconv.Quote(repo.GraphQLID), overviewChecksPerRepository)
 	}
 	query.WriteString("}")
 	return query.String(), nil
