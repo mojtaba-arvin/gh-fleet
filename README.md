@@ -71,7 +71,7 @@ Private repository names use a distinct purple-tinted background so visibility i
 | r / R | No network action; use Space to refresh |
 | C | Clear the local cache only; no network action |
 | o | Open the selected GitHub page in a browser |
-| c | Copy the selected repository URL or template output in Repository Health; a ✓ confirmation is shown in the footer |
+| c | Copy the selected repository URL or template output in Overview; a ✓ confirmation is shown in the footer |
 | t | Open a hidden paste prompt for the repository copy template; paste any length, use `@@@` for the URL, Ctrl+S to save, Esc to cancel |
 | ? | Show help |
 | q | Quit |
