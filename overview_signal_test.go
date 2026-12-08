@@ -35,54 +35,87 @@ func TestOverviewCountsRecentQueuedRunsButNotStaleCheckSuites(t *testing.T) {
 	}
 }
 
-func TestOverviewGraphQLUsesBoundedAllBranchHistoryAndRealWorkflowRuns(t *testing.T) {
+func TestRepositoryMetadataQueryExcludesCIAndUsesBoundedPages(t *testing.T) {
 	for _, want := range []string{
-		"repositories(first:10, after:$after",
-		`refs(refPrefix:"refs/heads/", first:20)`,
-		"recentHistory: history(first:2)",
-		"checkSuites(last:5) { totalCount",
-		"checkSuites(last:10) { totalCount",
-		"history(first:50,since:$baseline)",
-		"workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }",
-		"app { name slug }",
+		"repositories(first:25, after:$after",
+		`refs(refPrefix:"refs/heads/", first:10)`,
+		"pullRequests(states:OPEN, first:10",
+		"object(expression:\"HEAD:.github/workflows\")",
+		"rateLimit { cost remaining resetAt }",
 	} {
 		if !strings.Contains(repoQuery, want) {
-			t.Errorf("repository GraphQL query missing %q", want)
+			t.Errorf("repository metadata query missing %q", want)
 		}
 	}
-	if !strings.Contains(repoQuery, "refs(refPrefix:\"refs/heads/\", first:20)") {
-		t.Fatal("repository GraphQL query does not load branch refs for commit counting")
+	for _, forbidden := range []string{"checkSuites(", "workflowRun {", "recentHistory:"} {
+		if strings.Contains(repoQuery, forbidden) {
+			t.Errorf("repository metadata query still loads CI details %q", forbidden)
+		}
+	}
+	ciQuery, err := buildRepositoryCISnapshotQuery([]repository{{FullName: "acme/api", GraphQLID: "gid-api"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"checkSuites(last:5)",
+		"refs(refPrefix:\"refs/heads/\", first:10)",
+		"recentHistory: history(first:2)",
+		"checkSuites(last:2)",
+		"workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }",
+	} {
+		if !strings.Contains(ciQuery, want) {
+			t.Errorf("eligible CI query missing %q", want)
+		}
 	}
 }
 
-func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(t *testing.T) {
-	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[{"nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-06T10:00:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}],"totalCount":1}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":2,"nodes":[{"name":"main","target":{"oid":"main-sha","committedDate":"2026-12-06T10:00:00Z","messageHeadline":"main","recentHistory":{"nodes":[{"oid":"main-sha","committedDate":"2026-12-06T10:00:00Z","checkSuites":{"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":"2026-12-06T10:00:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Build main"}}],"totalCount":1}}]}}},{"name":"feature/login","target":{"oid":"feature-sha","committedDate":"2026-12-06T10:02:00Z","messageHeadline":"feature","recentHistory":{"nodes":[{"oid":"feature-sha","committedDate":"2026-12-06T10:02:00Z","checkSuites":{"nodes":[{"status":"QUEUED","conclusion":null,"createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":202,"runNumber":3,"event":"pull_request","url":"https://github.com/acme/api/actions/runs/202","createdAt":"2026-12-06T10:02:00Z","updatedAt":"2026-12-06T10:02:00Z","displayTitle":"Test feature"}}],"totalCount":11}},{"oid":"feature-previous-sha","committedDate":"2026-12-06T10:01:00Z","checkSuites":{"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-06T10:01:00Z","updatedAt":"2026-12-06T10:01:00Z","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":303,"runNumber":2,"event":"push","url":"https://github.com/acme/api/actions/runs/303","createdAt":"2026-12-06T10:01:00Z","updatedAt":"2026-12-06T10:01:00Z","displayTitle":"Previous feature build"}}],"totalCount":1}}]}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
+func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithSelectiveCIQuery(t *testing.T) {
 	recentAt := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
-	payload = strings.ReplaceAll(payload, "2026-12-06T10:00:00Z", recentAt)
-	payload = strings.ReplaceAll(payload, "2026-12-06T10:01:00Z", recentAt)
-	payload = strings.ReplaceAll(payload, "2026-12-06T10:02:00Z", recentAt)
-	var requests atomic.Int32
+	metadata := fmt.Sprintf(\`{"data":{"rateLimit":{"cost":1,"remaining":4000,"resetAt":"2026-12-09T00:00:00Z"},"viewer":{"login":"tester","repositories":{"nodes":[{"id":"gid-api","nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","isPrivate":false,"isFork":false,"stargazerCount":0,"forkCount":0,"pushedAt":%q,"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main","target":{}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":2,"nodes":[{"name":"main","target":{"oid":"main-sha","committedDate":%q,"messageHeadline":"main"}},{"name":"feature/login","target":{"oid":"feature-sha","committedDate":%q,"messageHeadline":"feature"}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}\`, recentAt, recentAt, recentAt)
+	ciSnapshot := fmt.Sprintf(\`{"data":{"rateLimit":{"cost":2,"remaining":3998,"resetAt":"2026-12-09T00:00:00Z"},"r0":{"nameWithOwner":"acme/api","defaultBranchRef":{"name":"main","target":{"checkSuites":{"totalCount":1,"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/101","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":%q,"updatedAt":%q,"displayTitle":"Build main"}}]}}},"refs":{"nodes":[{"name":"main","target":{"recentHistory":{"nodes":[{"checkSuites":{"totalCount":1,"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/101","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":%q,"updatedAt":%q,"displayTitle":"Build main"}}]}}]}}},{"name":"feature/login","target":{"recentHistory":{"nodes":[{"checkSuites":{"totalCount":11,"nodes":[{"status":"QUEUED","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/202","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":202,"runNumber":3,"event":"pull_request","url":"https://github.com/acme/api/actions/runs/202","createdAt":%q,"updatedAt":%q,"displayTitle":"Test feature"}},{"status":"IN_PROGRESS","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/303","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":303,"runNumber":2,"event":"push","url":"https://github.com/acme/api/actions/runs/303","createdAt":%q,"updatedAt":%q,"displayTitle":"Previous feature build"}}]}}]}}}],"pageInfo":{"hasNextPage":false}}}}}\`,
+		recentAt,recentAt,recentAt,recentAt,recentAt,recentAt,recentAt,recentAt,
+		recentAt,recentAt,recentAt,recentAt,recentAt,recentAt,recentAt,recentAt)
+	var requests, graphqlRequests, actionsRequests atomic.Int32
 	client := &apiClient{
 		token: "test",
 		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			requests.Add(1)
-			if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
-				t.Fatalf("CI snapshot made non-GraphQL request: %s %s", req.Method, req.URL)
+			if req.Method == http.MethodGet {
+				actionsRequests.Add(1)
+				status := req.URL.Query().Get("status")
+				if status != "in_progress" && status != "queued" {
+					t.Fatalf("unexpected Actions status request: %s", req.URL)
+				}
+				count := 2
+				if status == "queued" {
+					count = 1
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(fmt.Sprintf(\`{"total_count":%d,"workflow_runs":[{"id":%d,"status":%q}]}\`, count, count, status))), Request: req}, nil
 			}
+			graphqlRequests.Add(1)
 			body, _ := io.ReadAll(req.Body)
-			if !strings.Contains(string(body), `refs(refPrefix:\"refs/heads/\", first:20)`) || !strings.Contains(string(body), "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
-				t.Fatalf("GraphQL request omitted branch workflow-run fields: %s", body)
+			query := string(body)
+			if graphqlRequests.Load() == 1 {
+				if strings.Contains(query, "checkSuites") || strings.Contains(query, "workflowRun") {
+					t.Fatalf("metadata query unexpectedly loaded CI: %s", query)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(metadata)), Request: req}, nil
 			}
-			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload)), Request: req}, nil
+			if !strings.Contains(query, "refs(refPrefix:\\"refs/heads/\\", first:10)") ||
+				!strings.Contains(query, "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
+				t.Fatalf("selective CI query omitted bounded branch run fields: %s", query)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(ciSnapshot)), Request: req}, nil
 		})},
 		etags: map[string]string{},
 	}
-	_, repos, err := client.fetchRepositories(context.Background(), time.Time{})
+	client.resetOverviewActionsBudget(10)
+	_, repos, err := client.fetchRepositories(context.Background(), time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("fetchRepositories: %v", err)
 	}
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("snapshot made %d requests, want one batched GraphQL request and no per-repository REST fanout", got)
+	if requests.Load() != 4 || graphqlRequests.Load() != 2 || actionsRequests.Load() != 2 {
+		t.Fatalf("requests=%d GraphQL=%d Actions=%d; want 4, 2, 2 (one summary, one CI batch, two exact counts)", requests.Load(), graphqlRequests.Load(), actionsRequests.Load())
 	}
 	if len(repos) != 1 || len(repos[0].Runs) != 3 {
 		t.Fatalf("deduplicated cross-branch workflow runs = %+v, want exactly 3", repos)
@@ -98,10 +131,10 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 	}
 	m := model{repos: repos}
 	if got := m.runningCI(); got != 2 {
-		t.Fatalf("Overview running count = %d, want 2", got)
+		t.Fatalf("Overview running total = %d, want 2", got)
 	}
 	if got := m.queuedCI(); got != 1 {
-		t.Fatalf("Overview waiting count = %d, want 1", got)
+		t.Fatalf("Overview waiting total = %d, want 1", got)
 	}
 	items := collectInFlightItems(repos, time.Now())
 	if len(items) != 3 {
