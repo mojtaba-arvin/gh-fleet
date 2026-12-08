@@ -33,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · HEAD CI", "HEAD R/Q 0/?"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · HEAD CI", "HEAD R/Q 0/0+?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
