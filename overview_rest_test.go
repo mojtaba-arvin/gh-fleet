@@ -444,6 +444,7 @@ func TestOverviewWorkflowStatusErrorsDoNotEraseOtherStatusCounts(t *testing.T) {
 }
 
 func TestOverviewGraphQLBatchTimeoutFallsBackToIndependentActionsRESTCounts(t *testing.T) {
+	headSHA := strings.Repeat("c", 40)
 	var discovery, actions atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost {
@@ -454,12 +455,25 @@ func TestOverviewGraphQLBatchTimeoutFallsBackToIndependentActionsRESTCounts(t *t
 			}
 			return nil, fmt.Errorf("Post %s: context deadline exceeded", graphQLURL)
 		}
-		actions.Add(1)
-		status := req.URL.Query().Get("status")
-		switch status {
-		case "in_progress":
+		switch {
+		case strings.Contains(req.URL.Path, "/issues"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/issues?state=open&per_page=1&page=7>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"id":1}]`, h), nil
+		case strings.Contains(req.URL.Path, "/pulls"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/pulls?state=open&per_page=1&page=3>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"id":2}]`, h), nil
+		case strings.Contains(req.URL.Path, "/branches"):
+			h := http.Header{"Link": []string{`<https://api.github.com/repos/acme/api/branches?per_page=1&page=5>; rel="last"`}}
+			return overviewResponse(req, http.StatusOK, `[{"name":"main"}]`, h), nil
+		case strings.Contains(req.URL.Path, "/commits/main"):
+			return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"sha":%q}`, headSHA), nil), nil
+		case strings.Contains(req.URL.Path, "/actions/runs") && req.URL.Query().Get("head_sha") != "":
+			actions.Add(1)
+			payload := fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":20,"name":"CI","head_sha":%q,"head_branch":"main","status":"completed","conclusion":"success","event":"push","created_at":"2026-12-08T10:00:00Z","updated_at":"2026-12-08T10:01:00Z","html_url":"https://example.test/20"}]}`, headSHA)
+			return overviewResponse(req, http.StatusOK, payload, nil), nil
+		case req.URL.Query().Get("status") == "in_progress":
 			return overviewResponse(req, http.StatusOK, `{"total_count":4,"workflow_runs":[{"id":10,"status":"in_progress"}]}`, nil), nil
-		case "queued":
+		case req.URL.Query().Get("status") == "queued":
 			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":11,"status":"queued"}]}`, nil), nil
 		default:
 			t.Fatalf("unexpected REST request after GraphQL timeout: %s", req.URL)
@@ -471,8 +485,8 @@ func TestOverviewGraphQLBatchTimeoutFallsBackToIndependentActionsRESTCounts(t *t
 	if err != nil {
 		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
-	if discovery.Load() != 1 || actions.Load() != 2 {
-		t.Fatalf("requests: discovery=%d Actions=%d; want 1 and 2", discovery.Load(), actions.Load())
+	if discovery.Load() != 1 || actions.Load() != 1 {
+		t.Fatalf("requests: discovery=%d HEAD Actions=%d; want 1 and 1", discovery.Load(), actions.Load())
 	}
 	if len(repos) != 1 {
 		t.Fatalf("repositories=%d, want 1", len(repos))
@@ -487,10 +501,14 @@ func TestOverviewGraphQLBatchTimeoutFallsBackToIndependentActionsRESTCounts(t *t
 	if !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 2 {
 		t.Fatalf("queued count = %d known=%v; want 2 and known", got.QueuedWorkflowCount, got.QueuedWorkflowCountKnown)
 	}
-	if got.OverviewCountsKnown || got.OverviewCountsError == "" {
-		t.Fatalf("GraphQL-only issue/PR/branch metrics must remain explicitly unavailable: %+v", got)
+	if !got.OverviewCountsKnown || got.Issues != 4 || got.PRs != 3 || got.BranchN != 5 {
+		t.Fatalf("REST issue/PR/branch metrics not recovered: %+v", got)
 	}
-	if got.OverviewLatestCheckKnown || got.OverviewLatestCheckError == "" {
-		t.Fatalf("HEAD CI must remain explicitly unavailable after GraphQL timeout: %+v", got)
+	if !got.OverviewLatestCheckKnown || got.OverviewLatestCheck.ID != 20 || got.OverviewLatestCheck.Conclusion != "success" {
+		t.Fatalf("REST exact-HEAD CI fallback not recovered: %+v", got)
+	}
+	if got.OverviewCountsError != "" || got.OverviewLatestCheckError != "" ||
+		got.RunningWorkflowError != "" || got.QueuedWorkflowError != "" {
+		t.Fatalf("successful REST fallback retained errors: %+v", got)
 	}
 }
