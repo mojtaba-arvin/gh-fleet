@@ -2914,7 +2914,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "queued":
 			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
 		case "issues":
-			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
+			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		case "branches":
 			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		case "prs":
@@ -3125,9 +3125,9 @@ func overviewRowMetrics(repo *repository, now time.Time, frame int) (running, qu
 	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
 	latest = latestWorkflowCompactLabel(&latestRepo, now)
-	issues = overviewCountLabel(repo.Issues, overviewCountsAvailable(repo), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
-	branches = overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
-	prs = overviewCountLabel(repo.PRs, overviewCountsAvailable(repo), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
+	issues = overviewCountLabel(repo.Issues, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+	branches = overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+	prs = overviewCountLabel(repo.PRs, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 	if repo.OverviewPending {
 		loading := overviewSpinner(frame)
 		return loading, loading, loading, loading, loading, loading
