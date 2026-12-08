@@ -222,7 +222,7 @@ func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, p
 	// A complete 100-run sample is sufficient to derive both exact counters.
 	// If it was truncated, or the sample failed, validate/fetch the two exact
 	// status totals independently. Their own ETags avoid unnecessary payloads.
-	if repo.LatestWorkflowRunError != "" || !repo.ActionsSampleComplete {
+	if repo.LatestWorkflowRunError != "" || !repo.ActionsSampleComplete || !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown {
 		count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
 		if countErr != nil {
 			repo.RunningWorkflowError = countErr.Error()
