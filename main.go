@@ -998,8 +998,6 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 	repo.CIFetchedAt = now
 	repo.CIKnown = true
 	repo.Fetched = now
-	repo.ActionsLastProbeAt = now
-	repo.ActionsLastProbePushAt = repo.PushedAt
 	return repo
 }
 
