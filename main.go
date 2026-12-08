@@ -2285,6 +2285,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reposMsg:
 		m.busyRepos = false
 		if msg.err != nil {
+			// A later-page or CI enrichment failure must not discard repositories
+			// and details already retrieved in this refresh.
+			if len(msg.repos) > 0 {
+				merged := make(map[string]repository, len(m.repos)+len(msg.repos))
+				for _, old := range m.repos {
+					merged[old.FullName] = old
+				}
+				for _, partial := range msg.repos {
+					if old, ok := merged[partial.FullName]; ok {
+						partial = mergeRepositorySnapshot(partial, old)
+					}
+					merged[partial.FullName] = partial
+				}
+				m.repos = m.repos[:0]
+				for _, repo := range merged {
+					m.repos = append(m.repos, repo)
+				}
+				sort.Slice(m.repos, func(i, j int) bool { return m.repos[i].Name < m.repos[j].Name })
+				if msg.login != "" {
+					m.login = msg.login
+				}
+				saveCache(m)
+			}
 			m.lastErr = msg.err.Error()
 			m.busyBaseline = false
 			m.backoff("repos")
