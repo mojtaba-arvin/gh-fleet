@@ -148,7 +148,7 @@ func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 		"issues(states:OPEN, first:1)",
 		"pullRequests(states:OPEN, first:1)",
 		"refs(refPrefix:\"refs/heads/\", first:1)",
-		"checkSuites(first:20)",
+		"checkSuites(first:5)",
 	} {
 		if !strings.Contains(query, want) {
 			t.Fatalf("batch query missing %q: %s", want, query)
