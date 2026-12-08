@@ -2913,7 +2913,7 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 	return label
 }
 
-func latestWorkflowLabel(repo repository, now time.Time) string {
+func latestWorkflowLabel(repo *repository, now time.Time) string {
 	if !repo.LatestWorkflowRunKnown {
 		if repo.LatestWorkflowRunError != "" {
 			return "UNAVAILABLE"
@@ -2952,7 +2952,7 @@ func latestWorkflowLabel(repo repository, now time.Time) string {
 	return fit(label, 18)
 }
 
-func latestWorkflowCompactLabel(repo repository, now time.Time) string {
+func latestWorkflowCompactLabel(repo *repository, now time.Time) string {
 	if !repo.LatestWorkflowRunKnown {
 		if repo.LatestWorkflowRunError != "" {
 			return "UNKNOWN"
