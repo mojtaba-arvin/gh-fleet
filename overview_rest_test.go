@@ -84,7 +84,7 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 		if !strings.Contains(query, "checkSuites(first:20)") || !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
 			t.Fatalf("enrichment query omitted required bounded details: %s", query)
 		}
-		count := strings.Count(query, "repository(owner:")
+		count := strings.Count(query, "node(id:")
 		if count < 1 || count > 5 {
 			t.Fatalf("batch contains %d repositories; want 1..5", count)
 		}
