@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -60,5 +62,51 @@ func TestRequestHonorsRetryAfterForSecondaryRateLimit(t *testing.T) {
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("server received %d requests, want exactly 1", got)
+	}
+}
+
+func TestPersistentRequestCountSurvivesReloadAndDoesNotDependOnTraceWindow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "requests")
+	if err := persistRequestCount(path, 41); err != nil {
+		t.Fatalf("persist initial count: %v", err)
+	}
+	if got := loadPersistentRequestCount(path); got != 41 {
+		t.Fatalf("reloaded count = %d, want 41", got)
+	}
+	client := &apiClient{
+		token: "test",
+		http: http.DefaultClient,
+		etags: map[string]string{},
+		requestCountPath: path,
+		apiRequests: loadPersistentRequestCount(path),
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	resp, err := client.request(context.Background(), http.MethodGet, server.URL, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := loadPersistentRequestCount(path); got != 42 {
+		t.Fatalf("persisted count after request = %d, want 42", got)
+	}
+	restarted := &apiClient{apiRequests: loadPersistentRequestCount(path)}
+	total, _ := restarted.apiRequestStats()
+	if total != 42 {
+		t.Fatalf("restarted total = %d, want 42", total)
+	}
+}
+
+func TestPersistentRequestCountRejectsCorruptOrNegativeState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "requests")
+	for _, value := range []string{"not-a-number", "-1", ""} {
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadPersistentRequestCount(path); got != 0 {
+			t.Fatalf("value %q loaded as %d, want 0", value, got)
+		}
 	}
 }
