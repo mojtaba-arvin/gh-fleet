@@ -1784,6 +1784,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.lastErr = msg.err.Error()
 			m.backoff("repos")
+			for i := range m.repos {
+				m.repos[i].OverviewCountsError = msg.err.Error()
+				m.repos[i].RunningWorkflowError = msg.err.Error()
+				m.repos[i].QueuedWorkflowError = msg.err.Error()
+				m.repos[i].LatestWorkflowRunError = msg.err.Error()
+			}
+			saveCache(m)
 		} else {
 			m.clearBackoff("repos")
 			m.repos = msg.repos
