@@ -140,6 +140,8 @@ type repository struct {
 	OverviewLatestCheckKnown     bool                 `json:"overview_latest_check_known"`
 	OverviewLatestCheckFetchedAt time.Time            `json:"overview_latest_check_fetched_at,omitempty"`
 	OverviewLatestCheckError     string               `json:"overview_latest_check_error,omitempty"`
+	ActionsLastProbeAt            time.Time            `json:"actions_last_probe_at,omitempty"`
+	ActionsLastProbePushAt        string               `json:"actions_last_probe_push_at,omitempty"`
 	QueuedWorkflowCount          int                  `json:"queued_workflow_count"`
 	QueuedWorkflowCountKnown     bool                 `json:"queued_workflow_count_known"`
 	QueuedWorkflowFetchedAt      time.Time            `json:"queued_workflow_fetched_at,omitempty"`
@@ -189,6 +191,8 @@ type apiClient struct {
 	nextTraceID      int64
 	etags            map[string]string
 	rateLimitUntil   time.Time
+	secondaryLimitFailures int
+	overviewActionsBudget int
 }
 
 func (c *apiClient) nextTraceSequence() int64 {
@@ -255,6 +259,22 @@ func persistRequestCount(path string, value int64) error {
 		return err
 	}
 	return nil
+}
+
+func (c *apiClient) resetOverviewActionsBudget(limit int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.overviewActionsBudget = max(0, limit)
+}
+
+func (c *apiClient) reserveOverviewActionsProbe() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.overviewActionsBudget <= 0 {
+		return false
+	}
+	c.overviewActionsBudget--
+	return true
 }
 
 func (c *apiClient) apiRequestStats() (total, inFlight int64) {
@@ -2082,6 +2102,9 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
 		if m.focus == 0 {
+			// A single refresh may spend Actions status requests on at most ten
+			// repositories; changed/active repositories are considered first.
+			m.api.resetOverviewActionsBudget(10)
 			return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 		}
 		return []tea.Cmd{fetchReposCmd(m.api, time.Time{})}
