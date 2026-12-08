@@ -275,6 +275,9 @@ func (c *apiClient) resetOverviewActionsBudget(limit int) {
 }
 
 func (c *apiClient) observeGraphQLRateLimit(limit overviewGraphQLRateLimit) {
+	if limit.Cost == 0 && limit.Remaining == 0 && limit.ResetAt == "" {
+		return
+	}
 	if limit.Remaining > 100 {
 		return
 	}
