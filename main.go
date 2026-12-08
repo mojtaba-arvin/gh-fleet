@@ -3129,7 +3129,7 @@ func (m model) overviewView() string {
 		summary = m.renderOverviewSummary()
 	}
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
-	health := box("REPOSITORY STATUS · RUNNING / QUEUED CI · LAST CI · ISSUES · BRANCHES · PRS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	health := box("REPOSITORY OVERVIEW · RUNNING / QUEUED CI · LAST CI · ISSUES · BRANCHES · PRS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
 	if summary == "" {
 		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
 	}
