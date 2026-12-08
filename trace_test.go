@@ -74,6 +74,13 @@ func TestCommandTraceCapturesStdoutAndStderr(t *testing.T) {
 	if entries[0].Request != "gh run view 42 --repo owner/repo --log" {
 		t.Fatalf("command = %q", entries[0].Request)
 	}
+	if entries[0].Sequence != 1 {
+		t.Fatalf("first request sequence = %d, want 1", entries[0].Sequence)
+	}
+	client.appendCommandTrace("second command", "ok", "", nil)
+	if got := client.traceSnapshot()[1].Sequence; got != 2 {
+		t.Fatalf("second request sequence = %d, want 2", got)
+	}
 	if !strings.Contains(entries[0].Response, "job output") || !strings.Contains(entries[0].Response, "STDERR:\nwarning output") {
 		t.Fatalf("command output not fully captured: %q", entries[0].Response)
 	}

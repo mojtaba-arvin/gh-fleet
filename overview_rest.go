@@ -150,14 +150,16 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 	}
 	wg.Wait()
 
-	// Surface failed or active repositories first, then most recently pushed.
+	// Overview is a chronological repository inventory: most recently pushed first.
 	sort.SliceStable(repos, func(i, j int) bool {
-		pi, pj := overviewRepoPriority(repos[i]), overviewRepoPriority(repos[j])
-		if pi != pj {
-			return pi < pj
-		}
 		ti, tj := parseTime(repos[i].PushedAt), parseTime(repos[j].PushedAt)
 		if !ti.Equal(tj) {
+			if ti.IsZero() {
+				return false
+			}
+			if tj.IsZero() {
+				return true
+			}
 			return ti.After(tj)
 		}
 		return repos[i].FullName < repos[j].FullName

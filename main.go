@@ -160,6 +160,7 @@ type diskCache struct {
 }
 
 type exchangeLog struct {
+	Sequence int64
 	At       time.Time
 	Kind     string
 	Title    string
@@ -175,13 +176,28 @@ type apiClient struct {
 	mu             sync.Mutex
 	traceMu        sync.RWMutex
 	trace          []exchangeLog
+	startedAt      time.Time
+	nextTraceID    int64
 	etags          map[string]string
 	rateLimitUntil time.Time
+}
+
+func (c *apiClient) nextTraceSequence() int64 {
+	c.traceMu.Lock()
+	defer c.traceMu.Unlock()
+	c.nextTraceID++
+	return c.nextTraceID
 }
 
 func (c *apiClient) appendTrace(entry exchangeLog) {
 	c.traceMu.Lock()
 	defer c.traceMu.Unlock()
+	if entry.Sequence == 0 {
+		c.nextTraceID++
+		entry.Sequence = c.nextTraceID
+	} else if entry.Sequence > c.nextTraceID {
+		c.nextTraceID = entry.Sequence
+	}
 	c.trace = append(c.trace, entry)
 	if len(c.trace) > 40 {
 		c.trace = append([]exchangeLog(nil), c.trace[len(c.trace)-40:]...)
@@ -267,7 +283,7 @@ func newAPIClient() (*apiClient, error) {
 	if token == "" {
 		return nil, errors.New("GitHub CLI returned an empty login token")
 	}
-	client := &apiClient{token: token, http: &http.Client{Timeout: 15 * time.Second}, etags: map[string]string{}}
+	client := &apiClient{token: token, http: &http.Client{Timeout: 15 * time.Second}, etags: map[string]string{}, startedAt: time.Now()}
 	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "", nil)
 	return client, nil
 }
@@ -300,7 +316,7 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	}
 	c.mu.Unlock()
 	requestDump := fmt.Sprintf("%s %s\n%s\n\n%s", method, rawURL, formatTraceHeaders(req.Header), formatTraceBody(requestBody))
-	entry := exchangeLog{At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
+	entry := exchangeLog{Sequence: c.nextTraceSequence(), At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
 	if time.Now().Before(pauseUntil) {
 		err = fmt.Errorf("GitHub API rate limit reached; requests paused until %s", pauseUntil.Local().Format("15:04:05"))
 		entry.Err = err.Error()
@@ -2158,10 +2174,17 @@ func (m model) visibleRepos() []*repository {
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if m.focus == 0 {
-			pi, pj := overviewRepoPriority(*out[i]), overviewRepoPriority(*out[j])
-			if pi != pj {
-				return pi < pj
+			a, b := parseTime(out[i].PushedAt), parseTime(out[j].PushedAt)
+			if !a.Equal(b) {
+				if a.IsZero() {
+					return false
+				}
+				if b.IsZero() {
+					return true
+				}
+				return a.After(b)
 			}
+			return out[i].FullName < out[j].FullName
 		}
 		a, b := latestRepoDate(*out[i]), latestRepoDate(*out[j])
 		if !a.Equal(b) {
@@ -2881,9 +2904,9 @@ func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) st
 	return strconv.Itoa(repo.BaselineCommitCount)
 }
 
-func overviewColumnWidths(w int) (nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW int) {
-	runningW, queuedW, latestW, issuesW, branchesW, prsW = 7, 6, 18, 6, 6, 5
-	fixed := runningW + queuedW + latestW + issuesW + branchesW + prsW + 6
+func overviewColumnWidths(w int) (nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW int) {
+	pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW = 10, 7, 6, 18, 6, 6, 5
+	fixed := pushW + runningW + queuedW + latestW + issuesW + branchesW + prsW + 7
 	nameW = max(10, w-fixed)
 	return
 }
@@ -3035,10 +3058,10 @@ func latestWorkflowStyle(repo *repository) lipgloss.Style {
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
 	now := time.Now()
-	if w < 70 {
+	if w < 75 {
 		rows := []string{
-			mutedStyle.Render(fit("REPOSITORY  RUN  QUEUED", w)),
-			mutedStyle.Render(fit("LAST CI  ISSUES  BRANCHES  PR", w)),
+			mutedStyle.Render(fit("REPOSITORY · LAST PUSH", w)),
+			mutedStyle.Render(fit("RUN QUEUED LAST CI ISSUES BRANCH PR", w)),
 		}
 		if len(repos) == 0 {
 			message := "Waiting for GitHub snapshot…"
@@ -3056,10 +3079,13 @@ func (m model) renderAttentionRows(w, h int) []string {
 			issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 			branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 			prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
-			nameW := max(8, w-16)
-			first := overviewRepoNameStyle(repo).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
-				" " + numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued)
-			second := latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
+			push := "—"
+			if !parseTime(repo.PushedAt).IsZero() {
+				push = shortAge(repo.PushedAt) + " ago"
+			}
+			first := overviewRepoNameStyle(repo).Render(m.repoLabel(repo)) + mutedStyle.Render(" · PUSH "+push)
+			second := numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued) +
+				" " + latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
 				" " + numberStyle.Render("I:"+issues) +
 				" " + branchDataStyle.Render("B:"+branches) +
 				" " + numberStyle.Render("PR:"+prs)
@@ -3075,12 +3101,12 @@ func (m model) renderAttentionRows(w, h int) []string {
 		return rows[:min(len(rows), h)]
 	}
 
-	nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(w)
-	widths := []int{nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
-	headers := []string{"REPOSITORY", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR"}
+	nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(w)
+	widths := []int{nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
+	headers := []string{"REPOSITORY", "LAST PUSH", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR"}
 	cells := make([]string, len(headers))
 	for i := range headers {
-		cells[i] = overviewColumnCell(headers[i], widths[i], i > 0)
+		cells[i] = overviewColumnCell(headers[i], widths[i], false)
 	}
 	rows := []string{mutedStyle.Render(fit(strings.Join(cells, " "), w))}
 	if len(repos) == 0 {
@@ -3099,18 +3125,23 @@ func (m model) renderAttentionRows(w, h int) []string {
 		issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
 		branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
 		prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
-		values := []string{m.repoLabel(repo), running, queued, latestWorkflowLabel(repo, now), issues, branches, prs}
+		push := "—"
+		if !parseTime(repo.PushedAt).IsZero() {
+			push = shortAge(repo.PushedAt) + " ago"
+		}
+		values := []string{m.repoLabel(repo), push, running, queued, latestWorkflowLabel(repo, now), issues, branches, prs}
 		lineCells := make([]string, len(values))
 		for j := range values {
-			lineCells[j] = overviewColumnCell(values[j], widths[j], j > 0)
+			lineCells[j] = overviewColumnCell(values[j], widths[j], false)
 		}
 		line := overviewRepoNameStyle(repo).Render(lineCells[0]) + " " +
-			numberStyle.Render(lineCells[1]) + " " +
-			branchDataStyle.Render(lineCells[2]) + " " +
-			latestWorkflowStyle(repo).Render(lineCells[3]) + " " +
-			numberStyle.Render(lineCells[4]) + " " +
-			branchDataStyle.Render(lineCells[5]) + " " +
-			numberStyle.Render(lineCells[6])
+			timeStyle.Render(lineCells[1]) + " " +
+			numberStyle.Render(lineCells[2]) + " " +
+			branchDataStyle.Render(lineCells[3]) + " " +
+			latestWorkflowStyle(repo).Render(lineCells[4]) + " " +
+			numberStyle.Render(lineCells[5]) + " " +
+			branchDataStyle.Render(lineCells[6]) + " " +
+			numberStyle.Render(lineCells[7])
 		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
@@ -3244,14 +3275,14 @@ func (m model) overviewView() string {
 	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
 	trace := ""
 	if h >= 18 {
-		trace = m.renderTracePanel(w, min(6, max(2, h/6)))
+		trace = m.renderTracePanel(w, min(max(6, h/3), max(4, h-18)))
 	}
 	summary := ""
 	if h >= 14 {
 		summary = m.renderOverviewSummary()
 	}
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
-	health := box("REPOSITORY OVERVIEW · RUNNING / QUEUED CI · LAST CI · ISSUES · BRANCHES · PRS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	health := box("REPOSITORY OVERVIEW · LAST PUSH · RUNNING / QUEUED CI · LAST CI · ISSUES · BRANCHES · PRS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
 	if summary == "" && trace == "" {
 		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, footer)
 	}
@@ -4857,7 +4888,7 @@ func (m model) renderTracePanel(w, h int) string {
 		entries = m.api.traceSnapshot()
 	}
 	selected := max(0, min(len(entries)-1, len(entries)-1-m.traceSelected))
-	leftW := max(12, w*30/100)
+	leftW := max(20, w*42/100)
 	rightW := w - leftW
 	if rightW < 16 {
 		leftW, rightW = w/2, w-w/2
@@ -4874,7 +4905,7 @@ func (m model) renderTracePanel(w, h int) string {
 		if entry.Err != "" {
 			label += " ERROR"
 		}
-		line := mutedStyle.Render(stamp+" ") + titleStyle.Render(label) + " " + fit(entry.Title, max(1, leftW-18))
+		line := mutedStyle.Render(fmt.Sprintf("#%04d %s ", entry.Sequence, stamp)) + titleStyle.Render(label) + " " + fit(entry.Title, max(1, leftW-26))
 		if i == selected {
 			line = selectStyle.Render(ansi.Strip(line))
 		}
@@ -4886,7 +4917,19 @@ func (m model) renderTracePanel(w, h int) string {
 	for len(leftRows) < h-2 {
 		leftRows = append(leftRows, "")
 	}
-	left := box("RECENT EXECUTIONS", leftRows, leftW, h, false)
+	sessionAge := "unknown"
+	if m.api != nil && !m.api.startedAt.IsZero() {
+		d := time.Since(m.api.startedAt)
+		if d < 0 {
+			d = 0
+		}
+		sessionAge = fmt.Sprintf("%02d:%02d:%02d", int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60)
+	}
+	lastSequence := int64(0)
+	if len(entries) > 0 {
+		lastSequence = entries[len(entries)-1].Sequence
+	}
+	left := box(fmt.Sprintf("REQUESTS · SESSION %s · #%04d", sessionAge, lastSequence), leftRows, leftW, h, false)
 
 	var detail []string
 	if len(entries) == 0 {
@@ -4975,7 +5018,7 @@ func (m model) helpView() string {
 		"  QUEUED               Workflow is waiting for a runner",
 		"  FAILED               Workflow completed with a failure in the last 24h",
 		"  Space                Fetch only the active tab (or current logs)",
-		"  , / .                Select previous / next execution in the bottom trace",
+		"  , / .                Select previous / next request; each request has a session sequence number",
 		"  [ / ]                Scroll the full request / response on the right",
 		"  r / R / C            No network action; Space is the only refresh trigger",
 		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
@@ -4983,7 +5026,7 @@ func (m model) helpView() string {
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview rows show running/queued Actions, latest CI state and age, open issues, branches, and open PRs.",
+		"  Overview rows show last-push age, running/queued Actions, latest CI state and age, open issues, branches, and open PRs.",
 		"  Overview batches repository totals 100 per GraphQL request; it does not fetch PR, branch, or commit lists.",
 		"  Each repository gets one latest-100 Actions sample; truncated histories use exact in_progress and queued total_count filters.",
 		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",

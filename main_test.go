@@ -703,7 +703,7 @@ func TestRepositoryPortfolioGroupsByCIAndPushRecency(t *testing.T) {
 func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, cursor: 0, repos: []repository{{
-		FullName: "acme/api", Name: "api", OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+		FullName: "acme/api", Name: "api", PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339), OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
 		Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
@@ -716,8 +716,8 @@ func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 			t.Errorf("Overview panel missing %q: %s", want, view)
 		}
 	}
-	if strings.Contains(view, "LAST PUSH") {
-		t.Errorf("Overview should prioritize the requested status metrics: %s", view)
+	if !strings.Contains(view, "LAST PUSH") || !strings.Contains(view, "2h ago") {
+		t.Errorf("Overview must show last-push label and age: %s", view)
 	}
 }
 
@@ -1184,7 +1184,7 @@ func TestBaselineActivityLabels(t *testing.T) {
 func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, activityBaseline: now.Add(-time.Hour), repos: []repository{{
-		FullName: "acme/private-api", Name: "private-api", Private: true,
+		FullName: "acme/private-api", Name: "private-api", Private: true, PushedAt: now.Add(-3 * time.Hour).Format(time.RFC3339),
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
@@ -1198,7 +1198,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
 	}
-	for _, unwanted := range []string{"LAST PUSH", "SINCE MARK", "COMMITS"} {
+	for _, unwanted := range []string{"SINCE MARK", "COMMITS"} {
 		if strings.Contains(view, unwanted) {
 			t.Errorf("Overview still displays removed signal %q:\n%s", unwanted, view)
 		}
@@ -1264,25 +1264,27 @@ func TestOverviewRefreshStartsOneSnapshotCommand(t *testing.T) {
 }
 
 func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
-	nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(160)
-	widths := []int{nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
+	nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(160)
+	widths := []int{nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
 	header := strings.Join([]string{
 		overviewColumnCell("REPOSITORY", widths[0], false),
-		overviewColumnCell("RUNNING", widths[1], true),
-		overviewColumnCell("QUEUED", widths[2], true),
-		overviewColumnCell("LAST CI", widths[3], false),
-		overviewColumnCell("ISSUES", widths[4], true),
-		overviewColumnCell("BRANCH", widths[5], true),
-		overviewColumnCell("PR", widths[6], true),
+		overviewColumnCell("LAST PUSH", widths[1], false),
+		overviewColumnCell("RUNNING", widths[2], false),
+		overviewColumnCell("QUEUED", widths[3], false),
+		overviewColumnCell("LAST CI", widths[4], false),
+		overviewColumnCell("ISSUES", widths[5], false),
+		overviewColumnCell("BRANCH", widths[6], false),
+		overviewColumnCell("PR", widths[7], false),
 	}, " ")
 	row := strings.Join([]string{
 		overviewColumnCell("remote-vault-contract界", widths[0], false),
-		overviewColumnCell("12", widths[1], true),
-		overviewColumnCell("3", widths[2], true),
-		overviewColumnCell("FAILURE 2h", widths[3], false),
-		overviewColumnCell("100", widths[4], true),
-		overviewColumnCell("31", widths[5], true),
-		overviewColumnCell("13", widths[6], true),
+		overviewColumnCell("2h ago", widths[1], false),
+		overviewColumnCell("12", widths[2], false),
+		overviewColumnCell("3", widths[3], false),
+		overviewColumnCell("FAILURE 2h", widths[4], false),
+		overviewColumnCell("100", widths[5], false),
+		overviewColumnCell("31", widths[6], false),
+		overviewColumnCell("13", widths[7], false),
 	}, " ")
 	if lipgloss.Width(header) != lipgloss.Width(row) {
 		t.Fatalf("header display width %d != row display width %d", lipgloss.Width(header), lipgloss.Width(row))
@@ -1291,6 +1293,23 @@ func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
 		if got := lipgloss.Width(overviewColumnCell("界", width, false)); got != width {
 			t.Fatalf("column %d display width = %d, want %d", i, got, width)
 		}
+	}
+}
+
+func TestOverviewRowsSortByLastPushNotCISeverity(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{focus: 0, repos: []repository{
+		{FullName: "acme/older", PushedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), LatestWorkflowRunKnown: true, LatestWorkflowRun: run{Status: "completed", Conclusion: "failure"}},
+		{FullName: "acme/newest", PushedAt: now.Add(-time.Hour).Format(time.RFC3339), LatestWorkflowRunKnown: true, LatestWorkflowRun: run{Status: "completed", Conclusion: "success"}},
+		{FullName: "acme/unknown"},
+	}}
+	got := m.visibleRepos()
+	if len(got) != 3 || got[0].FullName != "acme/newest" || got[1].FullName != "acme/older" || got[2].FullName != "acme/unknown" {
+		gotNames := make([]string, 0, len(got))
+		for _, repo := range got {
+			gotNames = append(gotNames, repo.FullName)
+		}
+		t.Fatalf("Overview sort order = %v, want newest push, older push, missing timestamp", gotNames)
 	}
 }
 
@@ -1385,7 +1404,7 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	}
 }
 
-func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
+func TestOverviewSortsByLastPushAge(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{focus: 0, repos: []repository{
 		{FullName: "acme/healthy", Name: "healthy", PushedAt: now.Format(time.RFC3339),
@@ -1404,7 +1423,7 @@ func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
 		{FullName: "acme/unknown", Name: "unknown", PushedAt: now.Add(-30 * time.Hour).Format(time.RFC3339)},
 	}}
 	rows := m.visibleRepos()
-	want := []string{"failed", "running", "queued", "unknown", "healthy"}
+	want := []string{"healthy", "queued", "running", "failed", "unknown"}
 	for i, name := range want {
 		if rows[i].Name != name {
 			t.Fatalf("Overview row %d = %q, want %q", i, rows[i].Name, name)
