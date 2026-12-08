@@ -3058,10 +3058,10 @@ func latestWorkflowStyle(repo *repository) lipgloss.Style {
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
 	now := time.Now()
-	if w < 82 {
+	if w < 75 {
 		rows := []string{
 			mutedStyle.Render(fit("REPOSITORY · LAST PUSH", w)),
-			mutedStyle.Render(fit("RUN QUEUE LAST CI ISSUES BRANCH PR", w)),
+			mutedStyle.Render(fit("RUN QUEUED LAST CI ISSUES BRANCH PR", w)),
 		}
 		if len(repos) == 0 {
 			message := "Waiting for GitHub snapshot…"
