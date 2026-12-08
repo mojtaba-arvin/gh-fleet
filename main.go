@@ -182,6 +182,13 @@ type apiClient struct {
 	rateLimitUntil time.Time
 }
 
+func (c *apiClient) nextTraceSequence() int64 {
+	c.traceMu.Lock()
+	defer c.traceMu.Unlock()
+	c.nextTraceID++
+	return c.nextTraceID
+}
+
 func (c *apiClient) appendTrace(entry exchangeLog) {
 	c.traceMu.Lock()
 	defer c.traceMu.Unlock()
@@ -309,7 +316,7 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	}
 	c.mu.Unlock()
 	requestDump := fmt.Sprintf("%s %s\n%s\n\n%s", method, rawURL, formatTraceHeaders(req.Header), formatTraceBody(requestBody))
-	entry := exchangeLog{At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
+	entry := exchangeLog{Sequence: c.nextTraceSequence(), At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
 	if time.Now().Before(pauseUntil) {
 		err = fmt.Errorf("GitHub API rate limit reached; requests paused until %s", pauseUntil.Local().Format("15:04:05"))
 		entry.Err = err.Error()
