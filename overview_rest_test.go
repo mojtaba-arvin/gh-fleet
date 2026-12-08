@@ -540,3 +540,55 @@ func TestRepositoryWithoutWorkflowFilesSkipsActionsEndpoints(t *testing.T) {
 	}
 }
 
+
+func TestAdaptiveActionsPollingIntervals(t *testing.T) {
+	now := time.Now()
+	oldPush := now.Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	base := repository{
+		CIKnown: true, HasCI: true, WorkflowCount: 1, PushedAt: oldPush,
+		ActionsLastProbeAt: now.Add(-time.Hour), ActionsLastProbePushAt: oldPush,
+		OverviewLatestCheck: run{Status: "completed", UpdatedAt: now.Add(-20 * 24 * time.Hour).UTC().Format(time.RFC3339)},
+	}
+	if shouldRefreshOverviewActions(base, now) {
+		t.Fatal("dormant repository was polled before its seven-day interval")
+	}
+	base.ActionsLastProbeAt = now.Add(-8 * 24 * time.Hour)
+	if !shouldRefreshOverviewActions(base, now) {
+		t.Fatal("dormant repository was not eligible after seven days")
+	}
+
+	recent := base
+	recent.PushedAt = now.Add(-24 * time.Hour).UTC().Format(time.RFC3339)
+	recent.ActionsLastProbePushAt = recent.PushedAt
+	recent.ActionsLastProbeAt = now.Add(-4 * time.Minute)
+	if shouldRefreshOverviewActions(recent, now) {
+		t.Fatal("recently pushed repository was polled before five minutes")
+	}
+	recent.ActionsLastProbeAt = now.Add(-6 * time.Minute)
+	if !shouldRefreshOverviewActions(recent, now) {
+		t.Fatal("recently pushed repository was not polled after five minutes")
+	}
+
+	active := base
+	active.RunningWorkflowCountKnown = true
+	active.RunningWorkflowCount = 1
+	active.ActionsLastProbeAt = now.Add(-30 * time.Second)
+	if shouldRefreshOverviewActions(active, now) {
+		t.Fatal("active workflow was polled more than once per minute")
+	}
+	active.ActionsLastProbeAt = now.Add(-61 * time.Second)
+	if !shouldRefreshOverviewActions(active, now) {
+		t.Fatal("active workflow was not polled after one minute")
+	}
+
+	changed := base
+	changed.PushedAt = now.UTC().Format(time.RFC3339)
+	if !shouldRefreshOverviewActions(changed, now) {
+		t.Fatal("new push did not trigger an immediate CI probe")
+	}
+	noCI := base
+	noCI.HasCI = false
+	if shouldRefreshOverviewActions(noCI, now) {
+		t.Fatal("repository without workflow files was polled")
+	}
+}
