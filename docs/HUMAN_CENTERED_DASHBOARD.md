@@ -80,9 +80,9 @@ A missing request, permission failure, or stale cache must never be rendered as 
 
 ### Repository table
 
-At terminal widths of 94 columns and above, show one row per repository with columns for repository, last push, running, queued, last CI, issues, branches, and PRs. Render workflow counts as labeled values (for example, `8 RUNNING` and `4 QUEUED`) with vertical separators. Use blue for active runs, amber for queued runs, red only for explicit failures/conflicts, green for success, and neutral text for ordinary counts and metadata. At narrower widths, use two compact lines per repository so all seven signals remain visible; do not silently truncate the rightmost columns.
+At terminal widths of 94 columns and above, show one row per repository with columns for repository, last push, running, queued, last CI, issues, branches, and PRs. Render workflow counts as labeled values (for example, `8 RUNNING` and `4 QUEUED`) with vertical separators. Use orange for RUNNING, purple for QUEUED, green for LAST PUSH up to 30 minutes, red for LAST PUSH over 30 minutes through 7 days, and gray after 7 days. Private repository names are gray. A public repository name is orange when its last push is over 30 minutes and no more than 7 days old and both known workflow counts are zero. Zero RUNNING and QUEUED counts are shown as `-`; zero ISSUES and PR are red; positive PR is orange; exactly one BRANCH is green and more than one is red. At narrower widths, use two compact lines per repository so all seven signals remain visible; do not silently truncate the rightmost columns.
 
-The latest CI cell shows the latest workflow's actual status or conclusion and its age. Examples include `FAILURE 2h`, `SUCCESS 15m`, `IN_PROGRESS 4m`, `QUEUED 1m`, and `NO RUN`. A stale last-known value carries an explicit `*` marker. A value that was never fetched is shown as `?` or `UNAVAILABLE`, never as zero.
+The latest CI cell shows the latest workflow's actual status or conclusion and its age. Examples include `FAILURE 2h`, `SUCCESS 15m`, `IN_PROGRESS 4m`, `QUEUED 1m`, and `NO RUN`. Last-known values are shown without a trailing marker. A value that was never fetched is shown as `?` or `UNAVAILABLE`, never as zero.
 
 ### Data and freshness
 
@@ -134,7 +134,7 @@ The selected row must be visually obvious. The footer shows only actions relevan
 - A useful one-column layout must work at 80 columns; below that, preserve labels and status while progressively hiding secondary metadata.
 - Use concise plain-language labels, aligned columns, whitespace, and restrained separators.
 - Color reinforces text labels; color is never the only status channel.
-- Red is reserved for explicit failure/conflict, amber for queued/waiting work, blue/cyan for running work, green for confirmed success. Repository timestamps and ordinary numeric metadata remain neutral.
+- In the repository inventory, orange denotes running work or an idle public repository whose last push is 30 minutes to 7 days old; purple denotes queued work; green denotes a last push within 30 minutes or exactly one branch; red denotes a last push older than 30 minutes through 7 days, zero issues/PRs, or more than one branch; gray denotes private repository names and last pushes older than 7 days.
 - No large decorative charts or ASCII art on the overview.
 - Animations are not part of the first human-centered redesign. Essential content is static and immediately readable. If transition feedback is added later, it must be brief, visible-only, and disabled by `NO_COLOR` / non-interactive output.
 - Do not run a one-second animation/render timer while idle. Refresh scheduling should follow data-source cadence.
