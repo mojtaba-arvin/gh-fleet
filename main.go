@@ -3157,6 +3157,19 @@ func overviewWorkflowDisplay(value, label string, style lipgloss.Style) string {
 	return style.Render(value)
 }
 
+func overviewWorkflowValueStyle(value string, active lipgloss.Style) lipgloss.Style {
+	switch value {
+	case "ERR":
+		return badStyle
+	case "?", "-":
+		return mutedStyle
+	}
+	if overviewIsSpinner(value) {
+		return mutedStyle
+	}
+	return active
+}
+
 func overviewWorkflowCompactDisplay(value, prefix string, style lipgloss.Style) string {
 	switch value {
 	case "ERR":
@@ -3461,8 +3474,8 @@ func (m model) renderAttentionRows(w, h int) []string {
 		}
 		line := overviewRepoNameStyle(repo, now).Render(lineCells[0]) + " " +
 			mutedStyle.Render("│") + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(lineCells[1]) + " " +
-			mutedStyle.Render("│") + " " + runningCountStyle.Render(lineCells[2]) + " " +
-			mutedStyle.Render("│") + " " + queuedCountStyle.Render(lineCells[3]) + " " +
+			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(running, runningCountStyle).Render(lineCells[2]) + " " +
+			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(queued, queuedCountStyle).Render(lineCells[3]) + " " +
 			mutedStyle.Render("│") + " " + latestWorkflowStyle(repo).Render(lineCells[4]) + " " +
 			mutedStyle.Render("│") + " " + overviewIssueStyle(repo.Issues, overviewCountsAvailable(repo)).Render(lineCells[5]) + " " +
 			mutedStyle.Render("│") + " " + overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo)).Render(lineCells[6]) + " " +
