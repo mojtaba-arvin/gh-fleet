@@ -57,7 +57,7 @@ type overviewGraphQLRateLimit struct {
 type overviewGraphQLResponse struct {
 	Data struct {
 		RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
-		Viewer struct {
+		Viewer    struct {
 			Login        string `json:"login"`
 			Repositories struct {
 				Nodes []overviewRepoRecord `json:"nodes"`
@@ -481,10 +481,10 @@ func markOverviewWorkflowCountsError(repo repository, err error) repository {
 }
 
 const (
-	overviewActiveCIPollInterval = time.Minute
-	overviewRecentCIPollInterval = 15 * time.Minute
-	overviewRecentPushInterval = 5 * time.Minute
-	overviewWarmRepoPollInterval = time.Hour
+	overviewActiveCIPollInterval    = time.Minute
+	overviewRecentCIPollInterval    = 15 * time.Minute
+	overviewRecentPushInterval      = 5 * time.Minute
+	overviewWarmRepoPollInterval    = time.Hour
 	overviewDormantRepoPollInterval = 7 * 24 * time.Hour
 )
 
