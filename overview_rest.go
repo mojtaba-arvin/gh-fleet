@@ -311,7 +311,9 @@ func countOverviewRunStatuses(runs []run, now time.Time) (running, queued int) {
 	for _, item := range runs {
 		switch item.Status {
 		case "in_progress":
-			if isCurrentRunning(item, now) { running++ }
+			if isCurrentRunning(item, now) {
+				running++
+			}
 		case "queued":
 			queued++
 		}
@@ -324,20 +326,31 @@ func (c *apiClient) fetchOverviewStatusCount(ctx context.Context, fullName, stat
 	if status != "in_progress" {
 		endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=%s&per_page=1", apiRoot, fullName, status)
 		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, key)
-		if err != nil { return 0, time.Time{}, err }
+		if err != nil {
+			return 0, time.Time{}, err
+		}
 		if resp.StatusCode == http.StatusNotModified {
 			resp.Body.Close()
-			if known { return previous, time.Now(), nil }
+			if known {
+				return previous, time.Now(), nil
+			}
 			c.deleteETag(key)
 			resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
-			if err != nil { return 0, time.Time{}, err }
+			if err != nil {
+			return 0, time.Time{}, err
+		}
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp); resp.Body.Close(); return 0, time.Time{}, err
+			err = responseError(resp)
+			resp.Body.Close()
+			return 0, time.Time{}, err
 		}
 		var result overviewRunCount
-		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
-		if err != nil { return 0, time.Time{}, fmt.Errorf("decode %s Actions count for %s: %w", status, fullName, err) }
+		err = json.NewDecoder(resp.Body).Decode(&result)
+		resp.Body.Close()
+		if err != nil {
+			return 0, time.Time{}, fmt.Errorf("decode %s Actions count for %s: %w", status, fullName, err)
+		}
 		return result.TotalCount, time.Now(), nil
 	}
 
@@ -349,17 +362,28 @@ func (c *apiClient) fetchOverviewStatusCount(ctx context.Context, fullName, stat
 	for page := 1; page <= maxPages; page++ {
 		endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=in_progress&per_page=%d&page=%d", apiRoot, fullName, pageSize, page)
 		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil { return 0, time.Time{}, err }
+		if err != nil {
+			return 0, time.Time{}, err
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp); resp.Body.Close(); return 0, time.Time{}, err
+			err = responseError(resp)
+			resp.Body.Close()
+			return 0, time.Time{}, err
 		}
 		var result overviewWorkflowRunsResponse
-		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
-		if err != nil { return 0, time.Time{}, fmt.Errorf("decode in-progress Actions runs for %s: %w", fullName, err) }
-		if page == 1 { reportedTotal = result.TotalCount }
+		err = json.NewDecoder(resp.Body).Decode(&result)
+		resp.Body.Close()
+		if err != nil {
+			return 0, time.Time{}, fmt.Errorf("decode in-progress Actions runs for %s: %w", fullName, err)
+		}
+		if page == 1 {
+			reportedTotal = result.TotalCount
+		}
 		now := time.Now()
 		for _, item := range result.WorkflowRuns {
-			if isCurrentRunning(item, now) { total++ }
+			if isCurrentRunning(item, now) {
+				total++
+			}
 		}
 		if len(result.WorkflowRuns) < pageSize || page*pageSize >= reportedTotal {
 			return total, time.Now(), nil
