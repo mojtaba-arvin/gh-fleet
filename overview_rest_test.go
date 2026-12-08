@@ -251,9 +251,12 @@ func TestOverviewActionsFallbackPaginatesOnlyWhenMoreThanOneHundredRuns(t *testi
 	}
 }
 
-func TestOverviewSummaryKeepsKnownZeroAsLowerBoundWhenSomeRepositoriesAreUnknown(t *testing.T) {
-	if got := overviewActiveRepoLabel(0, 1); got != "0+?" {
-		t.Fatalf("partial zero label=%q, want 0+?", got)
+func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
+	if got := overviewTotalLabel(0, 1); got != "?" {
+		t.Fatalf("partial zero label=%q, want ?", got)
+	}
+	if got := overviewTotalLabel(4, 1); got != "≥4" {
+		t.Fatalf("partial positive label=%q, want ≥4", got)
 	}
 }
 
