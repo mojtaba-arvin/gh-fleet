@@ -1335,7 +1335,6 @@ func TestBaselineActivityUsesExplicitPushFallbackWithoutInventingCommitCounts(t 
 	}
 }
 
-
 func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 40, cursor: 0, repos: []repository{{
@@ -1343,7 +1342,7 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 		Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun: run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		LatestWorkflowRun:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
 		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 	}}}
 	rows := m.renderAttentionRows(38, 6)
@@ -1363,7 +1362,7 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, repos: []repository{{
-		FullName: "acme/api",
+		FullName:            "acme/api",
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
 		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
