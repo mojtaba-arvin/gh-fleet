@@ -2455,6 +2455,8 @@ var (
 	activeStyle     = lipgloss.NewStyle().Foreground(yellow).Bold(true)
 	branchStyle     = lipgloss.NewStyle().Foreground(purple)
 	numberStyle     = lipgloss.NewStyle().Foreground(blue)
+	runningCountStyle = lipgloss.NewStyle().Foreground(blue).Bold(true)
+	queuedCountStyle  = lipgloss.NewStyle().Foreground(yellow).Bold(true)
 	trendStyle      = lipgloss.NewStyle().Foreground(purple)
 	peopleStyle     = lipgloss.NewStyle().Foreground(magenta)
 	branchDataStyle = lipgloss.NewStyle().Foreground(teal)
@@ -2834,19 +2836,55 @@ func overviewTotalLabel(total, incomplete int) string {
 	return strconv.Itoa(total)
 }
 
+func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (total, incomplete int) {
+	for _, repo := range repos {
+		var value int
+		var known bool
+		var fetched time.Time
+		var errText string
+		switch metric {
+		case "running":
+			value, known, fetched, errText = repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError
+		case "queued":
+			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
+		}
+		if !known {
+			incomplete++
+			continue
+		}
+		if value > 0 {
+			total++
+		}
+		if errText != "" || fetched.IsZero() || now.Sub(fetched) > allRefreshInterval {
+			incomplete++
+		}
+	}
+	return total, incomplete
+}
+
+func overviewActiveRepoLabel(total, incomplete int) string {
+	if incomplete > 0 {
+		if total == 0 {
+			return "?"
+		}
+		return fmt.Sprintf("%d+?", total)
+	}
+	return strconv.Itoa(total)
+}
+
 func (m model) renderOverviewSummary() string {
 	now := time.Now()
-	running, runningPartial := overviewMetricTotal(m.repos, "running", now)
-	queued, queuedPartial := overviewMetricTotal(m.repos, "queued", now)
+	runningRepos, runningPartial := overviewActiveRepoTotal(m.repos, "running", now)
+	queuedRepos, queuedPartial := overviewActiveRepoTotal(m.repos, "queued", now)
 	issues, issuesPartial := overviewMetricTotal(m.repos, "issues", now)
 	branches, branchesPartial := overviewMetricTotal(m.repos, "branches", now)
 	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
-	first := fmt.Sprintf("REPOSITORIES %d   ·   RUNNING ACTIONS %s   ·   QUEUED ACTIONS %s",
-		len(m.repos), overviewTotalLabel(running, runningPartial), overviewTotalLabel(queued, queuedPartial))
+	first := fmt.Sprintf("REPOSITORIES %d   ·   RUNNING REPOS %s   ·   QUEUED REPOS %s",
+		len(m.repos), overviewActiveRepoLabel(runningRepos, runningPartial), overviewActiveRepoLabel(queuedRepos, queuedPartial))
 	second := fmt.Sprintf("OPEN ISSUES %s   ·   BRANCHES %s   ·   OPEN PRS %s",
 		overviewTotalLabel(issues, issuesPartial), overviewTotalLabel(branches, branchesPartial), overviewTotalLabel(prs, prsPartial))
 	if m.width > 0 && m.width < 70 {
-		first = fmt.Sprintf("REPOS %d  RUN %s  QUEUED %s", len(m.repos), overviewTotalLabel(running, runningPartial), overviewTotalLabel(queued, queuedPartial))
+		first = fmt.Sprintf("REPOS %d  RUN REPOS %s  QUEUED REPOS %s", len(m.repos), overviewActiveRepoLabel(runningRepos, runningPartial), overviewActiveRepoLabel(queuedRepos, queuedPartial))
 		second = fmt.Sprintf("ISSUES %s  BRANCHES %s  PRS %s", overviewTotalLabel(issues, issuesPartial), overviewTotalLabel(branches, branchesPartial), overviewTotalLabel(prs, prsPartial))
 	}
 	if m.agentEventsPath != "" {
@@ -2905,8 +2943,8 @@ func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) st
 }
 
 func overviewColumnWidths(w int) (nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW int) {
-	pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW = 10, 7, 6, 18, 6, 6, 5
-	fixed := pushW + runningW + queuedW + latestW + issuesW + branchesW + prsW + 7
+	pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW = 10, 10, 10, 16, 6, 6, 5
+	fixed := pushW + runningW + queuedW + latestW + issuesW + branchesW + prsW + 21
 	nameW = max(10, w-fixed)
 	return
 }
@@ -3058,10 +3096,10 @@ func latestWorkflowStyle(repo *repository) lipgloss.Style {
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
 	now := time.Now()
-	if w < 75 {
+	if w < 94 {
 		rows := []string{
 			mutedStyle.Render(fit("REPOSITORY · LAST PUSH", w)),
-			mutedStyle.Render(fit("RUN QUEUED LAST CI ISSUES BRANCH PR", w)),
+			mutedStyle.Render(fit("RUNNING  QUEUED  LAST CI  ISSUES  BRANCH  PR", w)),
 		}
 		if len(repos) == 0 {
 			message := "Waiting for GitHub snapshot…"
@@ -3083,12 +3121,10 @@ func (m model) renderAttentionRows(w, h int) []string {
 			if !parseTime(repo.PushedAt).IsZero() {
 				push = shortAge(repo.PushedAt) + " ago"
 			}
-			first := overviewRepoNameStyle(repo).Render(m.repoLabel(repo)) + mutedStyle.Render(" · PUSH "+push)
-			second := numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued) +
-				" " + latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
-				" " + numberStyle.Render("I:"+issues) +
-				" " + branchDataStyle.Render("B:"+branches) +
-				" " + numberStyle.Render("PR:"+prs)
+			first := overviewRepoNameStyle(repo).Render(m.repoLabel(repo)) + mutedStyle.Render("  "+push)
+			second := runningCountStyle.Render(running+" RUNNING") + "  " + queuedCountStyle.Render(queued+" QUEUED") +
+				"  " + latestWorkflowStyle(repo).Render(latestWorkflowCompactLabel(repo, now)) +
+				"  " + bodyStyle.Render(issues) + "  " + bodyStyle.Render(branches) + "  " + bodyStyle.Render(prs)
 			if i == m.cursor {
 				first = selectedRow(first, w)
 				second = selectedRow(second, w)
@@ -3108,7 +3144,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 	for i := range headers {
 		cells[i] = overviewColumnCell(headers[i], widths[i], false)
 	}
-	rows := []string{mutedStyle.Render(fit(strings.Join(cells, " "), w))}
+	rows := []string{mutedStyle.Render(strings.Join(cells, " │ "))}
 	if len(repos) == 0 {
 		message := "Waiting for the first GitHub repository snapshot…"
 		if len(m.repos) > 0 {
@@ -3122,26 +3158,26 @@ func (m model) renderAttentionRows(w, h int) []string {
 		repo := repos[i]
 		running := overviewCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
 		queued := overviewCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
-		issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
-		branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
-		prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+		issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+		branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+		prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 		push := "—"
 		if !parseTime(repo.PushedAt).IsZero() {
 			push = shortAge(repo.PushedAt) + " ago"
 		}
-		values := []string{m.repoLabel(repo), push, running, queued, latestWorkflowLabel(repo, now), issues, branches, prs}
+		values := []string{m.repoLabel(repo), push, running+" RUNNING", queued+" QUEUED", latestWorkflowLabel(repo, now), issues, branches, prs}
 		lineCells := make([]string, len(values))
 		for j := range values {
 			lineCells[j] = overviewColumnCell(values[j], widths[j], false)
 		}
 		line := overviewRepoNameStyle(repo).Render(lineCells[0]) + " " +
-			timeStyle.Render(lineCells[1]) + " " +
-			numberStyle.Render(lineCells[2]) + " " +
-			branchDataStyle.Render(lineCells[3]) + " " +
-			latestWorkflowStyle(repo).Render(lineCells[4]) + " " +
-			numberStyle.Render(lineCells[5]) + " " +
-			branchDataStyle.Render(lineCells[6]) + " " +
-			numberStyle.Render(lineCells[7])
+			mutedStyle.Render("│") + " " + mutedStyle.Render(lineCells[1]) + " " +
+			mutedStyle.Render("│") + " " + runningCountStyle.Render(lineCells[2]) + " " +
+			mutedStyle.Render("│") + " " + queuedCountStyle.Render(lineCells[3]) + " " +
+			mutedStyle.Render("│") + " " + latestWorkflowStyle(repo).Render(lineCells[4]) + " " +
+			mutedStyle.Render("│") + " " + bodyStyle.Render(lineCells[5]) + " " +
+			mutedStyle.Render("│") + " " + bodyStyle.Render(lineCells[6]) + " " +
+			mutedStyle.Render("│") + " " + bodyStyle.Render(lineCells[7])
 		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
