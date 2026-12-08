@@ -219,16 +219,13 @@ func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, p
 
 	// A 304 validates the previous complete sample. If old cache data lacks one
 	// of the new counters, fetch just that exact counter rather than invent zero.
-	if repo.LatestWorkflowRunError == "" && repo.RunningWorkflowCountKnown && repo.QueuedWorkflowCountKnown &&
-		repo.RunningWorkflowError == "" && repo.QueuedWorkflowError == "" &&
-		!repo.RunningWorkflowFetchedAt.IsZero() && !repo.QueuedWorkflowFetchedAt.IsZero() {
-		return repo
-	}
-	if repo.LatestWorkflowRunError != "" || !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown {
-		// If the 100-run sample was complete, applyLatestAndSampleCounts already
-		// set both exact counts. Otherwise this fills any missing exact counters.
-		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowError != "" {
-			count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
+	if repo.LatestWorkflowRunError != "" {
+		// The latest-run endpoint failed. Keep the last known counters but mark
+		// them stale; only fetch a filtered count if no cached value exists.
+		if repo.RunningWorkflowCountKnown {
+			repo.RunningWorkflowError = repo.LatestWorkflowRunError
+		} else {
+			count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", 0, false)
 			if countErr != nil {
 				repo.RunningWorkflowError = countErr.Error()
 			} else {
@@ -236,14 +233,41 @@ func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, p
 				repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = fetched, ""
 			}
 		}
-		if !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowError != "" {
-			count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "queued", repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown)
+		if repo.QueuedWorkflowCountKnown {
+			repo.QueuedWorkflowError = repo.LatestWorkflowRunError
+		} else {
+			count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "queued", 0, false)
 			if countErr != nil {
 				repo.QueuedWorkflowError = countErr.Error()
 			} else {
 				repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = count, true
 				repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = fetched, ""
 			}
+		}
+		return repo
+	}
+	if repo.RunningWorkflowCountKnown && repo.QueuedWorkflowCountKnown &&
+		repo.RunningWorkflowError == "" && repo.QueuedWorkflowError == "" {
+		return repo
+	}
+	// The 100-run sample was truncated, or the cache lacked a count. Fetch
+	// only the exact status counters needed; never present sample sizes as totals.
+	if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowError != "" {
+		count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
+		if countErr != nil {
+			repo.RunningWorkflowError = countErr.Error()
+		} else {
+			repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = count, true
+			repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = fetched, ""
+		}
+	}
+	if !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowError != "" {
+		count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "queued", repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown)
+		if countErr != nil {
+			repo.QueuedWorkflowError = countErr.Error()
+		} else {
+			repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = count, true
+			repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = fetched, ""
 		}
 	}
 	return repo
