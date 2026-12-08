@@ -31,8 +31,8 @@ func overviewDiscoveryPayload(nodes string, hasNext bool, cursor string) string 
 }
 
 func overviewDiscoveryNode(name string) string {
-	return fmt.Sprintf(`{"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`,
-		"acme/"+name, name, "https://github.com/acme/"+name)
+	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`,
+		"node-"+name, "acme/"+name, name, "https://github.com/acme/"+name)
 }
 
 func overviewBatchPayload(aliasCount, firstIndex int, runningAge time.Duration) string {
@@ -76,7 +76,7 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 				if i > 0 {
 					nodes.WriteByte(',')
 				}
-				fmt.Fprintf(&nodes, `{"nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`, i, i, i)
+				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`, i, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
@@ -121,7 +121,7 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 }
 
 func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
-	repos := []repository{{FullName: "acme/api"}, {FullName: "acme/web"}, {FullName: "acme/worker"}}
+	repos := []repository{{FullName: "acme/api", GraphQLID: "gid-api"}, {FullName: "acme/web", GraphQLID: "gid-web"}, {FullName: "acme/worker", GraphQLID: "gid-worker"}}
 	query, err := buildOverviewBatchQuery(repos)
 	if err != nil {
 		t.Fatal(err)
