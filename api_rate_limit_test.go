@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -176,5 +177,66 @@ func TestGraphQLRateLimitErrorsOpenCooldown(t *testing.T) {
 	client.pauseForGraphQLFailure("You have exceeded the GraphQL API rate limit")
 	if !client.requestPaused() {
 		t.Fatal("GraphQL rate-limit error did not open the shared cooldown")
+	}
+}
+
+func TestSharedClientCapsConcurrentGitHubRequests(t *testing.T) {
+	var current, maximum atomic.Int32
+	started := make(chan struct{}, 8)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		active := current.Add(1)
+		for {
+			old := maximum.Load()
+			if active <= old || maximum.CompareAndSwap(old, active) {
+				break
+			}
+		}
+		started <- struct{}{}
+		<-release
+		current.Add(-1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := &apiClient{token: "test", http: server.Client(), etags: map[string]string{}}
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			resp, err := client.request(context.Background(), http.MethodGet,
+				fmt.Sprintf("%s/%d", server.URL, i), nil, "")
+			if err == nil {
+				resp.Body.Close()
+			}
+			errs <- err
+		}(i)
+	}
+	for i := 0; i < maxConcurrentGitHubRequests; i++ {
+		select {
+		case <-started:
+		case <-time.After(3 * time.Second):
+			close(release)
+			t.Fatal("did not admit four concurrent requests")
+		}
+	}
+	select {
+	case <-started:
+		close(release)
+		t.Fatal("shared client admitted more than four concurrent requests")
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := maximum.Load(); got > maxConcurrentGitHubRequests {
+		t.Fatalf("maximum concurrency=%d, want <=%d", got, maxConcurrentGitHubRequests)
 	}
 }
