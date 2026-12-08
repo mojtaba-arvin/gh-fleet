@@ -103,6 +103,7 @@ type run struct {
 
 type repository struct {
 	FullName                     string               `json:"full_name"`
+	GraphQLID                    string               `json:"graphql_id,omitempty"`
 	Name                         string               `json:"name"`
 	WorkflowCount                int                  `json:"workflow_count,omitempty"`
 	HasCI                        bool                 `json:"has_ci"`
