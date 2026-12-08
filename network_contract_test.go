@@ -155,7 +155,7 @@ func TestRepositoryBaselineKeepsSnapshotWhenOneHistoryFieldFails(t *testing.T) {
 		etags: map[string]string{},
 	}
 
-	_, repos, err := client.fetchRepositories(context.Background(), baseline)
+	_, repos, err := client.fetchRepositories(context.Background(), baseline, nil)
 	if err != nil {
 		t.Fatalf("partial history error must not discard repository snapshot: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestRepositoryBaselineHandlesMissingHistoryAndDefaultBranch(t *testing.T) {
 		})},
 		etags: map[string]string{},
 	}
-	_, repos, err := client.fetchRepositories(context.Background(), baseline)
+	_, repos, err := client.fetchRepositories(context.Background(), baseline, nil)
 	if err != nil {
 		t.Fatalf("fetchRepositories: %v", err)
 	}
