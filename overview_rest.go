@@ -288,7 +288,7 @@ func (c *apiClient) applyLatestAndSampleCounts(fullName string, repo *repository
 	}
 	repo.ActionsSampleComplete = result.TotalCount <= len(result.WorkflowRuns)
 	if repo.ActionsSampleComplete {
-		running, queued := countOverviewRunStatuses(result.WorkflowRuns)
+		running, queued := countOverviewRunStatuses(result.WorkflowRuns, now)
 		repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
 		repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
 		repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
@@ -301,11 +301,11 @@ func (c *apiClient) applyLatestAndSampleCounts(fullName string, repo *repository
 	repo.QueuedWorkflowError = "workflow run sample truncated; exact count required"
 }
 
-func countOverviewRunStatuses(runs []run) (running, queued int) {
+func countOverviewRunStatuses(runs []run, now time.Time) (running, queued int) {
 	for _, item := range runs {
 		switch item.Status {
 		case "in_progress":
-			running++
+			if isCurrentRunning(item, now) { running++ }
 		case "queued":
 			queued++
 		}
@@ -315,34 +315,51 @@ func countOverviewRunStatuses(runs []run) (running, queued int) {
 
 func (c *apiClient) fetchOverviewStatusCount(ctx context.Context, fullName, status string, previous int, known bool) (int, time.Time, error) {
 	key := "overview-actions-" + status + ":" + fullName
-	endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=%s&per_page=1", apiRoot, fullName, status)
-	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, key)
-	if err != nil {
-		return 0, time.Time{}, err
-	}
-	if resp.StatusCode == http.StatusNotModified {
-		resp.Body.Close()
-		if known {
-			return previous, time.Now(), nil
+	if status != "in_progress" {
+		endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=%s&per_page=1", apiRoot, fullName, status)
+		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, key)
+		if err != nil { return 0, time.Time{}, err }
+		if resp.StatusCode == http.StatusNotModified {
+			resp.Body.Close()
+			if known { return previous, time.Now(), nil }
+			c.deleteETag(key)
+			resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
+			if err != nil { return 0, time.Time{}, err }
 		}
-		c.deleteETag(key)
-		resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil {
-			return 0, time.Time{}, err
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			err = responseError(resp); resp.Body.Close(); return 0, time.Time{}, err
+		}
+		var result overviewRunCount
+		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
+		if err != nil { return 0, time.Time{}, fmt.Errorf("decode %s Actions count for %s: %w", status, fullName, err) }
+		return result.TotalCount, time.Now(), nil
+	}
+
+	// GitHub's status=in_progress total_count includes runs that can remain
+	// stuck for many hours. Count only runs whose start time is within the
+	// live-running window, paging the complete filtered result when necessary.
+	const pageSize, maxPages = 100, 10
+	total, reportedTotal := 0, 0
+	for page := 1; page <= maxPages; page++ {
+		endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=in_progress&per_page=%d&page=%d", apiRoot, fullName, pageSize, page)
+		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if err != nil { return 0, time.Time{}, err }
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			err = responseError(resp); resp.Body.Close(); return 0, time.Time{}, err
+		}
+		var result overviewWorkflowRunsResponse
+		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
+		if err != nil { return 0, time.Time{}, fmt.Errorf("decode in-progress Actions runs for %s: %w", fullName, err) }
+		if page == 1 { reportedTotal = result.TotalCount }
+		now := time.Now()
+		for _, item := range result.WorkflowRuns {
+			if isCurrentRunning(item, now) { total++ }
+		}
+		if len(result.WorkflowRuns) < pageSize || page*pageSize >= reportedTotal {
+			return total, time.Now(), nil
 		}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err = responseError(resp)
-		resp.Body.Close()
-		return 0, time.Time{}, err
-	}
-	var result overviewRunCount
-	err = json.NewDecoder(resp.Body).Decode(&result)
-	resp.Body.Close()
-	if err != nil {
-		return 0, time.Time{}, fmt.Errorf("decode %s Actions count for %s: %w", status, fullName, err)
-	}
-	return result.TotalCount, time.Now(), nil
+	return 0, time.Time{}, fmt.Errorf("in-progress Actions sample for %s exceeds %d runs; refusing to report a partial running count", fullName, pageSize*maxPages)
 }
 
 func (c *apiClient) deleteETag(key string) {
