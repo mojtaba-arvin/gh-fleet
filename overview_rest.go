@@ -65,19 +65,19 @@ type overviewGraphQLResponse struct {
 }
 
 type overviewRepoRecord struct {
-	ID       string `json:"id"`
-	FullName string `json:"nameWithOwner"`
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Private  bool   `json:"isPrivate"`
-	PushedAt string `json:"pushedAt"`
+	ID            string `json:"id"`
+	FullName      string `json:"nameWithOwner"`
+	Name          string `json:"name"`
+	URL           string `json:"url"`
+	Private       bool   `json:"isPrivate"`
+	PushedAt      string `json:"pushedAt"`
 	WorkflowFiles struct {
 		Entries []struct {
 			Name string `json:"name"`
 			Type string `json:"type"`
 		} `json:"entries"`
 	} `json:"object"`
-	Default  struct {
+	Default struct {
 		Name string `json:"name"`
 	} `json:"defaultBranchRef"`
 }
