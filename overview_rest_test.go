@@ -111,8 +111,8 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 1 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 1 {
 			t.Fatalf("repo %s HEAD check counts = %d/%d; want 1/1", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
 		}
-		if !repo.LatestWorkflowRunKnown || repo.LatestWorkflowRun.Name != "CI" || repo.LatestWorkflowRun.Branch != "main" {
-			t.Fatalf("repo %s latest HEAD check = %+v", repo.FullName, repo.LatestWorkflowRun)
+		if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheck.Name != "CI" || repo.OverviewLatestCheck.Branch != "main" {
+			t.Fatalf("repo %s latest HEAD check = %+v", repo.FullName, repo.OverviewLatestCheck)
 		}
 		if i > 0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) {
 			t.Fatal("repositories are not sorted by most recent push")
