@@ -3000,7 +3000,7 @@ func overviewTotalLabel(total, incomplete int) string {
 	return strconv.Itoa(total)
 }
 
-func overviewWorkflowRunTotal(repos []repository, metric string, now time.Time) (total, incomplete int) {
+func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (total, incomplete int) {
 	for _, repo := range repos {
 		var value int
 		var known bool
@@ -3019,34 +3019,29 @@ func overviewWorkflowRunTotal(repos []repository, metric string, now time.Time) 
 			incomplete++
 			continue
 		}
-		total += value
+		if value > 0 {
+			total++
+		}
 	}
 	return total, incomplete
 }
 
-func overviewActiveRepoLabel(total, incomplete int) string {
-	if incomplete > 0 {
-		return fmt.Sprintf("%d+?", total)
-	}
-	return strconv.Itoa(total)
-}
-
 func (m model) renderOverviewSummary() string {
 	now := time.Now()
-	runningRuns, runningIncomplete := overviewWorkflowRunTotal(m.repos, "running", now)
-	queuedRuns, queuedIncomplete := overviewWorkflowRunTotal(m.repos, "queued", now)
+	runningRepos, runningIncomplete := overviewActiveRepoTotal(m.repos, "running", now)
+	queuedRepos, queuedIncomplete := overviewActiveRepoTotal(m.repos, "queued", now)
 	issues, issuesPartial := overviewMetricTotal(m.repos, "issues", now)
 	branches, branchesPartial := overviewMetricTotal(m.repos, "branches", now)
 	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
 	line := strings.Join([]string{
 		titleStyle.Render("REPO") + " " + numberStyle.Render(strconv.Itoa(len(m.repos))),
-		runningCountStyle.Render("R") + " " + runningCountStyle.Render(overviewTotalLabel(runningRuns, runningIncomplete)) + "   " + queuedCountStyle.Render("Q") + " " + queuedCountStyle.Render(overviewTotalLabel(queuedRuns, queuedIncomplete)),
+		runningCountStyle.Render("R-REPOS") + " " + runningCountStyle.Render(overviewTotalLabel(runningRepos, runningIncomplete)) + "   " + queuedCountStyle.Render("Q-REPOS") + " " + queuedCountStyle.Render(overviewTotalLabel(queuedRepos, queuedIncomplete)),
 		titleStyle.Render("ISS") + " " + overviewTotalLabel(issues, issuesPartial),
 		titleStyle.Render("BR") + " " + overviewTotalLabel(branches, branchesPartial),
 		titleStyle.Render("PR") + " " + overviewTotalLabel(prs, prsPartial),
 	}, "   ·   ")
 	if m.width > 0 && m.width < 70 {
-		line = "R" + strconv.Itoa(len(m.repos)) + " · R " + overviewTotalLabel(runningRuns, runningIncomplete) + " Q " + overviewTotalLabel(queuedRuns, queuedIncomplete) + " · I" + overviewTotalLabel(issues, issuesPartial) + " B" + overviewTotalLabel(branches, branchesPartial) + " P" + overviewTotalLabel(prs, prsPartial)
+		line = "R" + strconv.Itoa(len(m.repos)) + " · RR " + overviewTotalLabel(runningRepos, runningIncomplete) + " QR " + overviewTotalLabel(queuedRepos, queuedIncomplete) + " · I" + overviewTotalLabel(issues, issuesPartial) + " B" + overviewTotalLabel(branches, branchesPartial) + " P" + overviewTotalLabel(prs, prsPartial)
 	}
 	if m.overviewLoading {
 		line += "   " + mutedStyle.Render("FETCH "+strconv.Itoa(m.overviewBatchDone)+"/"+strconv.Itoa(m.overviewBatchTotal))
@@ -3612,7 +3607,7 @@ func (m model) overviewView() string {
 		summary = m.renderOverviewSummary()
 	}
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
-	health := box("REPOS · ALL-BRANCH R/Q · HEAD CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	health := box("REPOS · ALL-BRANCH RUNS · HEAD CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
 	if summary == "" && trace == "" {
 		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, footer)
 	}
