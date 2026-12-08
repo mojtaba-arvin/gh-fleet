@@ -102,7 +102,7 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithSelectiveCIQue
 				}
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(metadata)), Request: req}, nil
 			}
-			if !strings.Contains(query, "refs(refPrefix:\\"refs/heads/\\", first:10)") ||
+			if !strings.Contains(query, "refs(refPrefix:\"refs/heads/\", first:10)") ||
 				!strings.Contains(query, "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }") {
 				t.Fatalf("selective CI query omitted bounded branch run fields: %s", query)
 			}
