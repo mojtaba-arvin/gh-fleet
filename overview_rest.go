@@ -884,6 +884,11 @@ func (c *apiClient) fetchOverviewBatchFallback(ctx context.Context, requested []
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	query, err := buildOverviewBatchQuery(requested)
 	if err != nil {
+		for _, repo := range requested {
+			if repo.GraphQLID == "" {
+				return c.fetchOverviewBatchFallback(ctx, requested, fmt.Errorf("GraphQL IDs unavailable after REST discovery: %w", err)), nil
+			}
+		}
 		return nil, err
 	}
 	payload, _ := json.Marshal(map[string]string{"query": query})
