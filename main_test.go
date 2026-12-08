@@ -1248,17 +1248,23 @@ func TestRepoCIReportsUnknownAndStaleSnapshots(t *testing.T) {
 	}
 }
 
-func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
-	for _, want := range []string{"checkSuites(last:10)", "history(first:1,since:$baseline)", "totalCount", "@include(if:$hasBaseline)"} {
+func TestRepositoryMetadataQuerySeparatesBoundedCIAndBaselineData(t *testing.T) {
+	for _, want := range []string{"repositories(first:25", "history(first:1,since:$baseline)", "totalCount", "@include(if:$hasBaseline)"} {
 		if !strings.Contains(repoQuery, want) {
-			t.Fatalf("repository GraphQL query missing %q", want)
+			t.Fatalf("repository metadata query missing %q", want)
 		}
 	}
-	if strings.Contains(repoQuery, "history(first:1,since:$baseline,orderBy:") {
-		t.Fatal("repository GraphQL query uses unsupported Commit.history orderBy argument")
+	if strings.Contains(repoQuery, "checkSuites(") || strings.Contains(repoQuery, "workflowRun {") {
+		t.Fatal("repository metadata query must not load CI details")
 	}
-	if strings.Contains(repoQuery, "checkSuites(last:1)") {
-		t.Fatal("repository GraphQL query still truncates CI to one check suite")
+	ciQuery, err := buildRepositoryCISnapshotQuery([]repository{{FullName: "acme/api", GraphQLID: "gid-api"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"checkSuites(last:5)", "recentHistory: history(first:2)", "checkSuites(last:2)", "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }"} {
+		if !strings.Contains(ciQuery, want) {
+			t.Fatalf("selective CI query missing %q", want)
+		}
 	}
 }
 
