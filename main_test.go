@@ -1334,3 +1334,44 @@ func TestBaselineActivityUsesExplicitPushFallbackWithoutInventingCommitCounts(t 
 		t.Fatalf("no default branch label = %q, want NO DEFAULT BRANCH", got)
 	}
 }
+
+
+func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{width: 40, cursor: 0, repos: []repository{{
+		FullName: "acme/api", Name: "api", OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+		Issues: 17, PRs: 4, BranchN: 9,
+		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		LatestWorkflowRun: run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+	}}}
+	rows := m.renderAttentionRows(38, 6)
+	view := strings.Join(rows, "\\n")
+	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "R:2", "Q:3", "CI:FAIL", "I:17", "B:9", "PR:4"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("compact Overview missing %q:\\n%s", want, view)
+		}
+	}
+	for i, row := range rows {
+		if lipgloss.Width(row) > 38 {
+			t.Errorf("compact Overview row %d has width %d, want <=38: %q", i, lipgloss.Width(row), row)
+		}
+	}
+}
+
+func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{width: 120, repos: []repository{{
+		FullName: "acme/api",
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
+		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
+	}}}
+	summary := m.renderOverviewSummary()
+	for _, want := range []string{"RUNNING ACTIONS 3", "QUEUED ACTIONS ≥0", "OPEN ISSUES 5", "BRANCHES 7", "OPEN PRS 2"} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("Overview summary missing %q: %s", want, summary)
+		}
+	}
+}
