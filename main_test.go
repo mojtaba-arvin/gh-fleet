@@ -1264,25 +1264,27 @@ func TestOverviewRefreshStartsOneSnapshotCommand(t *testing.T) {
 }
 
 func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
-	nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(160)
-	widths := []int{nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
+	nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(160)
+	widths := []int{nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
 	header := strings.Join([]string{
 		overviewColumnCell("REPOSITORY", widths[0], false),
-		overviewColumnCell("RUNNING", widths[1], true),
-		overviewColumnCell("QUEUED", widths[2], true),
-		overviewColumnCell("LAST CI", widths[3], false),
-		overviewColumnCell("ISSUES", widths[4], true),
-		overviewColumnCell("BRANCH", widths[5], true),
-		overviewColumnCell("PR", widths[6], true),
+		overviewColumnCell("LAST PUSH", widths[1], false),
+		overviewColumnCell("RUNNING", widths[2], false),
+		overviewColumnCell("QUEUED", widths[3], false),
+		overviewColumnCell("LAST CI", widths[4], false),
+		overviewColumnCell("ISSUES", widths[5], false),
+		overviewColumnCell("BRANCH", widths[6], false),
+		overviewColumnCell("PR", widths[7], false),
 	}, " ")
 	row := strings.Join([]string{
 		overviewColumnCell("remote-vault-contract界", widths[0], false),
-		overviewColumnCell("12", widths[1], true),
-		overviewColumnCell("3", widths[2], true),
-		overviewColumnCell("FAILURE 2h", widths[3], false),
-		overviewColumnCell("100", widths[4], true),
-		overviewColumnCell("31", widths[5], true),
-		overviewColumnCell("13", widths[6], true),
+		overviewColumnCell("2h ago", widths[1], false),
+		overviewColumnCell("12", widths[2], false),
+		overviewColumnCell("3", widths[3], false),
+		overviewColumnCell("FAILURE 2h", widths[4], false),
+		overviewColumnCell("100", widths[5], false),
+		overviewColumnCell("31", widths[6], false),
+		overviewColumnCell("13", widths[7], false),
 	}, " ")
 	if lipgloss.Width(header) != lipgloss.Width(row) {
 		t.Fatalf("header display width %d != row display width %d", lipgloss.Width(header), lipgloss.Width(row))
