@@ -2454,7 +2454,7 @@ var (
 	badStyle        = lipgloss.NewStyle().Foreground(red).Bold(true)
 	activeStyle     = lipgloss.NewStyle().Foreground(yellow).Bold(true)
 	branchStyle     = lipgloss.NewStyle().Foreground(purple)
-	numberStyle     = lipgloss.NewStyle().Foreground(blue)
+	numberStyle       = lipgloss.NewStyle().Foreground(blue)
 	runningCountStyle = lipgloss.NewStyle().Foreground(blue).Bold(true)
 	queuedCountStyle  = lipgloss.NewStyle().Foreground(yellow).Bold(true)
 	trendStyle      = lipgloss.NewStyle().Foreground(purple)
