@@ -370,82 +370,6 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 	return repo
 }
 
-func overviewCheckSuitesOverflow(detail *overviewRepoDetail) bool {
-	return detail != nil &&
-		detail.Default != nil &&
-		detail.Default.Target != nil &&
-		detail.Default.Target.CheckSuites.Total > len(detail.Default.Target.CheckSuites.Nodes)
-}
-
-func (c *apiClient) fetchOverviewHeadActions(ctx context.Context, fullName, headSHA string) ([]run, error) {
-	parts := strings.SplitN(fullName, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return nil, fmt.Errorf("invalid repository name %q for Actions fallback", fullName)
-	}
-	if len(headSHA) != 40 {
-		return nil, fmt.Errorf("invalid default-branch HEAD SHA for %s", fullName)
-	}
-	for _, char := range headSHA {
-		if !strings.ContainsRune("0123456789abcdef", char) {
-			return nil, fmt.Errorf("invalid default-branch HEAD SHA for %s", fullName)
-		}
-	}
-
-	const perPage = 100
-	var runs []run
-	total := -1
-	seen := make(map[int64]struct{})
-	for page := 1; ; page++ {
-		endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/runs?head_sha=%s&per_page=%d&page=%d",
-			apiRoot, url.PathEscape(parts[0]), url.PathEscape(parts[1]), url.QueryEscape(headSHA), perPage, page)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil {
-			return nil, fmt.Errorf("request Actions runs for %s HEAD %s: %w", fullName, headSHA, err)
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return nil, fmt.Errorf("request Actions runs for %s HEAD %s: %w", fullName, headSHA, err)
-		}
-		var payload overviewActionsRunsResponse
-		err = json.NewDecoder(resp.Body).Decode(&payload)
-		resp.Body.Close()
-		if err != nil {
-			return nil, fmt.Errorf("decode Actions runs for %s HEAD %s: %w", fullName, headSHA, err)
-		}
-		if payload.TotalCount < 0 || len(payload.WorkflowRuns) > perPage {
-			return nil, fmt.Errorf("GitHub returned an invalid Actions run page for %s HEAD %s", fullName, headSHA)
-		}
-		if total < 0 {
-			total = payload.TotalCount
-		} else if payload.TotalCount != total {
-			return nil, fmt.Errorf("Actions run total changed while paginating %s HEAD %s", fullName, headSHA)
-		}
-		for _, item := range payload.WorkflowRuns {
-			if item.SHA != headSHA {
-				return nil, fmt.Errorf("GitHub returned Actions run %d for a different HEAD SHA", item.ID)
-			}
-			if item.ID == 0 {
-				return nil, fmt.Errorf("GitHub returned an Actions run without an ID for %s", fullName)
-			}
-			if _, duplicate := seen[item.ID]; duplicate {
-				return nil, fmt.Errorf("GitHub returned duplicate Actions run %d for %s", item.ID, fullName)
-			}
-			seen[item.ID] = struct{}{}
-			item.Status = overviewSuiteStatus(item.Status)
-			runs = append(runs, item)
-		}
-		if len(runs) == total {
-			break
-		}
-		if len(payload.WorkflowRuns) == 0 || len(payload.WorkflowRuns) < perPage || len(runs) > total {
-			return nil, fmt.Errorf("incomplete Actions run pagination for %s HEAD %s: received %d of %d",
-				fullName, headSHA, len(runs), total)
-		}
-	}
-	return runs, nil
-}
-
 func (c *apiClient) fetchOverviewWorkflowStatusCount(ctx context.Context, fullName, status string) (int, error) {
 	parts := strings.SplitN(fullName, "/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
@@ -684,6 +608,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 // fetchOverviewRepositories is retained as a synchronous helper for tests and
 // non-interactive callers. The TUI uses discovery + streamed batches instead.
 func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
+	c.resetOverviewActionsBudget(10)
 	_, repos, err := c.fetchOverviewRepositoryList(ctx, previous)
 	if err != nil {
 		return nil, err
@@ -693,14 +618,7 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 		end := min(start+size, len(repos))
 		batch, err := c.fetchOverviewBatch(ctx, repos[start:end])
 		if err != nil {
-			for i := start; i < end; i++ {
-				repos[i].OverviewPending = false
-				repos[i].OverviewCountsError = err.Error()
-				repos[i].RunningWorkflowError = err.Error()
-				repos[i].QueuedWorkflowError = err.Error()
-				repos[i].OverviewLatestCheckError = err.Error()
-			}
-			continue
+			return repos, fmt.Errorf("Overview batch %d-%d: %w", start+1, end, err)
 		}
 		copy(repos[start:end], batch)
 	}
