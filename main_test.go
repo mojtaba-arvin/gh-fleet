@@ -1365,8 +1365,8 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 		Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
-		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		OverviewLatestCheck:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 	}}}
 	rows := m.renderAttentionRows(38, 6)
 	view := strings.Join(rows, "\n")
@@ -1393,7 +1393,7 @@ func TestOverviewWideRowsUseLabeledCountsAndVerticalSeparators(t *testing.T) {
 		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 	}}}
 	view := strings.Join(m.renderAttentionRows(120, 4), "\n")
-	for _, want := range []string{"api", "37m ago", "8", "4", "CI:QUEUE", "16", "37", "0", "│"} {
+	for _, want := range []string{"api", "37m ago", "8", "4", "QUEUE", "16", "37", "0", "│"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("wide Overview row missing %q:\n%s", want, view)
 		}
