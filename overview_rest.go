@@ -6,18 +6,41 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
-	"sync"
+	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
 
-const overviewActionsConcurrency = 4
+const (
+	overviewGraphQLBatchSizeDefault = 5
+	overviewGraphQLBatchSizeMax     = 10
+	overviewBatchConcurrency        = 2
+	overviewChecksPerRepository     = 20
+)
 
-// Keep the GraphQL overview deliberately small: one connection page for up to
-// 100 repositories and only scalar counts from the three repository connections.
-const overviewGraphQLQuery = "query($after:String) { viewer { login repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) { nodes { nameWithOwner name url isPrivate pushedAt issues(states:OPEN,first:1) { totalCount } pullRequests(states:OPEN,first:1) { totalCount } refs(refPrefix:\"refs/heads/\",first:1) { totalCount } } pageInfo { hasNextPage endCursor } } } }"
+// Discovery deliberately returns only fields needed to identify and order repositories.
+// Metrics and CI details are fetched later in bounded GraphQL batches.
+const overviewGraphQLQuery = `query($after:String) {
+	viewer {
+		login
+		repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
+			nodes {
+				id
+				nameWithOwner
+				name
+				url
+				isPrivate
+				pushedAt
+				defaultBranchRef { name }
+			}
+			pageInfo { hasNextPage endCursor }
+		}
+	}
+}`
 
 type overviewGraphQLResponse struct {
 	Data struct {
@@ -38,11 +61,26 @@ type overviewGraphQLResponse struct {
 }
 
 type overviewRepoRecord struct {
+	ID       string `json:"id"`
 	FullName string `json:"nameWithOwner"`
 	Name     string `json:"name"`
 	URL      string `json:"url"`
 	Private  bool   `json:"isPrivate"`
 	PushedAt string `json:"pushedAt"`
+	Default  struct {
+		Name string `json:"name"`
+	} `json:"defaultBranchRef"`
+}
+
+type overviewBatchResponse struct {
+	Data   map[string]*overviewRepoDetail `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+type overviewRepoDetail struct {
+	FullName string `json:"nameWithOwner"`
 	Issues   struct {
 		Total int `json:"totalCount"`
 	} `json:"issues"`
@@ -52,29 +90,72 @@ type overviewRepoRecord struct {
 	Branches struct {
 		Total int `json:"totalCount"`
 	} `json:"refs"`
+	Default *struct {
+		Name   string `json:"name"`
+		Target *struct {
+			CheckSuites struct {
+				Total int                  `json:"totalCount"`
+				Nodes []overviewCheckSuite `json:"nodes"`
+			} `json:"checkSuites"`
+		} `json:"target"`
+	} `json:"defaultBranchRef"`
 }
 
-type overviewWorkflowRunsResponse struct {
-	TotalCount   int   `json:"total_count"`
-	WorkflowRuns []run `json:"workflow_runs"`
+type overviewCheckSuite struct {
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	CreatedAt  string `json:"createdAt"`
+	UpdatedAt  string `json:"updatedAt"`
+	URL        string `json:"url"`
+	Branch     struct {
+		Name string `json:"name"`
+	} `json:"branch"`
+	WorkflowRun *struct {
+		DatabaseID   int64  `json:"databaseId"`
+		DisplayTitle string `json:"displayTitle"`
+		CreatedAt    string `json:"createdAt"`
+		UpdatedAt    string `json:"updatedAt"`
+		URL          string `json:"url"`
+		Workflow     struct {
+			Name string `json:"name"`
+		} `json:"workflow"`
+	} `json:"workflowRun"`
 }
 
-type overviewRunCount struct {
-	TotalCount int `json:"total_count"`
+type overviewMsg struct {
+	login string
+	repos []repository
+	err   error
 }
 
-// fetchOverviewRepositories uses one lightweight GraphQL request per 100
-// repositories for metadata and exact issue/PR/branch counts. Actions has no
-// cross-repository runs endpoint, so it uses one 100-run sample per repository;
-// only repositories with more than 100 runs need two extra exact status counts.
-func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
+type overviewBatchMsg struct {
+	requested []repository
+	repos     []repository
+	err       error
+}
+
+func overviewGraphQLBatchSize() int {
+	size, err := strconv.Atoi(strings.TrimSpace(os.Getenv("GH_FLEET_GRAPHQL_BATCH_SIZE")))
+	if err != nil || size == 0 {
+		return overviewGraphQLBatchSizeDefault
+	}
+	if size < 1 {
+		return 1
+	}
+	if size > overviewGraphQLBatchSizeMax {
+		return overviewGraphQLBatchSizeMax
+	}
+	return size
+}
+
+func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []repository) (string, []repository, error) {
 	old := make(map[string]repository, len(previous))
 	for _, repo := range previous {
 		old[repo.FullName] = repo
 	}
 
 	var repos []repository
-	var after string
+	var login, after string
 	for {
 		payload, _ := json.Marshal(map[string]any{
 			"query":     overviewGraphQLQuery,
@@ -82,23 +163,25 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 		})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 		if err != nil {
-			return nil, fmt.Errorf("load Overview repository metrics: %w", err)
+			return "", nil, fmt.Errorf("discover Overview repositories: %w", err)
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			err = responseError(resp)
 			resp.Body.Close()
-			return nil, fmt.Errorf("load Overview repository metrics: %w", err)
+			return "", nil, fmt.Errorf("discover Overview repositories: %w", err)
 		}
 		var page overviewGraphQLResponse
 		err = json.NewDecoder(resp.Body).Decode(&page)
 		resp.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("decode Overview GraphQL page: %w", err)
+			return "", nil, fmt.Errorf("decode Overview discovery query: %w", err)
 		}
 		if len(page.Errors) > 0 {
-			return nil, fmt.Errorf("Overview GraphQL: %s", page.Errors[0].Message)
+			return "", nil, fmt.Errorf("Overview discovery GraphQL: %s", page.Errors[0].Message)
 		}
-		fetchedAt := time.Now()
+		if page.Data.Viewer.Login != "" {
+			login = page.Data.Viewer.Login
+		}
 		for _, item := range page.Data.Viewer.Repositories.Nodes {
 			if item.FullName == "" {
 				continue
@@ -107,50 +190,37 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 			if !ok {
 				repo = repository{FullName: item.FullName, Name: item.Name}
 			}
-			repo.FullName = item.FullName
-			repo.Name = item.Name
-			repo.URL = item.URL
-			repo.Private = item.Private
-			repo.PushedAt = item.PushedAt
-			repo.Issues = item.Issues.Total
-			repo.PRs = item.PRs.Total
-			repo.BranchN = item.Branches.Total
-			repo.OverviewCountsKnown = true
-			repo.OverviewCountsFetchedAt = fetchedAt
+			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
+			repo.GraphQLID = item.ID
+			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
+			// Keep unrelated local/history data, but do not display old Overview values
+			// as if they belonged to this refresh.
+			repo.OverviewPending = true
+			repo.OverviewCountsKnown = false
+			repo.OverviewCountsFetchedAt = time.Time{}
 			repo.OverviewCountsError = ""
-			repo.Fetched = fetchedAt
+			repo.RunningWorkflowCountKnown = false
+			repo.RunningWorkflowFetchedAt = time.Time{}
+			repo.RunningWorkflowError = ""
+			repo.QueuedWorkflowCountKnown = false
+			repo.QueuedWorkflowFetchedAt = time.Time{}
+			repo.QueuedWorkflowError = ""
+			repo.OverviewLatestCheckKnown = false
+			repo.OverviewLatestCheckFetchedAt = time.Time{}
+			repo.OverviewLatestCheckError = ""
+			repo.OverviewLatestCheck = run{}
 			repos = append(repos, repo)
 		}
 		if !page.Data.Viewer.Repositories.Page.HasNext {
 			break
 		}
-		if page.Data.Viewer.Repositories.Page.End == "" || page.Data.Viewer.Repositories.Page.End == after {
-			return nil, fmt.Errorf("Overview GraphQL pagination did not advance")
+		next := page.Data.Viewer.Repositories.Page.End
+		if next == "" || next == after {
+			return "", nil, fmt.Errorf("Overview discovery pagination did not advance")
 		}
-		after = page.Data.Viewer.Repositories.Page.End
+		after = next
 	}
-	sort.Slice(repos, func(i, j int) bool { return repos[i].FullName < repos[j].FullName })
 
-	sem := make(chan struct{}, overviewActionsConcurrency)
-	var wg sync.WaitGroup
-	for i := range repos {
-		i := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-			case <-ctx.Done():
-				markOverviewActionsError(&repos[i], ctx.Err())
-				return
-			}
-			defer func() { <-sem }()
-			repos[i] = c.fetchOverviewActions(ctx, repos[i].FullName, repos[i])
-		}()
-	}
-	wg.Wait()
-
-	// Overview is a chronological repository inventory: most recently pushed first.
 	sort.SliceStable(repos, func(i, j int) bool {
 		ti, tj := parseTime(repos[i].PushedAt), parseTime(repos[j].PushedAt)
 		if !ti.Equal(tj) {
@@ -164,258 +234,258 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 		}
 		return repos[i].FullName < repos[j].FullName
 	})
-	return repos, nil
+	return login, repos, nil
 }
 
-func overviewRepoPriority(repo repository) int {
-	if repo.LatestWorkflowRunKnown && repo.LatestWorkflowRun.Status == "completed" {
-		switch repo.LatestWorkflowRun.Conclusion {
-		case "failure", "startup_failure", "timed_out", "action_required":
-			return 0
+func buildOverviewBatchQuery(repos []repository) (string, error) {
+	if len(repos) == 0 || len(repos) > overviewGraphQLBatchSizeMax {
+		return "", fmt.Errorf("Overview GraphQL batch size must be between 1 and %d", overviewGraphQLBatchSizeMax)
+	}
+	var query strings.Builder
+	query.WriteString("query {")
+	for i, repo := range repos {
+		if repo.GraphQLID == "" {
+			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
+		}
+		fmt.Fprintf(&query, `
+		r%d: node(id:%s) {
+			... on Repository {
+			nameWithOwner
+			issues(states:OPEN, first:1) { totalCount }
+			pullRequests(states:OPEN, first:1) { totalCount }
+			refs(refPrefix:"refs/heads/", first:1) { totalCount }
+			defaultBranchRef {
+				name
+				target {
+					... on Commit {
+						checkSuites(first:%d) {
+							totalCount
+							nodes {
+								status
+								conclusion
+								createdAt
+								updatedAt
+								url
+								branch { name }
+								workflowRun {
+									databaseId
+									displayTitle
+									createdAt
+									updatedAt
+									url
+									workflow { name }
+								}
+							}
+						}
+					}
+				}
+			}
+			}
+		}`, i, strconv.Quote(repo.GraphQLID), overviewChecksPerRepository)
+	}
+	query.WriteString("}")
+	return query.String(), nil
+}
+
+func overviewSuiteStatus(status string) string {
+	switch strings.ToUpper(status) {
+	case "IN_PROGRESS":
+		return "in_progress"
+	case "QUEUED", "WAITING", "PENDING", "REQUESTED":
+		return "queued"
+	case "COMPLETED":
+		return "completed"
+	default:
+		return strings.ToLower(status)
+	}
+}
+
+func overviewSuiteRun(suite overviewCheckSuite) run {
+	item := run{
+		Status:     overviewSuiteStatus(suite.Status),
+		Conclusion: strings.ToLower(suite.Conclusion),
+		CreatedAt:  suite.CreatedAt,
+		StartedAt:  suite.CreatedAt,
+		UpdatedAt:  suite.UpdatedAt,
+		URL:        suite.URL,
+		Branch:     suite.Branch.Name,
+	}
+	if suite.WorkflowRun != nil {
+		item.ID = suite.WorkflowRun.DatabaseID
+		item.Name = suite.WorkflowRun.Workflow.Name
+		item.Title = suite.WorkflowRun.DisplayTitle
+		if suite.WorkflowRun.CreatedAt != "" {
+			item.CreatedAt = suite.WorkflowRun.CreatedAt
+		}
+		if suite.WorkflowRun.UpdatedAt != "" {
+			item.UpdatedAt = suite.WorkflowRun.UpdatedAt
+		}
+		if suite.WorkflowRun.URL != "" {
+			item.URL = suite.WorkflowRun.URL
 		}
 	}
-	now := time.Now()
-	runningCountFresh := repo.RunningWorkflowCountKnown && repo.RunningWorkflowError == "" &&
-		!repo.RunningWorkflowFetchedAt.IsZero() && now.Sub(repo.RunningWorkflowFetchedAt) <= allRefreshInterval
-	if (runningCountFresh && repo.RunningWorkflowCount > 0) ||
-		(repo.LatestWorkflowRunKnown && isCurrentRunning(repo.LatestWorkflowRun, now)) {
-		return 1
+	if item.Name == "" {
+		item.Name = "GitHub check suite"
 	}
-	if (repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
-		(repo.LatestWorkflowRunKnown && (repo.LatestWorkflowRun.Status == "queued" || repo.LatestWorkflowRun.Status == "waiting")) {
-		return 2
-	}
-	if !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown || !repo.LatestWorkflowRunKnown || !repo.OverviewCountsKnown {
-		return 3
-	}
-	return 4
+	return item
 }
 
-func markOverviewActionsError(repo *repository, err error) {
-	if err == nil {
-		return
+func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.Time) repository {
+	repo.OverviewPending = false
+	repo.OverviewCountsKnown = true
+	repo.OverviewCountsFetchedAt = now
+	repo.OverviewCountsError = ""
+	repo.Issues, repo.PRs, repo.BranchN = detail.Issues.Total, detail.PRs.Total, detail.Branches.Total
+	if detail.Default != nil {
+		repo.Default = detail.Default.Name
 	}
-	message := err.Error()
-	repo.RunningWorkflowCountKnown = false
-	repo.QueuedWorkflowCountKnown = false
-	repo.RunningWorkflowError = message
-	repo.QueuedWorkflowError = message
-	repo.LatestWorkflowRunError = message
-}
+	repo.OverviewLatestCheck = run{}
+	repo.OverviewLatestCheckKnown = true
+	repo.OverviewLatestCheckFetchedAt = now
+	repo.OverviewLatestCheckError = ""
 
-func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, previous repository) repository {
-	repo := previous
-	endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?per_page=100", apiRoot, fullName)
-	key := "overview-actions-all:" + fullName
-	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, key)
-	latestNotModified := false
-	if err != nil {
-		repo.LatestWorkflowRunError = err.Error()
-	} else if resp.StatusCode == http.StatusNotModified {
-		resp.Body.Close()
-		if repo.LatestWorkflowRunKnown {
-			latestNotModified = true
-			repo.LatestWorkflowRunFetchedAt = time.Now()
-			repo.LatestWorkflowRunError = ""
-		} else {
-			c.deleteETag(key)
-			resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
-			if err != nil {
-				repo.LatestWorkflowRunError = err.Error()
-			} else {
-				c.applyLatestAndSampleCounts(fullName, &repo, resp)
+	var suites []overviewCheckSuite
+	totalSuites := 0
+	if detail.Default != nil {
+		if detail.Default.Target == nil {
+			errText := "default-branch HEAD check suites unavailable"
+			repo.OverviewLatestCheckKnown = false
+			repo.OverviewLatestCheckError = errText
+			repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, errText
+			repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, errText
+			return repo
+		}
+		suites = detail.Default.Target.CheckSuites.Nodes
+		totalSuites = detail.Default.Target.CheckSuites.Total
+	}
+	headRuns := make([]run, 0, len(suites))
+	for _, suite := range suites {
+		if suite.WorkflowRun == nil {
+			continue
+		}
+		item := overviewSuiteRun(suite)
+		headRuns = append(headRuns, item)
+		if len(headRuns) == 1 || runUpdatedAt(item).After(runUpdatedAt(repo.OverviewLatestCheck)) {
+			repo.OverviewLatestCheck = item
+		}
+	}
+
+	if totalSuites <= len(suites) {
+		running, queued := 0, 0
+		for _, item := range headRuns {
+			switch item.Status {
+			case "in_progress":
+				if isCurrentRunning(item, now) {
+					running++
+				}
+			case "queued":
+				queued++
 			}
 		}
-	} else {
-		c.applyLatestAndSampleCounts(fullName, &repo, resp)
-	}
-
-	// A complete 100-run sample is sufficient to derive both exact counters.
-	// If it was truncated, or the sample failed, validate/fetch the two exact
-	// status totals independently. Their own ETags avoid unnecessary payloads.
-	if repo.LatestWorkflowRunError != "" || !repo.ActionsSampleComplete || !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown {
-		count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
-		if countErr != nil {
-			repo.RunningWorkflowCountKnown = false
-			repo.RunningWorkflowError = countErr.Error()
-		} else {
-			repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = count, true
-			repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = fetched, ""
-		}
-		count, fetched, countErr = c.fetchOverviewStatusCount(ctx, fullName, "queued", repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown)
-		if countErr != nil {
-			repo.QueuedWorkflowCountKnown = false
-			repo.QueuedWorkflowError = countErr.Error()
-		} else {
-			repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = count, true
-			repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = fetched, ""
-		}
-		return repo
-	}
-
-	// A 304 on a complete sample validates the counters derived from that same
-	// sample, so refresh their validation timestamps without extra requests.
-	if latestNotModified {
-		// The cached run sample may be unchanged while an in_progress run
-		// crosses the live-running age threshold. Recount the filtered live
-		// status on every 304 instead of refreshing an aging cached count.
-		count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
-		if countErr != nil {
-			repo.RunningWorkflowError = countErr.Error()
-		} else {
-			repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = count, true
-			repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = fetched, ""
-		}
-		if repo.QueuedWorkflowCountKnown {
-			repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = time.Now(), ""
-		}
-	}
-	return repo
-}
-
-func (c *apiClient) applyLatestAndSampleCounts(fullName string, repo *repository, resp *http.Response) {
-	if resp == nil {
-		return
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err := responseError(resp)
-		resp.Body.Close()
-		repo.LatestWorkflowRunError = err.Error()
-		return
-	}
-	var result overviewWorkflowRunsResponse
-	err := json.NewDecoder(resp.Body).Decode(&result)
-	resp.Body.Close()
-	if err != nil {
-		repo.LatestWorkflowRunError = fmt.Errorf("decode latest Actions run for %s: %w", fullName, err).Error()
-		return
-	}
-	now := time.Now()
-	repo.LatestWorkflowRunKnown = true
-	repo.LatestWorkflowRunFetchedAt = now
-	repo.LatestWorkflowRunError = ""
-	if len(result.WorkflowRuns) > 0 {
-		repo.LatestWorkflowRun = result.WorkflowRuns[0]
-	} else {
-		repo.LatestWorkflowRun = run{}
-	}
-	repo.ActionsSampleComplete = result.TotalCount <= len(result.WorkflowRuns)
-	if repo.ActionsSampleComplete {
-		running, queued := countOverviewRunStatuses(result.WorkflowRuns, now)
 		repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
 		repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
 		repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
 		repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
-		return
+	} else {
+		errText := fmt.Sprintf("default-branch HEAD has more than %d check suites; exact counts unavailable", overviewChecksPerRepository)
+		repo.OverviewLatestCheckKnown = false
+		repo.OverviewLatestCheckError = errText
+		repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, errText
+		repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, errText
 	}
-	// The sample is truncated. Never present sample counts as exact totals;
-	// the caller will query the two status-filtered total_count endpoints.
-	repo.RunningWorkflowError = "workflow run sample truncated; exact count required"
-	repo.QueuedWorkflowError = "workflow run sample truncated; exact count required"
+	return repo
 }
 
-func countOverviewRunStatuses(runs []run, now time.Time) (running, queued int) {
-	for _, item := range runs {
-		switch item.Status {
-		case "in_progress":
-			if isCurrentRunning(item, now) {
-				running++
-			}
-		case "queued":
-			queued++
-		}
+func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
+	query, err := buildOverviewBatchQuery(requested)
+	if err != nil {
+		return nil, err
 	}
-	return running, queued
-}
-
-func (c *apiClient) fetchOverviewStatusCount(ctx context.Context, fullName, status string, previous int, known bool) (int, time.Time, error) {
-	key := "overview-actions-" + status + ":" + fullName
-	if status != "in_progress" {
-		endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=%s&per_page=1", apiRoot, fullName, status)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, key)
-		if err != nil {
-			return 0, time.Time{}, err
-		}
-		if resp.StatusCode == http.StatusNotModified {
-			resp.Body.Close()
-			if known {
-				return previous, time.Now(), nil
-			}
-			c.deleteETag(key)
-			resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
-			if err != nil {
-				return 0, time.Time{}, err
-			}
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return 0, time.Time{}, err
-		}
-		var result overviewRunCount
-		err = json.NewDecoder(resp.Body).Decode(&result)
+	payload, _ := json.Marshal(map[string]string{"query": query})
+	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
 		resp.Body.Close()
-		if err != nil {
-			return 0, time.Time{}, fmt.Errorf("decode %s Actions count for %s: %w", status, fullName, err)
-		}
-		return result.TotalCount, time.Now(), nil
+		return nil, err
 	}
-
-	// GitHub's status=in_progress total_count includes runs that can remain
-	// stuck for many hours. Count only runs whose start time is within the
-	// live-running window, paging the complete filtered result when necessary.
-	const pageSize, maxPages = 100, 10
-	total, reportedTotal := 0, 0
-	for page := 1; page <= maxPages; page++ {
-		endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=in_progress&per_page=%d&page=%d", apiRoot, fullName, pageSize, page)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil {
-			return 0, time.Time{}, err
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return 0, time.Time{}, err
-		}
-		var result overviewWorkflowRunsResponse
-		err = json.NewDecoder(resp.Body).Decode(&result)
-		resp.Body.Close()
-		if err != nil {
-			return 0, time.Time{}, fmt.Errorf("decode in-progress Actions runs for %s: %w", fullName, err)
-		}
-		if page == 1 {
-			reportedTotal = result.TotalCount
-		}
-		now := time.Now()
-		for _, item := range result.WorkflowRuns {
-			if isCurrentRunning(item, now) {
-				total++
+	var result overviewBatchResponse
+	err = json.NewDecoder(resp.Body).Decode(&result)
+	resp.Body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err)
+	}
+	var graphQLError string
+	if len(result.Errors) > 0 {
+		graphQLError = result.Errors[0].Message
+	}
+	now := time.Now()
+	updated := make([]repository, 0, len(requested))
+	for i, repo := range requested {
+		detail := result.Data[fmt.Sprintf("r%d", i)]
+		if detail == nil {
+			if graphQLError == "" {
+				graphQLError = "GitHub returned no detail for this repository"
 			}
+			repo.OverviewPending = false
+			repo.OverviewCountsError = graphQLError
+			repo.RunningWorkflowError = graphQLError
+			repo.QueuedWorkflowError = graphQLError
+			repo.OverviewLatestCheckError = graphQLError
+			updated = append(updated, repo)
+			continue
 		}
-		if len(result.WorkflowRuns) < pageSize || page*pageSize >= reportedTotal {
-			return total, time.Now(), nil
-		}
+		updated = append(updated, applyOverviewDetail(repo, detail, now))
 	}
-	return 0, time.Time{}, fmt.Errorf("in-progress Actions sample for %s exceeds %d runs; refusing to report a partial running count", fullName, pageSize*maxPages)
+	return updated, nil
 }
 
-func (c *apiClient) deleteETag(key string) {
-	c.mu.Lock()
-	delete(c.etags, key)
-	c.mu.Unlock()
-}
-
-type overviewMsg struct {
-	login string
-	repos []repository
-	err   error
+// fetchOverviewRepositories is retained as a synchronous helper for tests and
+// non-interactive callers. The TUI uses discovery + streamed batches instead.
+func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
+	_, repos, err := c.fetchOverviewRepositoryList(ctx, previous)
+	if err != nil {
+		return nil, err
+	}
+	size := overviewGraphQLBatchSize()
+	for start := 0; start < len(repos); start += size {
+		end := min(start+size, len(repos))
+		batch, err := c.fetchOverviewBatch(ctx, repos[start:end])
+		if err != nil {
+			for i := start; i < end; i++ {
+				repos[i].OverviewPending = false
+				repos[i].OverviewCountsError = err.Error()
+				repos[i].RunningWorkflowError = err.Error()
+				repos[i].QueuedWorkflowError = err.Error()
+				repos[i].OverviewLatestCheckError = err.Error()
+			}
+			continue
+		}
+		copy(repos[start:end], batch)
+	}
+	return repos, nil
 }
 
 func fetchOverviewCmd(c *apiClient, login string, previous []repository) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		repos, err := c.fetchOverviewRepositories(ctx, previous)
-		return overviewMsg{login: login, repos: repos, err: err}
+		discoveredLogin, repos, err := c.fetchOverviewRepositoryList(ctx, previous)
+		if discoveredLogin == "" {
+			discoveredLogin = login
+		}
+		return overviewMsg{login: discoveredLogin, repos: repos, err: err}
+	}
+}
+
+func fetchOverviewBatchCmd(c *apiClient, requested []repository) tea.Cmd {
+	snapshot := append([]repository(nil), requested...)
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
+		defer cancel()
+		repos, err := c.fetchOverviewBatch(ctx, snapshot)
+		return overviewBatchMsg{requested: snapshot, repos: repos, err: err}
 	}
 }

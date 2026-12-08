@@ -33,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY OVERVIEW", "RUN 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · HEAD CI", "HEAD R/Q 0/?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -60,7 +60,7 @@ func TestNarrowDashboardShowsOperatorAttentionAndReviewQueue(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOSITORY OVERVIEW"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("narrow operator dashboard does not contain %q:\n%s", want, view)
 		}
@@ -508,7 +508,7 @@ func TestOverviewDefaultsToRepositoryAndWorkflowQueues(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUN ?"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOS · HEAD CI", "HEAD R/Q ?/?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -561,7 +561,7 @@ func TestOverviewResponsiveLayoutAtEightyColumns(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 80, height: 24, lastRepos: now, repos: []repository{{FullName: "acme/api", Name: "api"}}}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOSITORY OVERVIEW"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("80-column overview missing %q:\n%s", want, view)
 		}
@@ -622,7 +622,7 @@ func TestRepositoryDetailShowsSelectablePullRequests(t *testing.T) {
 func TestCompactOverviewKeepsGitHubStateWithoutExternalSourceNag(t *testing.T) {
 	m := model{width: 40, height: 14, focus: 0}
 	view := m.viewContent()
-	for _, want := range []string{"REPO 0", "REPOSITORY OVERVIEW"} {
+	for _, want := range []string{"R0", "REPOS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("40-column overview missing %q:\n%s", want, view)
 		}
@@ -707,16 +707,16 @@ func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 		Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
-		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		OverviewLatestCheck:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 	}}}
 	view := strings.Join(m.renderAttentionRows(118, 8), "\n")
-	for _, want := range []string{"REPOSITORY", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR", "api", "2", "3", "FAILURE", "17", "9", "4"} {
+	for _, want := range []string{"REPO", "R", "Q", "CI", "ISS", "BR", "PR", "api", "2", "3", "FAIL", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview panel missing %q: %s", want, view)
 		}
 	}
-	if !strings.Contains(view, "LAST PUSH") || !strings.Contains(view, "2h ago") {
+	if !strings.Contains(view, "PUSH") || !strings.Contains(view, "2h ago") {
 		t.Errorf("Overview must show last-push label and age: %s", view)
 	}
 }
@@ -1195,12 +1195,12 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun:      run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
-		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		OverviewLatestCheck:      run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
+		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"REPO", "RUN", "QUE", "ISS", "BR", "PR", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
+	for _, want := range []string{"REPO", "HEAD R/Q", "ISS", "BR", "PR", "private-api", "OK", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
@@ -1365,12 +1365,12 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 		Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
-		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		OverviewLatestCheck:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 	}}}
 	rows := m.renderAttentionRows(38, 6)
 	view := strings.Join(rows, "\n")
-	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "R:2", "Q:3", "CI:FAIL", "I:17", "B:9", "PR:4"} {
+	for _, want := range []string{"REPO", "HEAD R/Q", "api", "R:2", "Q:3", "CI:FAIL", "I:17", "B:9", "PR:4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("compact Overview missing %q:\n%s", want, view)
 		}
@@ -1389,11 +1389,11 @@ func TestOverviewWideRowsUseLabeledCountsAndVerticalSeparators(t *testing.T) {
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 16, BranchN: 37, PRs: 0,
 		RunningWorkflowCount: 8, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun:      run{Status: "queued", UpdatedAt: now.Add(-37 * time.Minute).Format(time.RFC3339)},
-		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		OverviewLatestCheck:      run{ID: 31, Status: "queued", UpdatedAt: now.Add(-37 * time.Minute).Format(time.RFC3339)},
+		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 	}}}
 	view := strings.Join(m.renderAttentionRows(120, 4), "\n")
-	for _, want := range []string{"api", "37m ago", "8 RUNNING", "4 QUEUED", "QUEUED", "16", "37", "0", "│"} {
+	for _, want := range []string{"api", "37m ago", "8", "4", "QUEUE", "16", "37", "0", "│"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("wide Overview row missing %q:\n%s", want, view)
 		}
@@ -1409,7 +1409,7 @@ func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) 
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
 	}}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"REPO 1", "RUN 1", "QUE ?", "ISS 5", "BR 7", "PR 2"} {
+	for _, want := range []string{"REPO 1", "HEAD R/Q 1/?", "ISS 5", "BR 7", "PR 2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
@@ -1424,8 +1424,14 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	if got := overviewCountLabel(0, false, time.Time{}, "permission denied", now); got != "ERR" {
 		t.Fatalf("unavailable count = %q, want ERR", got)
 	}
-	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "0" {
-		t.Fatalf("stale known zero = %q, want 0", got)
+	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "ERR" {
+		t.Fatalf("failed refresh = %q, want ERR", got)
+	}
+	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "", now); got != "?" {
+		t.Fatalf("stale known zero = %q, want ?", got)
+	}
+	if got := overviewCountLabel(0, true, now, "", now); got != "0" {
+		t.Fatalf("fresh known zero = %q, want 0", got)
 	}
 	if got := overviewWorkflowCountLabel(0, true, now, "", now); got != "-" {
 		t.Fatalf("known zero workflow count = %q, want -", got)
@@ -1540,13 +1546,13 @@ func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
 			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: i + 1, PRs: i + 2, BranchN: i + 3,
 			RunningWorkflowCount: i, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 			QueuedWorkflowCount: i + 1, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-			LatestWorkflowRun:      run{ID: int64(i + 1), Status: "completed", Conclusion: "success", UpdatedAt: now.Format(time.RFC3339)},
-			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+			OverviewLatestCheck:      run{ID: int64(i + 1), Status: "completed", Conclusion: "success", UpdatedAt: now.Format(time.RFC3339)},
+			OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 		}
 	}
 	m := model{width: 80, height: 14, repos: repos}
 	view := m.viewContent()
-	for _, want := range []string{"REPOSITORY OVERVIEW", "REPO", "RUN", "QUE", "ISS", "BR", "PR", "api-0", "api-1", "api-2"} {
+	for _, want := range []string{"REPOS · HEAD CI", "REPO", "HEAD R/Q", "ISS", "BR", "PR", "api-0", "api-1", "api-2"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("short Overview omitted %q:\\n%s", want, view)
 		}
