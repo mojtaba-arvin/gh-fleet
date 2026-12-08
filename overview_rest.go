@@ -245,11 +245,11 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 }
 
 type overviewRESTRepository struct {
-	FullName     string `json:"full_name"`
-	Name         string `json:"name"`
-	HTMLURL      string `json:"html_url"`
-	Private      bool   `json:"private"`
-	PushedAt     string `json:"pushed_at"`
+	FullName      string `json:"full_name"`
+	Name          string `json:"name"`
+	HTMLURL       string `json:"html_url"`
+	Private       bool   `json:"private"`
+	PushedAt      string `json:"pushed_at"`
 	DefaultBranch string `json:"default_branch"`
 }
 
