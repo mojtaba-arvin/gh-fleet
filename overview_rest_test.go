@@ -54,6 +54,19 @@ func overviewBatchPayload(aliasCount, firstIndex int, runningAge time.Duration) 
 	return data.String()
 }
 
+func overviewBatchPayloadWithoutChecks(aliasCount, firstIndex int) string {
+	var data strings.Builder
+	data.WriteString(`{"data":{`)
+	for i := 0; i < aliasCount; i++ {
+		if i > 0 {
+			data.WriteByte(',')
+		}
+		fmt.Fprintf(&data, `"r%d":{"nameWithOwner":"acme/r%03d","issues":{"totalCount":17},"pullRequests":{"totalCount":4},"refs":{"totalCount":9},"defaultBranchRef":{"name":"main"}}`, i, firstIndex+i)
+	}
+	data.WriteString(`}}`)
+	return data.String()
+}
+
 func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
 	var discoveryRequests, enrichmentRequests, totalGraphQL atomic.Int32
@@ -88,12 +101,21 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
 		enrichmentRequests.Add(1)
-		if !strings.Contains(query, "checkSuites(first:5)") || !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
-			t.Fatalf("enrichment query omitted required bounded details: %s", query)
+		if !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
+			t.Fatalf("enrichment query omitted repository metrics: %s", query)
+		}
+		if enrichmentRequests.Load() <= 2 && !strings.Contains(query, "checkSuites(first:5)") {
+			t.Fatalf("eligible repository batch omitted bounded CI sample: %s", query)
+		}
+		if enrichmentRequests.Load() > 2 && strings.Contains(query, "checkSuites") {
+			t.Fatalf("fleet Actions budget exhausted but query still requested CheckSuites: %s", query)
 		}
 		count := strings.Count(query, "node(id:")
 		if count < 1 || count > 5 {
 			t.Fatalf("batch contains %d repositories; want 1..5", count)
+		}
+		if enrichmentRequests.Load() > 2 {
+			return overviewResponse(req, http.StatusOK, overviewBatchPayloadWithoutChecks(count, 10), nil), nil
 		}
 		return overviewResponse(req, http.StatusOK, overviewBatchPayload(count, int(enrichmentRequests.Load()-1)*5, 15*time.Minute), nil), nil
 	})
@@ -122,8 +144,12 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		} else if repo.RunningWorkflowCountKnown || repo.QueuedWorkflowCountKnown {
 			t.Fatalf("repo %s exceeded the fleet Actions probe budget", repo.FullName)
 		}
-		if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheck.Name != "CI" || repo.OverviewLatestCheck.Branch != "main" {
-			t.Fatalf("repo %s latest default-branch check = %+v", repo.FullName, repo.OverviewLatestCheck)
+		if i < 10 {
+			if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheck.Name != "CI" || repo.OverviewLatestCheck.Branch != "main" {
+				t.Fatalf("repo %s latest default-branch check = %+v", repo.FullName, repo.OverviewLatestCheck)
+			}
+		} else if repo.OverviewLatestCheckKnown {
+			t.Fatalf("repo %s exceeded the fleet CheckSuite budget", repo.FullName)
 		}
 		if i > 0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) {
 			t.Fatal("repositories are not sorted by most recent push")
@@ -133,9 +159,9 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 
 func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 	repos := []repository{
-		{FullName: "acme/api", GraphQLID: "gid-api", CIKnown: true, HasCI: true, PushedAt: time.Now().UTC().Format(time.RFC3339)},
-		{FullName: "acme/web", GraphQLID: "gid-web", CIKnown: true, HasCI: true, PushedAt: time.Now().UTC().Format(time.RFC3339)},
-		{FullName: "acme/worker", GraphQLID: "gid-worker", CIKnown: true, HasCI: true, PushedAt: time.Now().UTC().Format(time.RFC3339)},
+		{FullName: "acme/api", GraphQLID: "gid-api", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
+		{FullName: "acme/web", GraphQLID: "gid-web", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
+		{FullName: "acme/worker", GraphQLID: "gid-worker", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
 	}
 	query, err := buildOverviewBatchQuery(repos)
 	if err != nil {
