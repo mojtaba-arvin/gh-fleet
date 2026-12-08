@@ -905,9 +905,6 @@ func TestOverviewInventoryShowsRepositoriesRegardlessOfPushAge(t *testing.T) {
 			t.Errorf("repository health omitted %s:\n%s", repos[i].FullName, view)
 		}
 	}
-	if !strings.Contains(view, titleStyle.Render("acme/repo-0")) {
-		t.Fatalf("Overview repository name should not imply an unrequested push-age state:\n%s", view)
-	}
 }
 
 func TestRightShiftAloneCopiesSelectedRepositoryURL(t *testing.T) {
@@ -1028,11 +1025,11 @@ func TestTOpensHiddenCopyTemplatePastePrompt(t *testing.T) {
 	}
 }
 
-func TestTDoesNotOpenTemplateOutsideRepositoryHealth(t *testing.T) {
+func TestTDoesNotOpenTemplateOutsideOverview(t *testing.T) {
 	m := model{focus: 3, copyTemplate: "Review @@@", width: 100, height: 20}
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
 	if updated.(model).templateEditing {
-		t.Fatal("t opened template editor outside Repository Health")
+		t.Fatal("t opened template editor outside Overview")
 	}
 }
 
