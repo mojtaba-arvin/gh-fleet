@@ -162,17 +162,17 @@ func TestOverviewTruncatedHeadCheckSuiteSampleFallsBackToExactActionsRuns(t *tes
 				t.Fatalf("enrichment query did not request the exact HEAD oid: %s", body)
 			}
 			return overviewResponse(req, http.StatusOK,
-				`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"oid":"`+headSHA+`","checkSuites":{"totalCount":21,"nodes":[]}}}}}}`, nil), nil
+				`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"oid":"` + headSHA + `","checkSuites":{"totalCount":21,"nodes":[]}}}}}}`, nil), nil
 		}
 		actionsRequests.Add(1)
 		if req.URL.Query().Get("head_sha") != headSHA || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
 			t.Fatalf("Actions fallback did not filter the exact HEAD: %s", req.URL.String())
 		}
 		payload := `{"total_count":4,"workflow_runs":[
-			{"id":4,"name":"PR branch sync","head_branch":"main","head_sha":"`+headSHA+`","status":"completed","conclusion":"skipped","event":"issue_comment","created_at":"`+skippedAt+`","updated_at":"`+skippedAt+`","html_url":"https://example.test/4"},
-			{"id":3,"name":"CI","head_branch":"main","head_sha":"`+headSHA+`","status":"completed","conclusion":"success","event":"push","created_at":"`+successAt+`","updated_at":"`+successAt+`","html_url":"https://example.test/3"},
-			{"id":2,"name":"CI","head_branch":"main","head_sha":"`+headSHA+`","status":"queued","event":"push","created_at":"`+queuedAt+`","updated_at":"`+queuedAt+`","html_url":"https://example.test/2"},
-			{"id":1,"name":"CI","head_branch":"main","head_sha":"`+headSHA+`","status":"in_progress","event":"push","created_at":"`+started+`","run_started_at":"`+started+`","updated_at":"`+started+`","html_url":"https://example.test/1"}
+			{"id":4,"name":"PR branch sync","head_branch":"main","head_sha":"` + headSHA + `","status":"completed","conclusion":"skipped","event":"issue_comment","created_at":"` + skippedAt + `","updated_at":"` + skippedAt + `","html_url":"https://example.test/4"},
+			{"id":3,"name":"CI","head_branch":"main","head_sha":"` + headSHA + `","status":"completed","conclusion":"success","event":"push","created_at":"` + successAt + `","updated_at":"` + successAt + `","html_url":"https://example.test/3"},
+			{"id":2,"name":"CI","head_branch":"main","head_sha":"` + headSHA + `","status":"queued","event":"push","created_at":"` + queuedAt + `","updated_at":"` + queuedAt + `","html_url":"https://example.test/2"},
+			{"id":1,"name":"CI","head_branch":"main","head_sha":"` + headSHA + `","status":"in_progress","event":"push","created_at":"` + started + `","run_started_at":"` + started + `","updated_at":"` + started + `","html_url":"https://example.test/1"}
 		]}`
 		return overviewResponse(req, http.StatusOK, payload, nil), nil
 	})
