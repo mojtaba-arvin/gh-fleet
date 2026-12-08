@@ -2818,6 +2818,10 @@ func (m model) renderOverviewSummary() string {
 		len(m.repos), overviewTotalLabel(running, runningPartial), overviewTotalLabel(queued, queuedPartial))
 	second := fmt.Sprintf("OPEN ISSUES %s   ·   BRANCHES %s   ·   OPEN PRS %s",
 		overviewTotalLabel(issues, issuesPartial), overviewTotalLabel(branches, branchesPartial), overviewTotalLabel(prs, prsPartial))
+	if m.width > 0 && m.width < 70 {
+		first = fmt.Sprintf("REPOS %d  RUN %s  QUEUED %s", len(m.repos), overviewTotalLabel(running, runningPartial), overviewTotalLabel(queued, queuedPartial))
+		second = fmt.Sprintf("ISSUES %s  BRANCHES %s  PRS %s", overviewTotalLabel(issues, issuesPartial), overviewTotalLabel(branches, branchesPartial), overviewTotalLabel(prs, prsPartial))
+	}
 	if m.agentEventsPath != "" {
 		activeAgents := "AGENTS …"
 		switch {
@@ -2963,6 +2967,48 @@ func latestWorkflowStyle(repo repository) lipgloss.Style {
 
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
+	now := time.Now()
+	if w < 70 {
+		rows := []string{
+			mutedStyle.Render(fit("REPOSITORY  RUN  QUEUED", w)),
+			mutedStyle.Render(fit("LAST CI  ISSUES  BRANCHES  PR", w)),
+		}
+		if len(repos) == 0 {
+			message := "Waiting for GitHub snapshot…"
+			if len(m.repos) > 0 {
+				message = "No repositories match the current filter."
+			}
+			rows = append(rows, mutedStyle.Render(fit(message, w)))
+		}
+		room := max(0, (h-len(rows))/2)
+		start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
+		for i := start; i < min(len(repos), start+room); i++ {
+			repo := repos[i]
+			running := overviewCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
+			queued := overviewCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
+			issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+			branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+			prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+			nameW := max(8, w-12)
+			first := repoNameStyle(repo, now).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
+				" " + numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued)
+			lastCI := latestWorkflowLabel(repo, now)
+			second := latestWorkflowStyle(repo).Render("CI:"+lastCI) +
+				" " + numberStyle.Render("I:"+issues) +
+				" " + branchDataStyle.Render("B:"+branches) +
+				" " + numberStyle.Render("PR:"+prs)
+			if i == m.cursor && m.overviewPane == 0 {
+				first = selectedRow(first, w)
+				second = selectedRow(second, w)
+			}
+			rows = append(rows, fit(first, w), fit(second, w))
+		}
+		for len(rows) < h {
+			rows = append(rows, "")
+		}
+		return rows[:min(len(rows), h)]
+	}
+
 	nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(w)
 	widths := []int{nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
 	headers := []string{"REPOSITORY", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR"}
@@ -2978,7 +3024,6 @@ func (m model) renderAttentionRows(w, h int) []string {
 		}
 		rows = append(rows, mutedStyle.Render(fit(message, w)))
 	}
-	now := time.Now()
 	room := max(0, h-1)
 	start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
 	for i := start; i < min(len(repos), start+room); i++ {
