@@ -274,8 +274,8 @@ func TestOverviewExactRunningCountExcludesRunsOlderThanTwoHours(t *testing.T) {
 			t.Fatalf("running count request = %s", req.URL)
 		}
 		return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[
-			{"id":1,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},
-			{"id":2,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}
+			{"id":1,"status":"in_progress","run_started_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},
+			{"id":2,"status":"in_progress","run_started_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}
 		]}`, nil), nil
 	})
 	got, _, err := client.fetchOverviewStatusCount(context.Background(), "acme/api", "in_progress", 0, false)
@@ -315,5 +315,42 @@ func TestAPIRequestStatsTrackSentRequestsAndInflightRequests(t *testing.T) {
 	total, inFlight = client.apiRequestStats()
 	if total != 1 || inFlight != 0 {
 		t.Fatalf("after request: total=%d in-flight=%d; want 1 and 0", total, inFlight)
+	}
+}
+
+func TestIsCurrentRunningRequiresFreshStartTime(t *testing.T) {
+	now := time.Now()
+	tests := []struct {
+		name string
+		item run
+		want bool
+	}{
+		{name: "recent start despite old update", item: run{Status: "in_progress", StartedAt: now.Add(-20 * time.Minute).UTC().Format(time.RFC3339), UpdatedAt: now.Add(-8 * time.Hour).UTC().Format(time.RFC3339)}, want: true},
+		{name: "old start despite recent update", item: run{Status: "in_progress", StartedAt: now.Add(-8 * time.Hour).UTC().Format(time.RFC3339), UpdatedAt: now.UTC().Format(time.RFC3339)}, want: false},
+		{name: "missing start", item: run{Status: "in_progress", CreatedAt: now.UTC().Format(time.RFC3339), UpdatedAt: now.UTC().Format(time.RFC3339)}, want: false},
+		{name: "future start", item: run{Status: "in_progress", StartedAt: now.Add(time.Minute).UTC().Format(time.RFC3339)}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isCurrentRunning(tt.item, now); got != tt.want {
+				t.Fatalf("isCurrentRunning()=%v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOverviewWorkflowCountLabelHidesStaleCachedCounts(t *testing.T) {
+	now := time.Now()
+	if got := overviewWorkflowCountLabel(23, true, now.Add(-6*time.Minute), "", now); got != "?" {
+		t.Fatalf("stale cached count label=%q, want ?", got)
+	}
+	if got := overviewWorkflowCountLabel(23, true, now.Add(-time.Minute), "", now); got != "23" {
+		t.Fatalf("fresh count label=%q, want 23", got)
+	}
+	if got := overviewWorkflowCountLabel(0, true, now.Add(-time.Minute), "", now); got != "-" {
+		t.Fatalf("fresh zero label=%q, want -", got)
+	}
+	if got := overviewWorkflowCountLabel(23, true, now, "GitHub API unavailable", now); got != "ERR" {
+		t.Fatalf("failed refresh label=%q, want ERR", got)
 	}
 }
