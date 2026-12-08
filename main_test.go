@@ -707,7 +707,7 @@ func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 		Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun: run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		LatestWorkflowRun:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
 		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 	}}}
 	view := strings.Join(m.renderAttentionRows(118, 8), "\n")
@@ -1191,7 +1191,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun: run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
+		LatestWorkflowRun:      run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
 		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 	}}}
