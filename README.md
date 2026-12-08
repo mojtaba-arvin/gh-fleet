@@ -6,7 +6,7 @@ The GitHub-only mode does not claim to know whether an external coding agent is 
 
 ## Operations dashboard
 
-The default screen is **Overview**, a lightweight view sorted by each repository's latest push time (newest first), showing push age and the exact number of running GitHub Actions workflow runs. Private repository names have a distinct background. **In Flight / Waiting** is a separate tab for running or queued workflows and PRs with an explicitly requested reviewer. **Repositories** contains the repository portfolio and PR details; **CI queue** contains active and recent failed workflows. Opening any tab is local-only and never refreshes data.
+The default screen is **Overview**, an operational status table with one row per repository: running and queued Actions counts, the latest workflow result and age, open issue count, branch count, and open PR count. Failed and active repositories are prioritized. At 80 columns and wider, all metrics appear in one row; narrower terminals use a compact two-line row so the requested signals remain visible. Private repository names have a distinct background. **In Flight / Waiting** is a separate tab for workflow details and PRs with an explicitly requested reviewer. **Repositories** contains the repository portfolio and PR details; **CI queue** contains active and recent failed workflows. Opening any tab is local-only and never refreshes data.
 
 The first screen does not rank repositories or people by commit volume. The optional `a` diagnostic view groups GitHub-observed identities; it does not establish whether an identity is a person, bot, or coding agent.
 
