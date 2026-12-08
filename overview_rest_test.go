@@ -100,7 +100,7 @@ func TestOverviewUsesExactStatusEndpointsOnlyWhenRunSampleIsTruncated(t *testing
 		case "":
 			return overviewResponse(req, http.StatusOK, `{"total_count":101,"workflow_runs":[{"id":101,"status":"completed","conclusion":"success","created_at":"2026-12-08T05:00:00Z"}]}`, nil), nil
 		case "in_progress":
-			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":12,"status":"in_progress","updated_at":"2026-12-08T00:00:00Z"},{"id":13,"status":"in_progress","updated_at":"2026-12-08T06:45:00Z"}]}`, nil), nil
+			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":12,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},{"id":13,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
 		case "queued":
 			return overviewResponse(req, http.StatusOK, `{"total_count":7}`, nil), nil
 		default:
@@ -278,4 +278,31 @@ func TestOverviewExactRunningCountExcludesRunsOlderThanTwoHours(t *testing.T) {
 	got, _, err := client.fetchOverviewStatusCount(context.Background(), "acme/api", "in_progress", 0, false)
 	if err != nil { t.Fatalf("fetchOverviewStatusCount: %v", err) }
 	if got != 1 { t.Fatalf("live running count = %d, want 1 (exclude 15-hour stale run)", got) }
+}
+
+func TestAPIRequestStatsTrackSentRequestsAndInflightRequests(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		close(started)
+		<-release
+		return overviewResponse(req, http.StatusOK, `{}`, nil), nil
+	})
+	done := make(chan error, 1)
+	go func() {
+		resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/test", nil, "")
+		if err == nil { resp.Body.Close() }
+		done <- err
+	}()
+	<-started
+	total, inFlight := client.apiRequestStats()
+	if total != 1 || inFlight != 1 {
+		t.Fatalf("during request: total=%d in-flight=%d; want 1 and 1", total, inFlight)
+	}
+	close(release)
+	if err := <-done; err != nil { t.Fatalf("request: %v", err) }
+	total, inFlight = client.apiRequestStats()
+	if total != 1 || inFlight != 0 {
+		t.Fatalf("after request: total=%d in-flight=%d; want 1 and 0", total, inFlight)
+	}
 }
