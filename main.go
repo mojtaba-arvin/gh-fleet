@@ -136,6 +136,7 @@ type repository struct {
 	CIFetchedAt                  time.Time            `json:"ci_fetched_at,omitempty"`
 	OverviewCountsKnown          bool                 `json:"overview_counts_known"`
 	OverviewPending              bool                 `json:"-"`
+	OverviewActionsProbe         bool                 `json:"-"`
 	OverviewCountsFetchedAt      time.Time            `json:"overview_counts_fetched_at,omitempty"`
 	OverviewCountsError          string               `json:"overview_counts_error,omitempty"`
 	OverviewLatestCheck          run                  `json:"overview_latest_check"`
