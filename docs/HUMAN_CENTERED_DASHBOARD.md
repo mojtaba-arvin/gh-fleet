@@ -88,7 +88,7 @@ The latest CI cell shows the latest workflow's actual status or conclusion and i
 
 The Overview uses one lightweight GraphQL query per page of up to 100 repositories to obtain repository identity and scalar totals for open issues, open PRs, and branches. It does not fetch PR lists, branch lists, commit histories, or CheckSuite samples.
 
-GitHub Actions has no cross-repository workflow-run endpoint, so per-repository status counts are expensive and must be scheduled selectively. The Overview discovery query identifies actual `.yml` / `.yaml` files in `.github/workflows`; repositories without workflow files are resolved to zero without calling the Actions API. For repositories with CI, the scheduler uses the following adaptive policy:
+GitHub Actions has no cross-repository workflow-run endpoint, so per-repository status counts are expensive and must be scheduled selectively. The fleet metadata queries identify actual `.yml` / `.yaml` files in `.github/workflows`; repositories without workflow files are resolved to zero without calling the Actions API. The Overview, Repositories, CI queue, and In Flight / Waiting tabs share one scheduler and one Actions request budget. For repositories with CI, the scheduler uses the following adaptive policy:
 
 - A changed push is eligible immediately.
 - Repositories with a known running or queued workflow are probed no more than once per minute.
@@ -97,7 +97,7 @@ GitHub Actions has no cross-repository workflow-run endpoint, so per-repository 
 - A repository with no push for more than 14 days and no recent CI activity is checked at most weekly.
 - The first probe for a repository with known workflows is performed once; subsequent probes follow the activity tiers above.
 
-A single Overview refresh can probe at most ten repositories for Actions counts (two exact `total_count` requests per repository). The default-branch CheckSuite sample is requested only for those same eligible repositories and is capped at five suites. A repository that is dormant or beyond the per-refresh budget retains its last successful CI snapshot and freshness timestamp; it is not represented as a new zero.
+A single fleet refresh from any tab can probe at most ten repositories for Actions counts (two exact `total_count` requests per repository). The default-branch CheckSuite sample is requested only for those same eligible repositories and is capped at five suites. A repository that is dormant or beyond the per-refresh budget retains its last successful CI snapshot and freshness timestamp; it is not represented as a new zero.
 
 GraphQL enrichment batches contain up to 25 repositories and run one at a time. The shared HTTP client allows at most four concurrent requests and spaces request starts by at least 100 ms. It observes GraphQL's remaining quota and stops before the final 100 points. Primary and secondary rate limits honor reset / `Retry-After`; secondary limits without a retry hint use exponential cooldown. Transport failures and upstream 5xx responses open a circuit breaker. Requests are not automatically retried: retries during a quota or upstream incident amplify load.
 
