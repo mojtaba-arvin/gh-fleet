@@ -3122,9 +3122,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 				push = shortAge(repo.PushedAt) + " ago"
 			}
 			first := overviewRepoNameStyle(repo).Render(m.repoLabel(repo)) + mutedStyle.Render("  "+push)
-			second := runningCountStyle.Render(running+" RUNNING") + "  " + queuedCountStyle.Render(queued+" QUEUED") +
-				"  " + latestWorkflowStyle(repo).Render(latestWorkflowCompactLabel(repo, now)) +
-				"  " + bodyStyle.Render(issues) + "  " + bodyStyle.Render(branches) + "  " + bodyStyle.Render(prs)
+			second := runningCountStyle.Render("R:"+running) + " " + queuedCountStyle.Render("Q:"+queued) +
+				" " + latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
+				" " + bodyStyle.Render("I:"+issues) + " " + bodyStyle.Render("B:"+branches) + " " + bodyStyle.Render("PR:"+prs)
 			if i == m.cursor {
 				first = selectedRow(first, w)
 				second = selectedRow(second, w)
