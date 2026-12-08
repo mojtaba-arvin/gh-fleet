@@ -2763,6 +2763,13 @@ func (m model) selectedAttention() *attentionItem {
 	return &item
 }
 
+func overviewCountsFetchedAt(repo repository) time.Time {
+	if !repo.OverviewCountsFetchedAt.IsZero() {
+		return repo.OverviewCountsFetchedAt
+	}
+	return repo.Fetched
+}
+
 func overviewMetricTotal(repos []repository, metric string, now time.Time) (total, incomplete int) {
 	for _, repo := range repos {
 		var value int
@@ -2775,11 +2782,11 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "queued":
 			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
 		case "issues":
-			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, repo.OverviewCountsFetchedAt, repo.OverviewCountsError
+			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		case "branches":
-			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, repo.OverviewCountsFetchedAt, repo.OverviewCountsError
+			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		case "prs":
-			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, repo.OverviewCountsFetchedAt, repo.OverviewCountsError
+			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		}
 		if !known {
 			// Older cache snapshots already contain these GraphQL counts.
@@ -3052,9 +3059,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 			repo := repos[i]
 			running := overviewCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
 			queued := overviewCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
-			issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
-			branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
-			prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+			issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+			branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+			prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 			nameW := max(8, w-16)
 			first := repoNameStyle(repo, now).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
 				" " + numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued)
