@@ -622,7 +622,7 @@ func TestRepositoryDetailShowsSelectablePullRequests(t *testing.T) {
 func TestCompactOverviewKeepsGitHubStateWithoutExternalSourceNag(t *testing.T) {
 	m := model{width: 40, height: 14, focus: 0}
 	view := m.viewContent()
-	for _, want := range []string{"REPO 0", "REPOSITORY OVERVIEW"} {
+	for _, want := range []string{"REPO 0", "REPOS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("40-column overview missing %q:\n%s", want, view)
 		}
@@ -711,12 +711,12 @@ func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 	}}}
 	view := strings.Join(m.renderAttentionRows(118, 8), "\n")
-	for _, want := range []string{"REPOSITORY", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR", "api", "2", "3", "FAILURE", "17", "9", "4"} {
+	for _, want := range []string{"REPO", "R", "Q", "CI", "ISS", "BR", "PR", "api", "2", "3", "FAIL", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview panel missing %q: %s", want, view)
 		}
 	}
-	if !strings.Contains(view, "LAST PUSH") || !strings.Contains(view, "2h ago") {
+	if !strings.Contains(view, "PUSH") || !strings.Contains(view, "2h ago") {
 		t.Errorf("Overview must show last-push label and age: %s", view)
 	}
 }
@@ -1195,12 +1195,12 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun:      run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
-		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		OverviewLatestCheck:      run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
+		OverviewLatestCheckKnown: true, OverviewLatestCheckFetchedAt: now,
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"REPO", "RUN", "QUE", "ISS", "BR", "PR", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
+	for _, want := range []string{"REPO", "HEAD R/Q", "ISS", "BR", "PR", "private-api", "OK", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
