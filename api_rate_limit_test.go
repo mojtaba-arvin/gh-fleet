@@ -140,11 +140,11 @@ func TestRequestPausesAfterSecondaryRateLimitWithoutRetryAfter(t *testing.T) {
 
 func TestParseRetryAfterAcceptsSecondsAndHTTPDate(t *testing.T) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
-	if got := parseRetryAfter("45", now); !got.Equal(now.Add(45*time.Second)) {
+	if got := parseRetryAfter("45", now); !got.Equal(now.Add(45 * time.Second)) {
 		t.Fatalf("seconds Retry-After=%v, want %v", got, now.Add(45*time.Second))
 	}
 	date := now.Add(2 * time.Minute).Format(http.TimeFormat)
-	if got := parseRetryAfter(date, now); !got.Equal(now.Add(2*time.Minute)) {
+	if got := parseRetryAfter(date, now); !got.Equal(now.Add(2 * time.Minute)) {
 		t.Fatalf("date Retry-After=%v, want %v", got, now.Add(2*time.Minute))
 	}
 	if got := parseRetryAfter("invalid", now); !got.IsZero() {
