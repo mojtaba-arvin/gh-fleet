@@ -2945,6 +2945,65 @@ func latestWorkflowLabel(repo repository, now time.Time) string {
 	return fit(label, 18)
 }
 
+func latestWorkflowCompactLabel(repo repository, now time.Time) string {
+	if !repo.LatestWorkflowRunKnown {
+		if repo.LatestWorkflowRunError != "" {
+			return "UNKNOWN"
+		}
+		return "?"
+	}
+	item := repo.LatestWorkflowRun
+	if item.ID == 0 {
+		if repo.LatestWorkflowRunError != "" {
+			return "NONE*"
+		}
+		return "NONE"
+	}
+	state := strings.ToUpper(item.Status)
+	if item.Status == "completed" {
+		switch item.Conclusion {
+		case "success":
+			state = "OK"
+		case "failure":
+			state = "FAIL"
+		case "cancelled":
+			state = "CANCEL"
+		case "timed_out":
+			state = "TIMEOUT"
+		default:
+			state = strings.ToUpper(item.Conclusion)
+			if state == "" {
+				state = "DONE"
+			}
+		}
+	} else {
+		switch item.Status {
+		case "in_progress":
+			state = "RUN"
+		case "queued":
+			state = "QUEUE"
+		case "waiting":
+			state = "WAIT"
+		}
+	}
+	stamp := item.UpdatedAt
+	if stamp == "" {
+		stamp = item.StartedAt
+	}
+	if stamp == "" {
+		stamp = item.CreatedAt
+	}
+	age := "?"
+	if at := parseTime(stamp); !at.IsZero() {
+		age = ageLabel(now.Sub(at))
+	}
+	label := state + " " + age
+	if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
+		label += "*"
+	}
+	return label
+}
+
 func latestWorkflowStyle(repo repository) lipgloss.Style {
 	if !repo.LatestWorkflowRunKnown || repo.LatestWorkflowRunError != "" {
 		return mutedStyle
@@ -2989,11 +3048,11 @@ func (m model) renderAttentionRows(w, h int) []string {
 			issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
 			branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
 			prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
-			nameW := max(8, w-12)
+			nameW := max(8, w-16)
 			first := repoNameStyle(repo, now).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
 				" " + numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued)
 			lastCI := latestWorkflowLabel(repo, now)
-			second := latestWorkflowStyle(repo).Render("CI:"+lastCI) +
+			second := latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
 				" " + numberStyle.Render("I:"+issues) +
 				" " + branchDataStyle.Render("B:"+branches) +
 				" " + numberStyle.Render("PR:"+prs)
