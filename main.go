@@ -2928,14 +2928,11 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 				fetched = repo.Fetched
 			}
 		}
-		if !known {
+		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 			incomplete++
 			continue
 		}
 		total += value
-		if errText != "" || fetched.IsZero() || now.Sub(fetched) > allRefreshInterval {
-			incomplete++
-		}
 	}
 	return total, incomplete
 }
@@ -3070,10 +3067,10 @@ func overviewColumnCell(value string, width int, rightAlign bool) string {
 }
 
 func overviewCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
-	if !known {
-		if errText != "" {
-			return "ERR"
-		}
+	if errText != "" {
+		return "ERR"
+	}
+	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 		return "?"
 	}
 	return strconv.Itoa(value)
