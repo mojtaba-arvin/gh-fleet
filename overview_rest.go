@@ -260,46 +260,17 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 	}
 	var query strings.Builder
 	query.WriteString("query {")
+	now := time.Now()
 	for i, repo := range repos {
 		if repo.GraphQLID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
-		fmt.Fprintf(&query, `
-		r%d: node(id:%s) {
-			... on Repository {
-			nameWithOwner
-			issues(states:OPEN, first:1) { totalCount }
-			pullRequests(states:OPEN, first:1) { totalCount }
-			refs(refPrefix:"refs/heads/", first:1) { totalCount }
-			defaultBranchRef {
-				name
-				target {
-					... on Commit {
-						oid
-						checkSuites(first:%d) {
-							totalCount
-							nodes {
-								status
-								conclusion
-								createdAt
-								updatedAt
-								url
-								branch { name }
-								workflowRun {
-									databaseId
-									displayTitle
-									createdAt
-									updatedAt
-									url
-									workflow { name }
-								}
-							}
-						}
-					}
-				}
-			}
-			}
-		}`, i, strconv.Quote(repo.GraphQLID), overviewChecksPerRepository)
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner issues(states:OPEN, first:1) { totalCount } pullRequests(states:OPEN, first:1) { totalCount } refs(refPrefix:\"refs/heads/\", first:1) { totalCount } defaultBranchRef { name", i, strconv.Quote(repo.GraphQLID))
+		includeCI := (!repo.CIKnown || repo.HasCI) && shouldRefreshOverviewActions(repo, now)
+		if includeCI {
+			fmt.Fprintf(&query, " target { ... on Commit { checkSuites(first:%d) { totalCount nodes { status conclusion createdAt updatedAt url branch { name } workflowRun { databaseId displayTitle createdAt updatedAt url workflow { name } } } } } }", overviewChecksPerRepository)
+		}
+		query.WriteString(" } } }")
 	}
 	query.WriteString("}")
 	return query.String(), nil
@@ -364,17 +335,15 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 
 	var suites []overviewCheckSuite
 	totalSuites := 0
-	if detail.Default != nil {
-		if detail.Default.Target == nil {
-			errText := "default-branch HEAD check suites unavailable"
-			repo.OverviewLatestCheckKnown = false
-			repo.OverviewLatestCheckError = errText
-			repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, errText
-			repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, errText
-			return repo
-		}
+	if detail.Default != nil && detail.Default.Target != nil {
 		suites = detail.Default.Target.CheckSuites.Nodes
 		totalSuites = detail.Default.Target.CheckSuites.Total
+	} else if detail.Default == nil {
+		repo.OverviewLatestCheckKnown = false
+		repo.OverviewLatestCheckError = "default branch unavailable"
+		return repo
+	} else if !repo.OverviewLatestCheckKnown {
+		repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet"
 	}
 	headRuns := make([]run, 0, len(suites))
 	for _, suite := range suites {
