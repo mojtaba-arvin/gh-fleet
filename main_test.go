@@ -1414,3 +1414,29 @@ func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
 		}
 	}
 }
+
+
+func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
+	now := time.Now().UTC()
+	repos := make([]repository, 3)
+	for i := range repos {
+		repos[i] = repository{
+			FullName: "acme/api", Name: fmt.Sprintf("api-%d", i),
+			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: i + 1, PRs: i + 2, BranchN: i + 3,
+			RunningWorkflowCount: i, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: i + 1, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+			LatestWorkflowRun: run{ID: int64(i + 1), Status: "completed", Conclusion: "success", UpdatedAt: now.Format(time.RFC3339)},
+			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		}
+	}
+	m := model{width: 80, height: 14, repos: repos}
+	view := m.viewContent()
+	for _, want := range []string{"REPOSITORY OVERVIEW", "RUNNING ACTIONS", "QUEUED ACTIONS", "api-0", "api-1", "api-2", "OPEN ISSUES", "BRANCHES", "OPEN PRS"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("short Overview omitted %q:\\n%s", want, view)
+		}
+	}
+	if lipgloss.Height(view) > m.height {
+		t.Fatalf("short Overview height=%d, terminal height=%d", lipgloss.Height(view), m.height)
+	}
+}
