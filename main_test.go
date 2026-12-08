@@ -95,7 +95,7 @@ func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
 	m := model{
 		width: 120, height: 30, focus: 3,
 		repos: []repository{{FullName: "acme/ops", Runs: []run{{
-			ID: 41, Name: "unit-tests", Status: "in_progress",
+			ID: 41, Name: "unit-tests", Status: "in_progress", StartedAt: time.Now().Format(time.RFC3339),
 			URL: "https://github.com/acme/ops/actions/runs/41",
 		}}}},
 	}
@@ -130,7 +130,7 @@ func TestRefreshCommandsUseOneSnapshotCommandOnEveryTab(t *testing.T) {
 func TestLatestRunUsesNewestTimestampNotSliceOrder(t *testing.T) {
 	now := time.Now().UTC()
 	repo := repository{Runs: []run{
-		{ID: 10, Status: "in_progress", UpdatedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), CreatedAt: now.Add(-48 * time.Hour).Format(time.RFC3339)},
+		{ID: 10, Status: "in_progress", StartedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), UpdatedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), CreatedAt: now.Add(-48 * time.Hour).Format(time.RFC3339)},
 		{ID: 11, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-time.Minute).Format(time.RFC3339), CreatedAt: now.Add(-2 * time.Minute).Format(time.RFC3339)},
 	}}
 	latest := latestRun(repo)
@@ -144,8 +144,8 @@ func TestLatestRunUsesNewestTimestampNotSliceOrder(t *testing.T) {
 
 func TestStaleInProgressRunsDoNotInflateLiveRunningCounts(t *testing.T) {
 	now := time.Now().UTC()
-	stale := run{ID: 1, Status: "in_progress", UpdatedAt: now.Add(-staleRunningRunAfter - time.Minute).Format(time.RFC3339)}
-	fresh := run{ID: 2, Status: "in_progress", UpdatedAt: now.Add(-time.Minute).Format(time.RFC3339)}
+	stale := run{ID: 1, Status: "in_progress", StartedAt: now.Add(-staleRunningRunAfter - time.Minute).Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339)}
+	fresh := run{ID: 2, Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339), UpdatedAt: now.Add(-time.Hour).Format(time.RFC3339)}
 	if isCurrentRunning(stale, now) {
 		t.Fatal("stale in-progress run was counted as live")
 	}
@@ -193,11 +193,11 @@ func TestConfiguredAgentTelemetryStillShowsItsActualConnectionState(t *testing.T
 
 func TestRunningRunsCountsOnlyInProgress(t *testing.T) {
 	repo := repository{Runs: []run{
-		{Status: "in_progress"},
+		{Status: "in_progress", StartedAt: time.Now().Add(-time.Minute).Format(time.RFC3339)},
 		{Status: "queued"},
 		{Status: "waiting"},
 		{Status: "completed"},
-		{Status: "in_progress"},
+		{Status: "in_progress", StartedAt: time.Now().Add(-2 * time.Minute).Format(time.RFC3339)},
 	}}
 	if got := runningRuns(repo); got != 2 {
 		t.Fatalf("runningRuns() = %d, want 2", got)
@@ -292,7 +292,7 @@ func TestRepoWorkloadCountsUniqueCommitsAndAttributesActors(t *testing.T) {
 			{SHA: "b", Date: "2026-11-20T11:00:00Z", AuthorLogin: "agent-b"},
 			{SHA: "old", Date: "2026-11-10T11:00:00Z", AuthorLogin: "old-agent"},
 		},
-		Runs: []run{{Status: "in_progress", UpdatedAt: now.Format(time.RFC3339), Actor: struct {
+		Runs: []run{{Status: "in_progress", StartedAt: now.Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339), Actor: struct {
 			Login string `json:"login"`
 		}{Login: "ci-actor"}}},
 	}
@@ -307,7 +307,7 @@ func TestRepoWorkloadCountsUniqueCommitsAndAttributesActors(t *testing.T) {
 
 func TestRepoCISeparatesRunningWaitingAndFailure(t *testing.T) {
 	repo := repository{Runs: []run{
-		{Status: "in_progress"},
+		{Status: "in_progress", StartedAt: time.Now().Format(time.RFC3339)},
 		{Status: "queued"},
 		{Status: "completed", Conclusion: "failure", UpdatedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)},
 	}}
@@ -324,7 +324,7 @@ func TestVisibleRunsShowsOperationalQueueAndRecentFailuresOnly(t *testing.T) {
 	m := model{repos: []repository{{FullName: "acme/ops", Name: "ops", Runs: []run{
 		{ID: 1, Status: "completed", Conclusion: "success", UpdatedAt: now.Format(time.RFC3339)},
 		{ID: 2, Status: "queued", UpdatedAt: now.Format(time.RFC3339)},
-		{ID: 3, Status: "in_progress", UpdatedAt: now.Format(time.RFC3339)},
+		{ID: 3, Status: "in_progress", StartedAt: now.Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339)},
 		{ID: 4, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-time.Hour).Format(time.RFC3339)},
 	}}}}
 	got := m.visibleRuns()
@@ -340,7 +340,7 @@ func TestAgentWorkloadCombinesCommitAndCIAttribution(t *testing.T) {
 	now := time.Now()
 	repos := []repository{{FullName: "acme/one", Name: "one",
 		Commits: []commitInfo{{SHA: "a", Date: now.Add(-time.Hour).Format(time.RFC3339), AuthorLogin: "agent-a"}},
-		Runs: []run{{Status: "in_progress", UpdatedAt: now.Format(time.RFC3339), Actor: struct {
+		Runs: []run{{Status: "in_progress", StartedAt: now.Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339), Actor: struct {
 			Login string `json:"login"`
 		}{Login: "agent-b"}}},
 	}}
@@ -683,7 +683,7 @@ func TestRepositoryPortfolioGroupsByCIAndPushRecency(t *testing.T) {
 		repo repository
 		want int
 	}{
-		{name: "running CI outranks stale push", repo: repository{PushedAt: now.Add(-45 * 24 * time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress"}}}, want: 0},
+		{name: "running CI outranks stale push", repo: repository{PushedAt: now.Add(-45 * 24 * time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress", StartedAt: now.Format(time.RFC3339)}}}, want: 0},
 		{name: "queued CI outranks recent push", repo: repository{PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Runs: []run{{Status: "queued"}}}, want: 1},
 		{name: "fresh push", repo: repository{PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)}, want: 2},
 		{name: "weekly activity", repo: repository{PushedAt: now.Add(-3 * 24 * time.Hour).Format(time.RFC3339)}, want: 3},
@@ -770,7 +770,7 @@ func TestOverviewHealthSelectionMovesRepositoryCursor(t *testing.T) {
 func TestCompactRepositoryPortfolioKeepsCIVisibleInsideGroups(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{cursor: 0, repos: []repository{
-		{FullName: "acme/running", Name: "running", PushedAt: now.Add(-40 * 24 * time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress"}}},
+		{FullName: "acme/running", Name: "running", PushedAt: now.Add(-40 * 24 * time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress", StartedAt: now.Format(time.RFC3339)}}},
 		{FullName: "acme/dormant", Name: "dormant", PushedAt: now.Add(-45 * 24 * time.Hour).Format(time.RFC3339)},
 	}}
 	view := strings.Join(m.renderPortfolioRepos(60, 12), "\n")
@@ -849,7 +849,7 @@ func TestIdleRepositoriesUseSeparatePushAndCIInactivityWindows(t *testing.T) {
 		{FullName: "mojtaba-arvin/gh-fleet", PushedAt: push(time.Hour), Runs: []run{{Status: "completed", UpdatedAt: ci(3 * time.Hour)}}},
 		{FullName: "mojtaba-arvin/health-monitoring-helmet", PushedAt: push(time.Hour)},
 		{FullName: "mojtaba-arvin/ci-recent", PushedAt: push(time.Hour), Runs: []run{{Status: "completed", UpdatedAt: ci(9 * time.Minute)}}},
-		{FullName: "mojtaba-arvin/ci-running", PushedAt: push(time.Hour), Runs: []run{{Status: "in_progress"}}},
+		{FullName: "mojtaba-arvin/ci-running", PushedAt: push(time.Hour), Runs: []run{{Status: "in_progress", StartedAt: now.Format(time.RFC3339)}}},
 		{FullName: "mojtaba-arvin/ci-queued", PushedAt: push(time.Hour), Runs: []run{{Status: "waiting"}}},
 		{FullName: "mojtaba-arvin/too-old", PushedAt: push(4 * 24 * time.Hour)},
 		{FullName: "mojtaba-arvin/future", PushedAt: now.Add(time.Minute).Format(time.RFC3339)},
@@ -1153,7 +1153,7 @@ func TestCopySelectedRepositoryUsesConfiguredTemplate(t *testing.T) {
 func TestOverviewRepositoriesSortByLatestPush(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	m := model{repos: []repository{
-		{FullName: "acme/older-running", Name: "older-running", PushedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress"}}},
+		{FullName: "acme/older-running", Name: "older-running", PushedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress", StartedAt: now.Format(time.RFC3339)}}},
 		{FullName: "acme/newest", Name: "newest", PushedAt: now.Add(-time.Hour).Format(time.RFC3339)},
 		{FullName: "acme/unknown", Name: "unknown"},
 	}}
