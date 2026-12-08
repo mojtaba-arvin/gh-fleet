@@ -3165,7 +3165,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		if !parseTime(repo.PushedAt).IsZero() {
 			push = shortAge(repo.PushedAt) + " ago"
 		}
-		values := []string{m.repoLabel(repo), push, running+" RUNNING", queued+" QUEUED", latestWorkflowLabel(repo, now), issues, branches, prs}
+		values := []string{m.repoLabel(repo), push, running + " RUNNING", queued + " QUEUED", latestWorkflowLabel(repo, now), issues, branches, prs}
 		lineCells := make([]string, len(values))
 		for j := range values {
 			lineCells[j] = overviewColumnCell(values[j], widths[j], false)
