@@ -150,6 +150,6 @@ MIT. See [LICENSE](LICENSE).
 
 ### Live workflow and API telemetry
 
-- Overview counts only GitHub Actions runs in `in_progress` whose start time is within the last **2 hours**. Older in-progress records are treated as stale and do not inflate the live RUNNING count. The filtered Actions result is paginated before an exact count is shown; results exceeding the bounded 1,000-run safety limit are marked unavailable rather than shown as a partial total.
+- Overview counts only GitHub Actions runs in `in_progress` with a valid `run_started_at` within the last **2 hours**. `updated_at` and `created_at` are never substituted for the start time; missing, future, or older start timestamps are excluded. Cached RUNNING/QUEUED counts older than the 5-minute refresh window are shown as unknown until refreshed, and failed refreshes are shown as errors rather than retaining a misleading live count. The filtered Actions result is paginated before an exact count is shown; results exceeding the bounded 1,000-run safety limit are marked unavailable rather than shown as a partial total.
 - The request trace header shows the number of actual GitHub HTTP attempts sent since application startup and the number currently in flight. Retries count as separate HTTP attempts; local `gh` commands do not count as API requests.
 - Overview summary uses compact, color-coded labels: `REPO · RUN · QUE` and `ISS · BR · PR`. Known zero workflow counts render as a gray dash without a RUNNING/QUEUED label.

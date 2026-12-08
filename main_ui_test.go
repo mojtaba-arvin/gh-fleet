@@ -26,7 +26,7 @@ func TestCIHealthChartShowsCopyableStatusBreakdown(t *testing.T) {
 	m := model{width: 100, repos: []repository{{Runs: []run{
 		{Status: "completed", Conclusion: "success"},
 		{Status: "completed", Conclusion: "failure"},
-		{Status: "in_progress"},
+		{Status: "in_progress", StartedAt: time.Now().Format(time.RFC3339)},
 		{Status: "queued"},
 	}}}}
 	chart := m.renderCIHealthChart(100)

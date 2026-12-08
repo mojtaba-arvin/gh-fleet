@@ -2305,7 +2305,7 @@ func repoPriority(r *repository) int {
 	if len(collectAttentionItems([]repository{*r}, now)) > 0 {
 		return 0
 	}
-	if runningRuns(*r) > 0 {
+	if runningRunsAt(*r, now) > 0 {
 		return 1
 	}
 	if queuedRuns(*r) > 0 {
@@ -2354,11 +2354,14 @@ const staleRunningRunAfter = 2 * time.Hour
 // isCurrentRunning excludes old in_progress records that can linger in a warm cache
 // or remain stuck in GitHub; they must not inflate live running counters.
 func isCurrentRunning(item run, now time.Time) bool {
-	if item.Status != "in_progress" {
+	if item.Status != "in_progress" || item.StartedAt == "" {
 		return false
 	}
-	updated := runUpdatedAt(item)
-	return updated.IsZero() || now.Sub(updated) <= staleRunningRunAfter
+	started := parseTime(item.StartedAt)
+	if started.IsZero() || started.After(now) {
+		return false
+	}
+	return now.Sub(started) <= staleRunningRunAfter
 }
 func runPriority(r run) int {
 	if r.Status == "in_progress" {
@@ -2375,8 +2378,11 @@ func runPriority(r run) int {
 func isActive(r run) bool { return r.Status != "completed" && r.Status != "" }
 
 func runningRuns(r repository) int {
+	return runningRunsAt(r, time.Now())
+}
+
+func runningRunsAt(r repository, now time.Time) int {
 	n := 0
-	now := time.Now()
 	for _, item := range r.Runs {
 		if isCurrentRunning(item, now) {
 			n++
@@ -2879,15 +2885,12 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 		case "queued":
 			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
 		}
-		if !known {
+		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 			incomplete++
 			continue
 		}
 		if value > 0 {
 			total++
-		}
-		if errText != "" || fetched.IsZero() || now.Sub(fetched) > allRefreshInterval {
-			incomplete++
 		}
 	}
 	return total, incomplete
@@ -3008,10 +3011,16 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 }
 
 func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
-	if known && value == 0 {
+	if errText != "" {
+		return "ERR"
+	}
+	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+		return "?"
+	}
+	if value == 0 {
 		return "-"
 	}
-	return overviewCountLabel(value, known, fetched, errText, now)
+	return strconv.Itoa(value)
 }
 
 func overviewWorkflowDisplay(value, label string, style lipgloss.Style) string {
@@ -3454,7 +3463,7 @@ func (m model) inFlightView() string {
 
 func repoGroupRank(repo repository, now time.Time) int {
 	switch {
-	case runningRuns(repo) > 0:
+	case runningRunsAt(repo, now) > 0:
 		return 0
 	case queuedRuns(repo) > 0:
 		return 1
@@ -3784,6 +3793,7 @@ func (m model) repoDetailView() string {
 
 func (m model) renderCIHealthChart(w int) string {
 	var passed, failed, running, waiting int
+	now := time.Now()
 	for _, repo := range m.repos {
 		for _, item := range repo.Runs {
 			switch runState(item) {
@@ -3792,7 +3802,7 @@ func (m model) renderCIHealthChart(w int) string {
 			case "failure", "startup_failure", "action_required":
 				failed++
 			case "in_progress":
-				if isCurrentRunning(item, time.Now()) {
+				if isCurrentRunning(item, now) {
 					running++
 				}
 			case "queued", "waiting", "requested", "pending":
@@ -3940,11 +3950,11 @@ func (m model) renderMetrics(w int) string {
 		for _, actor := range work.Actors {
 			contributors[actor] = true
 		}
-		if work.Commits7d > 0 || runningRuns(repo) > 0 || queuedRuns(repo) > 0 {
+		if work.Commits7d > 0 || runningRunsAt(repo, now) > 0 || queuedRuns(repo) > 0 {
 			active++
 		}
 		for _, item := range repo.Runs {
-			if isCurrentRunning(item, time.Now()) {
+			if isCurrentRunning(item, now) {
 				running++
 			}
 			if queuedRun(item) {
