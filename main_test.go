@@ -892,7 +892,7 @@ func TestIdleRepositoryUsesPushTimestampNotRecentPROrCIUpdate(t *testing.T) {
 	}
 }
 
-func TestCIIdleRepositoriesRemainVisibleInHealthPanel(t *testing.T) {
+func TestOverviewInventoryShowsRepositoriesRegardlessOfPushAge(t *testing.T) {
 	now := time.Now().UTC()
 	repos := make([]repository, 5)
 	for i := range repos {
@@ -910,7 +910,7 @@ func TestCIIdleRepositoriesRemainVisibleInHealthPanel(t *testing.T) {
 	}
 }
 
-func TestRightShiftAloneCopiesSelectedIdleRepositoryURL(t *testing.T) {
+func TestRightShiftAloneCopiesSelectedRepositoryURL(t *testing.T) {
 	m := model{
 		focus: 0, rightShiftSupported: true,
 		repos: []repository{{FullName: "acme/active", URL: "https://github.com/acme/active", PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)}},
@@ -924,7 +924,7 @@ func TestRightShiftAloneCopiesSelectedIdleRepositoryURL(t *testing.T) {
 	}
 }
 
-func TestOnlyRightShiftTriggersIdleRepositoryCopy(t *testing.T) {
+func TestOnlyRightShiftTriggersRepositoryCopy(t *testing.T) {
 	for _, key := range []rune{tea.KeyLeftShift, 'Y'} {
 		m := model{
 			focus: 0, rightShiftSupported: true,
@@ -1206,7 +1206,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 			t.Errorf("Overview still displays removed signal %q:\n%s", unwanted, view)
 		}
 	}
-	if repoNameStyle(&m.repos[0], now).GetBackground() == nil {
+	if overviewRepoNameStyle(&m.repos[0]).GetBackground() == nil {
 		t.Fatal("private repository name has no background color")
 	}
 }
