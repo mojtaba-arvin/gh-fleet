@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,21 +15,58 @@ import (
 
 const overviewActionsConcurrency = 4
 
+// Keep the GraphQL overview deliberately small: one connection page for up to
+// 100 repositories and only scalar counts from the three repository connections.
+const overviewGraphQLQuery = "query($after:String) { viewer { login repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) { nodes { nameWithOwner name url isPrivate pushedAt issues(states:OPEN,first:1) { totalCount } pullRequests(states:OPEN,first:1) { totalCount } refs(refPrefix:\"refs/heads/\",first:1) { totalCount } } pageInfo { hasNextPage endCursor } } } }"
+
+type overviewGraphQLResponse struct {
+	Data struct {
+		Viewer struct {
+			Login        string `json:"login"`
+			Repositories struct {
+				Nodes []overviewRepoRecord `json:"nodes"`
+				Page  struct {
+					HasNext bool   `json:"hasNextPage"`
+					End     string `json:"endCursor"`
+				} `json:"pageInfo"`
+			} `json:"repositories"`
+		} `json:"viewer"`
+	} `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
 type overviewRepoRecord struct {
-	FullName string `json:"full_name"`
+	FullName string `json:"nameWithOwner"`
 	Name     string `json:"name"`
-	HTMLURL  string `json:"html_url"`
-	Private  bool   `json:"private"`
-	PushedAt string `json:"pushed_at"`
+	URL      string `json:"url"`
+	Private  bool   `json:"isPrivate"`
+	PushedAt string `json:"pushedAt"`
+	Issues   struct {
+		Total int `json:"totalCount"`
+	} `json:"issues"`
+	PRs struct {
+		Total int `json:"totalCount"`
+	} `json:"pullRequests"`
+	Branches struct {
+		Total int `json:"totalCount"`
+	} `json:"refs"`
+}
+
+type overviewWorkflowRunsResponse struct {
+	TotalCount   int   `json:"total_count"`
+	WorkflowRuns []run `json:"workflow_runs"`
 }
 
 type overviewRunCount struct {
 	TotalCount int `json:"total_count"`
 }
 
-// fetchOverviewRepositories deliberately reads only repository identity, pushed_at,
-// and the exact Actions in_progress total. Rich repository details remain in their
-// existing, separately-triggered views.
+// fetchOverviewRepositories uses one lightweight GraphQL request per 100
+// repositories for metadata and exact issue/PR/branch counts. Actions has no
+// cross-repository runs endpoint, so it uses one 100-run sample per repository;
+// only repositories with more than 100 runs need two extra exact status counts.
 func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
 	old := make(map[string]repository, len(previous))
 	for _, repo := range previous {
@@ -36,53 +74,66 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 	}
 
 	var repos []repository
-	for page := 1; ; page++ {
-		endpoint := fmt.Sprintf("%s/user/repos?affiliation=owner%%2Ccollaborator%%2Corganization_member&per_page=100&page=%d&sort=full_name&direction=asc", apiRoot, page)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+	var login, after string
+	for {
+		payload, _ := json.Marshal(map[string]any{
+			"query": overviewGraphQLQuery,
+			"variables": map[string]any{"after": nullable(after)},
+		})
+		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 		if err != nil {
-			return nil, fmt.Errorf("list accessible repositories (page %d): %w", page, err)
+			return nil, fmt.Errorf("load Overview repository metrics: %w", err)
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			err = responseError(resp)
 			resp.Body.Close()
-			return nil, fmt.Errorf("list accessible repositories (page %d): %w", page, err)
+			return nil, fmt.Errorf("load Overview repository metrics: %w", err)
 		}
-		var pageRepos []overviewRepoRecord
-		err = json.NewDecoder(resp.Body).Decode(&pageRepos)
+		var page overviewGraphQLResponse
+		err = json.NewDecoder(resp.Body).Decode(&page)
 		resp.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("decode repository page %d: %w", page, err)
+			return nil, fmt.Errorf("decode Overview GraphQL page: %w", err)
 		}
-		for _, item := range pageRepos {
+		if len(page.Errors) > 0 {
+			return nil, fmt.Errorf("Overview GraphQL: %s", page.Errors[0].Message)
+		}
+		login = page.Data.Viewer.Login
+		fetchedAt := time.Now()
+		for _, item := range page.Data.Viewer.Repositories.Nodes {
 			if item.FullName == "" {
 				continue
 			}
-			repo := repository{
-				FullName: item.FullName, Name: item.Name, URL: item.HTMLURL,
-				Private: item.Private, PushedAt: item.PushedAt, Fetched: time.Now(),
+			repo, ok := old[item.FullName]
+			if !ok {
+				repo = repository{FullName: item.FullName, Name: item.Name}
 			}
-			if previousRepo, ok := old[item.FullName]; ok {
-				// Refresh only the fields Overview owns. Preserve the richer
-				// cached snapshot for the separately opened detail tabs.
-				repo = previousRepo
-				repo.FullName = item.FullName
-				repo.Name = item.Name
-				repo.URL = item.HTMLURL
-				repo.Private = item.Private
-				repo.PushedAt = item.PushedAt
-				repo.Fetched = time.Now()
-			}
+			repo.FullName = item.FullName
+			repo.Name = item.Name
+			repo.URL = item.URL
+			repo.Private = item.Private
+			repo.PushedAt = item.PushedAt
+			repo.Issues = item.Issues.Total
+			repo.PRs = item.PRs.Total
+			repo.BranchN = item.Branches.Total
+			repo.OverviewCountsKnown = true
+			repo.OverviewCountsFetchedAt = fetchedAt
+			repo.OverviewCountsError = ""
+			repo.Fetched = fetchedAt
 			repos = append(repos, repo)
 		}
-		if len(pageRepos) < 100 {
+		if !page.Data.Viewer.Repositories.Page.HasNext {
 			break
 		}
+		if page.Data.Viewer.Repositories.Page.End == "" || page.Data.Viewer.Repositories.Page.End == after {
+			return nil, fmt.Errorf("Overview GraphQL pagination did not advance")
+		}
+		after = page.Data.Viewer.Repositories.Page.End
 	}
 	sort.Slice(repos, func(i, j int) bool { return repos[i].FullName < repos[j].FullName })
 
 	sem := make(chan struct{}, overviewActionsConcurrency)
 	var wg sync.WaitGroup
-	var mu sync.Mutex
 	for i := range repos {
 		i := i
 		wg.Add(1)
@@ -91,46 +142,178 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 			select {
 			case sem <- struct{}{}:
 			case <-ctx.Done():
-				mu.Lock()
-				repos[i].RunningWorkflowError = ctx.Err().Error()
-				mu.Unlock()
+				markOverviewActionsError(&repos[i], ctx.Err())
 				return
 			}
 			defer func() { <-sem }()
-			count, fetchedAt, err := c.fetchRunningWorkflowCount(ctx, repos[i].FullName, repos[i])
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				repos[i].RunningWorkflowError = err.Error()
-				return
-			}
-			repos[i].RunningWorkflowCount = count
-			repos[i].RunningWorkflowCountKnown = true
-			repos[i].RunningWorkflowFetchedAt = fetchedAt
-			repos[i].RunningWorkflowError = ""
+			repos[i] = c.fetchOverviewActions(ctx, repos[i].FullName, repos[i])
 		}()
 	}
 	wg.Wait()
+
+	// Surface failed or active repositories first, then most recently pushed.
+	sort.SliceStable(repos, func(i, j int) bool {
+		pi, pj := overviewRepoPriority(repos[i]), overviewRepoPriority(repos[j])
+		if pi != pj {
+			return pi < pj
+		}
+		ti, tj := parseTime(repos[i].PushedAt), parseTime(repos[j].PushedAt)
+		if !ti.Equal(tj) {
+			return ti.After(tj)
+		}
+		return repos[i].FullName < repos[j].FullName
+	})
 	return repos, nil
 }
 
-func (c *apiClient) fetchRunningWorkflowCount(ctx context.Context, fullName string, previous repository) (int, time.Time, error) {
-	key := "overview-actions:" + fullName
-	endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=in_progress&per_page=1", apiRoot, fullName)
+func overviewRepoPriority(repo repository) int {
+	if repo.LatestWorkflowRunKnown && repo.LatestWorkflowRun.Status == "completed" && repo.LatestWorkflowRun.Conclusion == "failure" {
+		return 0
+	}
+	if repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0 {
+		return 1
+	}
+	if repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0 {
+		return 2
+	}
+	if !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown || !repo.LatestWorkflowRunKnown || !repo.OverviewCountsKnown {
+		return 3
+	}
+	return 4
+}
+
+func markOverviewActionsError(repo *repository, err error) {
+	if err == nil {
+		return
+	}
+	message := err.Error()
+	repo.RunningWorkflowError = message
+	repo.QueuedWorkflowError = message
+	repo.LatestWorkflowRunError = message
+}
+
+func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, previous repository) repository {
+	repo := previous
+	endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?per_page=100", apiRoot, fullName)
+	key := "overview-actions-all:" + fullName
+	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, key)
+	if err != nil {
+		repo.LatestWorkflowRunError = err.Error()
+	} else if resp.StatusCode == http.StatusNotModified {
+		resp.Body.Close()
+		if repo.LatestWorkflowRunKnown {
+			repo.LatestWorkflowRunFetchedAt = time.Now()
+			repo.LatestWorkflowRunError = ""
+		} else {
+			c.deleteETag(key)
+			resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
+			if err != nil {
+				repo.LatestWorkflowRunError = err.Error()
+			} else {
+				c.applyLatestAndSampleCounts(ctx, fullName, &repo, resp)
+			}
+		}
+	} else {
+		c.applyLatestAndSampleCounts(ctx, fullName, &repo, resp)
+	}
+
+	// A 304 validates the previous complete sample. If old cache data lacks one
+	// of the new counters, fetch just that exact counter rather than invent zero.
+	if repo.LatestWorkflowRunError == "" && repo.RunningWorkflowCountKnown && repo.QueuedWorkflowCountKnown &&
+		repo.RunningWorkflowError == "" && repo.QueuedWorkflowError == "" &&
+		!repo.RunningWorkflowFetchedAt.IsZero() && !repo.QueuedWorkflowFetchedAt.IsZero() {
+		return repo
+	}
+	if repo.LatestWorkflowRunError != "" || !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown {
+		// If the 100-run sample was complete, applyLatestAndSampleCounts already
+		// set both exact counts. Otherwise this fills any missing exact counters.
+		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowError != "" {
+			count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
+			if countErr != nil {
+				repo.RunningWorkflowError = countErr.Error()
+			} else {
+				repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = count, true
+				repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = fetched, ""
+			}
+		}
+		if !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowError != "" {
+			count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "queued", repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown)
+			if countErr != nil {
+				repo.QueuedWorkflowError = countErr.Error()
+			} else {
+				repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = count, true
+				repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = fetched, ""
+			}
+		}
+	}
+	return repo
+}
+
+func (c *apiClient) applyLatestAndSampleCounts(ctx context.Context, fullName string, repo *repository, resp *http.Response) {
+	if resp == nil {
+		return
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err := responseError(resp)
+		resp.Body.Close()
+		repo.LatestWorkflowRunError = err.Error()
+		return
+	}
+	var result overviewWorkflowRunsResponse
+	err := json.NewDecoder(resp.Body).Decode(&result)
+	resp.Body.Close()
+	if err != nil {
+		repo.LatestWorkflowRunError = fmt.Errorf("decode latest Actions run for %s: %w", fullName, err).Error()
+		return
+	}
+	now := time.Now()
+	repo.LatestWorkflowRunKnown = true
+	repo.LatestWorkflowRunFetchedAt = now
+	repo.LatestWorkflowRunError = ""
+	if len(result.WorkflowRuns) > 0 {
+		repo.LatestWorkflowRun = result.WorkflowRuns[0]
+	} else {
+		repo.LatestWorkflowRun = run{}
+	}
+	if result.TotalCount <= len(result.WorkflowRuns) {
+		running, queued := countOverviewRunStatuses(result.WorkflowRuns)
+		repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
+		repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
+		repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
+		repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+		return
+	}
+	// The sample is truncated. Never present sample counts as exact totals;
+	// the caller will query the two status-filtered total_count endpoints.
+	repo.RunningWorkflowError = "workflow run sample truncated; exact count required"
+	repo.QueuedWorkflowError = "workflow run sample truncated; exact count required"
+}
+
+func countOverviewRunStatuses(runs []run) (running, queued int) {
+	for _, item := range runs {
+		switch item.Status {
+		case "in_progress":
+			running++
+		case "queued":
+			queued++
+		}
+	}
+	return running, queued
+}
+
+func (c *apiClient) fetchOverviewStatusCount(ctx context.Context, fullName, status string, previous int, known bool) (int, time.Time, error) {
+	key := "overview-actions-" + status + ":" + fullName
+	endpoint := fmt.Sprintf("%s/repos/%s/actions/runs?status=%s&per_page=1", apiRoot, fullName, status)
 	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, key)
 	if err != nil {
 		return 0, time.Time{}, err
 	}
 	if resp.StatusCode == http.StatusNotModified {
 		resp.Body.Close()
-		if previous.RunningWorkflowCountKnown {
-			return previous.RunningWorkflowCount, time.Now(), nil
+		if known {
+			return previous, time.Now(), nil
 		}
-		// A persisted ETag without a corresponding usable count cannot establish
-		// a value. Retry once without the validator instead of treating 304 as zero.
-		c.mu.Lock()
-		delete(c.etags, key)
-		c.mu.Unlock()
+		c.deleteETag(key)
 		resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
 		if err != nil {
 			return 0, time.Time{}, err
@@ -145,9 +328,15 @@ func (c *apiClient) fetchRunningWorkflowCount(ctx context.Context, fullName stri
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	resp.Body.Close()
 	if err != nil {
-		return 0, time.Time{}, fmt.Errorf("decode running Actions count for %s: %w", fullName, err)
+		return 0, time.Time{}, fmt.Errorf("decode %s Actions count for %s: %w", status, fullName, err)
 	}
 	return result.TotalCount, time.Now(), nil
+}
+
+func (c *apiClient) deleteETag(key string) {
+	c.mu.Lock()
+	delete(c.etags, key)
+	c.mu.Unlock()
 }
 
 type overviewMsg struct {
@@ -158,9 +347,12 @@ type overviewMsg struct {
 
 func fetchOverviewCmd(c *apiClient, login string, previous []repository) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 		defer cancel()
-		repos, err := c.fetchOverviewRepositories(ctx, previous)
+		repos, fetchedLogin, err := c.fetchOverviewRepositories(ctx, previous)
+		if login == "" {
+			login = fetchedLogin
+		}
 		return overviewMsg{login: login, repos: repos, err: err}
 	}
 }
