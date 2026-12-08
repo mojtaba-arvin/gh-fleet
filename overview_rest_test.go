@@ -422,7 +422,6 @@ func TestOverviewActionsFallbackFailureIsMarkedAsAnActualError(t *testing.T) {
 	}
 }
 
-
 func TestOverviewWorkflowStatusErrorsDoNotEraseOtherStatusCounts(t *testing.T) {
 	now := time.Now().UTC()
 	repo := repository{}
