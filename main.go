@@ -2180,7 +2180,9 @@ func (m model) visibleRepos() []*repository {
 			return out[i].FullName < out[j].FullName
 		}
 		a, b := latestRepoDate(*out[i]), latestRepoDate(*out[j])
-		if !a.Equal(b) { return a.After(b) }
+		if !a.Equal(b) {
+			return a.After(b)
+		}
 		return out[i].FullName < out[j].FullName
 	})
 	return out
