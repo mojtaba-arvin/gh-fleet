@@ -92,7 +92,7 @@ type overviewRepoDetail struct {
 		Name   string `json:"name"`
 		Target *struct {
 			CheckSuites struct {
-				Total int                   `json:"totalCount"`
+				Total int                  `json:"totalCount"`
 				Nodes []overviewCheckSuite `json:"nodes"`
 			} `json:"checkSuites"`
 		} `json:"target"`
