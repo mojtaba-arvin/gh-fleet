@@ -2893,7 +2893,11 @@ func (m model) selectedAttention() *attentionItem {
 }
 
 func overviewCountsAvailable(repo *repository) bool {
-	return repo.OverviewCountsKnown || (!repo.OverviewPending && repo.OverviewCountsError == "" && !repo.Fetched.IsZero())
+	if repo.OverviewPending || repo.OverviewCountsError != "" {
+		return false
+	}
+	fetched := overviewCountsFetchedAt(repo)
+	return (repo.OverviewCountsKnown || !repo.Fetched.IsZero()) && !fetched.IsZero() && !fetched.After(time.Now().Add(time.Minute)) && time.Since(fetched) <= allRefreshInterval
 }
 
 func overviewCountsFetchedAt(repo *repository) time.Time {
@@ -3123,6 +3127,9 @@ func overviewRowMetrics(repo *repository, now time.Time, frame int) (running, qu
 	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
 	latest = latestWorkflowCompactLabel(&latestRepo, now)
+	if repo.OverviewLatestCheckKnown && (repo.OverviewLatestCheckFetchedAt.IsZero() || repo.OverviewLatestCheckFetchedAt.After(now.Add(time.Minute)) || now.Sub(repo.OverviewLatestCheckFetchedAt) > allRefreshInterval) {
+		latest = "?"
+	}
 	issues = overviewCountLabel(repo.Issues, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 	branches = overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 	prs = overviewCountLabel(repo.PRs, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
@@ -3161,7 +3168,7 @@ func overviewBranchStyle(value int, known bool) lipgloss.Style {
 }
 
 func overviewLatestCheckStyle(repo *repository) lipgloss.Style {
-	if !repo.OverviewLatestCheckKnown {
+	if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheckFetchedAt.IsZero() || repo.OverviewLatestCheckFetchedAt.After(time.Now().Add(time.Minute)) || time.Since(repo.OverviewLatestCheckFetchedAt) > allRefreshInterval {
 		return mutedStyle
 	}
 	item := repo.OverviewLatestCheck
