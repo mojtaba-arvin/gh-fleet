@@ -2169,6 +2169,12 @@ func (m model) visibleRepos() []*repository {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if m.focus == 0 {
+			pi, pj := overviewRepoPriority(*out[i]), overviewRepoPriority(*out[j])
+			if pi != pj {
+				return pi < pj
+			}
+		}
 		a, b := latestRepoDate(*out[i]), latestRepoDate(*out[j])
 		if !a.Equal(b) {
 			return a.After(b)
