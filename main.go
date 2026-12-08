@@ -29,25 +29,25 @@ import (
 )
 
 const (
-	idleCIInactivityThreshold = 10 * time.Minute
-	recentPushWindow          = 3 * 24 * time.Hour
-	idlePanelMaxHeight        = 8
-	apiRoot                   = "https://api.github.com"
-	graphQLURL                = "https://api.github.com/graphql"
-	allRefreshInterval        = 5 * time.Minute
-	staleRepoRefreshInterval  = 15 * time.Minute
-	refsRefreshInterval       = 180 * time.Second
-	activityRefreshInterval   = 5 * time.Minute
-	selectedInterval          = 60 * time.Second
-	logRefreshInterval        = 15 * time.Second
+	idleCIInactivityThreshold   = 10 * time.Minute
+	recentPushWindow            = 3 * 24 * time.Hour
+	idlePanelMaxHeight          = 8
+	apiRoot                     = "https://api.github.com"
+	graphQLURL                  = "https://api.github.com/graphql"
+	allRefreshInterval          = 5 * time.Minute
+	staleRepoRefreshInterval    = 15 * time.Minute
+	refsRefreshInterval         = 180 * time.Second
+	activityRefreshInterval     = 5 * time.Minute
+	selectedInterval            = 60 * time.Second
+	logRefreshInterval          = 15 * time.Second
 	maxConcurrentGitHubRequests = 4
 	minGitHubRequestSpacing     = 100 * time.Millisecond
-	maxLogBytes               = 2 << 20
-	activityHistoryDays       = 30
-	attentionFailureWindow    = 24 * time.Hour
-	queuedFollowUpAfter       = 15 * time.Minute
-	runningFollowUpAfter      = 45 * time.Minute
-	reviewFollowUpAfter       = 72 * time.Hour
+	maxLogBytes                 = 2 << 20
+	activityHistoryDays         = 30
+	attentionFailureWindow      = 24 * time.Hour
+	queuedFollowUpAfter         = 15 * time.Minute
+	runningFollowUpAfter        = 45 * time.Minute
+	reviewFollowUpAfter         = 72 * time.Hour
 )
 
 var version = "dev"
@@ -143,8 +143,8 @@ type repository struct {
 	OverviewLatestCheckKnown     bool                 `json:"overview_latest_check_known"`
 	OverviewLatestCheckFetchedAt time.Time            `json:"overview_latest_check_fetched_at,omitempty"`
 	OverviewLatestCheckError     string               `json:"overview_latest_check_error,omitempty"`
-	ActionsLastProbeAt            time.Time            `json:"actions_last_probe_at,omitempty"`
-	ActionsLastProbePushAt        string               `json:"actions_last_probe_push_at,omitempty"`
+	ActionsLastProbeAt           time.Time            `json:"actions_last_probe_at,omitempty"`
+	ActionsLastProbePushAt       string               `json:"actions_last_probe_push_at,omitempty"`
 	QueuedWorkflowCount          int                  `json:"queued_workflow_count"`
 	QueuedWorkflowCountKnown     bool                 `json:"queued_workflow_count_known"`
 	QueuedWorkflowFetchedAt      time.Time            `json:"queued_workflow_fetched_at,omitempty"`
@@ -689,6 +689,7 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
     }
   }
 }`
+
 type graphQLError struct {
 	Message string `json:"message"`
 	Path    []any  `json:"path"`
@@ -754,7 +755,7 @@ func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
 type repoResponse struct {
 	Data struct {
 		RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
-		Viewer struct {
+		Viewer    struct {
 			Login        string `json:"login"`
 			Repositories struct {
 				Nodes []struct {
@@ -871,23 +872,23 @@ type repoResponse struct {
 
 type repositoryCISnapshot struct {
 	NameWithOwner string `json:"nameWithOwner"`
-	Default *struct {
-		Name string `json:"name"`
+	Default       *struct {
+		Name   string `json:"name"`
 		Target *struct {
 			CheckSuites struct {
-				Total int `json:"totalCount"`
+				Total int                 `json:"totalCount"`
 				Nodes []graphQLCheckSuite `json:"nodes"`
 			} `json:"checkSuites"`
 		} `json:"target"`
 	} `json:"defaultBranchRef"`
 	Refs struct {
 		Nodes []struct {
-			Name string `json:"name"`
+			Name   string `json:"name"`
 			Target struct {
 				RecentHistory struct {
 					Nodes []struct {
 						CheckSuites struct {
-							Total int `json:"totalCount"`
+							Total int                 `json:"totalCount"`
 							Nodes []graphQLCheckSuite `json:"nodes"`
 						} `json:"checkSuites"`
 					} `json:"nodes"`
@@ -901,8 +902,8 @@ type repositoryCISnapshot struct {
 }
 
 type repositoryCISnapshotResponse struct {
-	Data map[string]*repositoryCISnapshot `json:"data"`
-	Errors []graphQLError `json:"errors"`
+	Data   map[string]*repositoryCISnapshot `json:"data"`
+	Errors []graphQLError                   `json:"errors"`
 }
 
 func buildRepositoryCISnapshotQuery(repos []repository) (string, error) {
@@ -956,7 +957,9 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 			Branch: branchName, Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
 			Status: status, Conclusion: strings.ToLower(suite.Conclusion),
 			CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
-			URL: suite.WorkflowRun.URL, Actor: struct { Login string `json:"login"` }{Login: suite.Creator.Login},
+			URL: suite.WorkflowRun.URL, Actor: struct {
+				Login string `json:"login"`
+			}{Login: suite.Creator.Login},
 		}
 		if runItem.URL == "" {
 			runItem.URL = suite.URL
