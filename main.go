@@ -3793,6 +3793,7 @@ func (m model) repoDetailView() string {
 
 func (m model) renderCIHealthChart(w int) string {
 	var passed, failed, running, waiting int
+	now := time.Now()
 	for _, repo := range m.repos {
 		for _, item := range repo.Runs {
 			switch runState(item) {
@@ -3953,7 +3954,7 @@ func (m model) renderMetrics(w int) string {
 			active++
 		}
 		for _, item := range repo.Runs {
-			if isCurrentRunning(item, time.Now()) {
+			if isCurrentRunning(item, now) {
 				running++
 			}
 			if queuedRun(item) {
