@@ -33,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY OVERVIEW", "RUNNING ACTIONS 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY OVERVIEW", "RUNNING REPOS 0"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -508,7 +508,7 @@ func TestOverviewDefaultsToRepositoryAndWorkflowQueues(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUNNING ACTIONS ?"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUNNING REPOS ?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -1193,7 +1193,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"RUNNING ACTIONS", "QUEUED ACTIONS", "OPEN ISSUES", "BRANCHES", "OPEN PRS", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
+	for _, want := range []string{"RUNNING REPOS", "QUEUED REPOS", "OPEN ISSUES", "BRANCHES", "OPEN PRS", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
@@ -1363,7 +1363,7 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 	}}}
 	rows := m.renderAttentionRows(38, 6)
 	view := strings.Join(rows, "\n")
-	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "R:2", "Q:3", "CI:FAIL", "I:17", "B:9", "PR:4"} {
+	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "2 RUNNING", "3 QUEUED", "FAIL", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("compact Overview missing %q:\n%s", want, view)
 		}
@@ -1384,7 +1384,7 @@ func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) 
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
 	}}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"RUNNING ACTIONS 3", "QUEUED ACTIONS ?", "OPEN ISSUES 5", "BRANCHES 7", "OPEN PRS 2"} {
+	for _, want := range []string{"RUNNING REPOS 3", "QUEUED REPOS ?", "OPEN ISSUES 5", "BRANCHES 7", "OPEN PRS 2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
@@ -1446,7 +1446,7 @@ func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
 	}
 	m := model{width: 80, height: 14, repos: repos}
 	view := m.viewContent()
-	for _, want := range []string{"REPOSITORY OVERVIEW", "RUNNING ACTIONS", "QUEUED ACTIONS", "api-0", "api-1", "api-2", "OPEN ISSUES", "BRANCHES", "OPEN PRS"} {
+	for _, want := range []string{"REPOSITORY OVERVIEW", "RUNNING REPOS", "QUEUED REPOS", "api-0", "api-1", "api-2", "OPEN ISSUES", "BRANCHES", "OPEN PRS"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("short Overview omitted %q:\\n%s", want, view)
 		}
