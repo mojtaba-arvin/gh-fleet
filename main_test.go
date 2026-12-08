@@ -703,7 +703,7 @@ func TestRepositoryPortfolioGroupsByCIAndPushRecency(t *testing.T) {
 func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, cursor: 0, repos: []repository{{
-		FullName: "acme/api", Name: "api", OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+		FullName: "acme/api", Name: "api", PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339), OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
 		Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
@@ -1184,7 +1184,7 @@ func TestBaselineActivityLabels(t *testing.T) {
 func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, activityBaseline: now.Add(-time.Hour), repos: []repository{{
-		FullName: "acme/private-api", Name: "private-api", Private: true,
+		FullName: "acme/private-api", Name: "private-api", Private: true, PushedAt: now.Add(-3 * time.Hour).Format(time.RFC3339),
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
@@ -1198,7 +1198,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
 	}
-	for _, unwanted := range []string{"LAST PUSH", "SINCE MARK", "COMMITS"} {
+	for _, unwanted := range []string{"SINCE MARK", "COMMITS"} {
 		if strings.Contains(view, unwanted) {
 			t.Errorf("Overview still displays removed signal %q:\n%s", unwanted, view)
 		}
