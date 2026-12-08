@@ -623,10 +623,12 @@ func responseError(resp *http.Response) error {
 }
 
 const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boolean!) {
+  rateLimit { cost remaining resetAt }
   viewer {
     login
-    repositories(first:10, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
+    repositories(first:25, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
       nodes {
+        id
         nameWithOwner name url isPrivate isFork stargazerCount forkCount pushedAt
         object(expression:"HEAD:.github/workflows") {
           ... on Tree { entries { name type } }
@@ -635,14 +637,11 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           name
           target {
             ... on Commit {
-              checkSuites(last:10) { totalCount
-                nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
-              }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
                 totalCount
                 nodes { committedDate }
               }
-}
+            }
           }
         }
         pullRequests(states:OPEN, first:10, orderBy:{field:UPDATED_AT,direction:DESC}) {
@@ -667,22 +666,14 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:20) {
+        refs(refPrefix:"refs/heads/", first:10) {
           totalCount
           nodes {
             name
             target {
               ... on Commit {
                 oid committedDate messageHeadline
-                recentHistory: history(first:2) {
-                  nodes {
-                    oid committedDate
-                    checkSuites(last:5) { totalCount
-                      nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
-                    }
-                  }
-                }
-                history(first:50,since:$baseline) @include(if:$hasBaseline) {
+                history(first:10,since:$baseline) @include(if:$hasBaseline) {
                   nodes { oid committedDate }
                   pageInfo { hasNextPage }
                 }
@@ -696,7 +687,6 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
     }
   }
 }`
-
 type graphQLError struct {
 	Message string `json:"message"`
 	Path    []any  `json:"path"`
