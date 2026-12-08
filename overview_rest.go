@@ -26,6 +26,7 @@ const (
 // Discovery deliberately returns only fields needed to identify and order repositories.
 // Metrics and CI details are fetched later in bounded GraphQL batches.
 const overviewGraphQLQuery = `query($after:String) {
+	rateLimit { cost remaining resetAt }
 	viewer {
 		login
 		repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
@@ -46,8 +47,15 @@ const overviewGraphQLQuery = `query($after:String) {
 	}
 }`
 
+type overviewGraphQLRateLimit struct {
+	Cost      int    `json:"cost"`
+	Remaining int    `json:"remaining"`
+	ResetAt   string `json:"resetAt"`
+}
+
 type overviewGraphQLResponse struct {
 	Data struct {
+		RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
 		Viewer struct {
 			Login        string `json:"login"`
 			Repositories struct {
@@ -187,7 +195,9 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 		if err != nil {
 			return "", nil, fmt.Errorf("decode Overview discovery query: %w", err)
 		}
+		c.observeGraphQLRateLimit(page.Data.RateLimit)
 		if len(page.Errors) > 0 {
+			c.pauseForGraphQLFailure(page.Errors[0].Message)
 			return "", nil, fmt.Errorf("Overview discovery GraphQL: %s", page.Errors[0].Message)
 		}
 		if page.Data.Viewer.Login != "" {
@@ -259,7 +269,7 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 		return "", fmt.Errorf("Overview GraphQL batch size must be between 1 and %d", overviewGraphQLBatchSizeMax)
 	}
 	var query strings.Builder
-	query.WriteString("query {")
+	query.WriteString("query { rateLimit { cost remaining resetAt }")
 	for i, repo := range repos {
 		if repo.GraphQLID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
