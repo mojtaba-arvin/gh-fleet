@@ -1072,21 +1072,28 @@ func TestRepositoryFreshnessThresholds(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		age     time.Duration
-		stale   bool
-		pushRed bool
+		stale    bool
+		pushRed  bool
+		pushGray bool
 	}{
-		{name: "exactly thirty minutes", age: 30 * time.Minute, stale: false, pushRed: false},
+		{name: "exactly thirty minutes", age: 30 * time.Minute, stale: false},
 		{name: "over thirty minutes", age: 31 * time.Minute, stale: false, pushRed: true},
-		{name: "exactly fourteen days", age: 14 * 24 * time.Hour, stale: false, pushRed: true},
-		{name: "over fourteen days", age: 14*24*time.Hour + time.Second, stale: true, pushRed: true},
+		{name: "exactly seven days", age: 7 * 24 * time.Hour, stale: false, pushRed: true},
+		{name: "over seven days", age: 7*24*time.Hour + time.Second, stale: false, pushGray: true},
+		{name: "exactly fourteen days", age: 14 * 24 * time.Hour, stale: false, pushGray: true},
+		{name: "over fourteen days", age: 14*24*time.Hour + time.Second, stale: true, pushGray: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := repository{PushedAt: now.Add(-tc.age).Format(time.RFC3339)}
 			if got := repositoryIsStale(repo, now); got != tc.stale {
 				t.Fatalf("stale=%v, want %v", got, tc.stale)
 			}
-			if got := repositoryPushAgeStyle(tc.age).GetForeground() == red; got != tc.pushRed {
+			style := repositoryPushAgeStyle(tc.age)
+			if got := style.GetForeground() == red; got != tc.pushRed {
 				t.Fatalf("push red=%v, want %v", got, tc.pushRed)
+			}
+			if got := style.GetForeground() == muted; got != tc.pushGray {
+				t.Fatalf("push gray=%v, want %v", got, tc.pushGray)
 			}
 		})
 	}
