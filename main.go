@@ -2305,7 +2305,7 @@ func repoPriority(r *repository) int {
 	if len(collectAttentionItems([]repository{*r}, now)) > 0 {
 		return 0
 	}
-	if runningRuns(*r) > 0 {
+	if runningRunsAt(*r, now) > 0 {
 		return 1
 	}
 	if queuedRuns(*r) > 0 {
@@ -2378,8 +2378,11 @@ func runPriority(r run) int {
 func isActive(r run) bool { return r.Status != "completed" && r.Status != "" }
 
 func runningRuns(r repository) int {
+	return runningRunsAt(r, time.Now())
+}
+
+func runningRunsAt(r repository, now time.Time) int {
 	n := 0
-	now := time.Now()
 	for _, item := range r.Runs {
 		if isCurrentRunning(item, now) {
 			n++
@@ -3460,7 +3463,7 @@ func (m model) inFlightView() string {
 
 func repoGroupRank(repo repository, now time.Time) int {
 	switch {
-	case runningRuns(repo) > 0:
+	case runningRunsAt(repo, now) > 0:
 		return 0
 	case queuedRuns(repo) > 0:
 		return 1
@@ -3798,7 +3801,7 @@ func (m model) renderCIHealthChart(w int) string {
 			case "failure", "startup_failure", "action_required":
 				failed++
 			case "in_progress":
-				if isCurrentRunning(item, time.Now()) {
+				if isCurrentRunning(item, now) {
 					running++
 				}
 			case "queued", "waiting", "requested", "pending":
@@ -3946,7 +3949,7 @@ func (m model) renderMetrics(w int) string {
 		for _, actor := range work.Actors {
 			contributors[actor] = true
 		}
-		if work.Commits7d > 0 || runningRuns(repo) > 0 || queuedRuns(repo) > 0 {
+		if work.Commits7d > 0 || runningRunsAt(repo, now) > 0 || queuedRuns(repo) > 0 {
 			active++
 		}
 		for _, item := range repo.Runs {
