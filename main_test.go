@@ -1482,6 +1482,12 @@ func TestOverviewSemanticColors(t *testing.T) {
 	if got := colorOf(queuedCountStyle); got != fmt.Sprint(purple) {
 		t.Errorf("QUEUED color = %q, want purple %q", got, purple)
 	}
+	if got := colorOf(overviewWorkflowValueStyle("ERR", runningCountStyle)); got != fmt.Sprint(red) {
+		t.Errorf("workflow error color = %q, want red %q", got, red)
+	}
+	if got := colorOf(overviewWorkflowValueStyle("?", runningCountStyle)); got != fmt.Sprint(muted) {
+		t.Errorf("unknown workflow count color = %q, want muted %q", got, muted)
+	}
 	for _, tc := range []struct {
 		age  time.Duration
 		want string
