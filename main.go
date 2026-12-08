@@ -190,9 +190,11 @@ type apiClient struct {
 	startedAt        time.Time
 	nextTraceID      int64
 	etags            map[string]string
-	rateLimitUntil   time.Time
-	secondaryLimitFailures int
-	overviewActionsBudget int
+	rateLimitUntil          time.Time
+	transientCooldownUntil time.Time
+	transientCooldownReason string
+	secondaryLimitFailures  int
+	overviewActionsBudget  int
 }
 
 func (c *apiClient) nextTraceSequence() int64 {
@@ -361,6 +363,20 @@ func newAPIClient() (*apiClient, error) {
 	return client, nil
 }
 
+func parseRetryAfter(value string, now time.Time) time.Time {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}
+	}
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
+		return now.Add(time.Duration(seconds) * time.Second)
+	}
+	if at, err := http.ParseTime(value); err == nil && at.After(now) {
+		return at
+	}
+	return time.Time{}
+}
+
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
 	var requestBody []byte
 	var err error
@@ -380,72 +396,60 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
 	}
+
 	c.mu.Lock()
-	pauseUntil := c.rateLimitUntil
+	pauseUntil, pauseReason := c.rateLimitUntil, "GitHub rate limit reached"
+	if c.transientCooldownUntil.After(pauseUntil) {
+		pauseUntil, pauseReason = c.transientCooldownUntil, c.transientCooldownReason
+	}
 	if etagKey != "" {
 		if etag := c.etags[etagKey]; etag != "" {
 			req.Header.Set("If-None-Match", etag)
 		}
 	}
 	c.mu.Unlock()
+
 	requestDump := fmt.Sprintf("%s %s\n%s\n\n%s", method, rawURL, formatTraceHeaders(req.Header), formatTraceBody(requestBody))
 	entry := exchangeLog{Sequence: c.nextTraceSequence(), At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
 	if time.Now().Before(pauseUntil) {
-		err = fmt.Errorf("GitHub API rate limit reached; requests paused until %s", pauseUntil.Local().Format("15:04:05"))
+		err = fmt.Errorf("%s; requests paused until %s", pauseReason, pauseUntil.Local().Format("15:04:05"))
 		entry.Err = err.Error()
 		c.appendTrace(entry)
 		return nil, err
 	}
-	var resp *http.Response
-	for attempt := 0; attempt < 3; attempt++ {
-		c.traceMu.Lock()
-		c.apiRequests++
-		if persistErr := persistRequestCount(c.requestCountPath, c.apiRequests); persistErr != nil {
-			c.apiRequests--
-			c.traceMu.Unlock()
-			entry.Err = "persist API request count: " + persistErr.Error()
-			entry.Response = "REQUEST NOT SENT: " + entry.Err
-			c.appendTrace(entry)
-			return nil, fmt.Errorf("%s", entry.Err)
-		}
-		c.apiInFlight++
+
+	c.traceMu.Lock()
+	c.apiRequests++
+	if persistErr := persistRequestCount(c.requestCountPath, c.apiRequests); persistErr != nil {
+		c.apiRequests--
 		c.traceMu.Unlock()
-		resp, err = c.http.Do(req)
-		c.traceMu.Lock()
-		c.apiInFlight--
-		c.traceMu.Unlock()
-		if err == nil && method == http.MethodGet && attempt < 2 &&
-			(resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout) {
-			_ = resp.Body.Close()
-			timer := time.NewTimer(time.Duration(1<<attempt) * 300 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				err = ctx.Err()
-			case <-timer.C:
-				continue
-			}
-		}
-		if err == nil {
-			break
-		}
-		if method != http.MethodGet || attempt == 2 || ctx.Err() != nil {
-			entry.Err = err.Error()
-			entry.Response = "TRANSPORT ERROR: " + err.Error()
-			c.appendTrace(entry)
-			return nil, err
-		}
-		timer := time.NewTimer(time.Duration(1<<attempt) * 300 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			entry.Err = ctx.Err().Error()
-			entry.Response = "TRANSPORT ERROR: " + entry.Err
-			c.appendTrace(entry)
-			return nil, ctx.Err()
-		case <-timer.C:
-		}
+		entry.Err = "persist API request count: " + persistErr.Error()
+		entry.Response = "REQUEST NOT SENT: " + entry.Err
+		c.appendTrace(entry)
+		return nil, fmt.Errorf("%s", entry.Err)
 	}
+	c.apiInFlight++
+	c.traceMu.Unlock()
+
+	resp, err := c.http.Do(req)
+	c.traceMu.Lock()
+	c.apiInFlight--
+	c.traceMu.Unlock()
+	if err != nil {
+		entry.Err = err.Error()
+		entry.Response = "TRANSPORT ERROR: " + err.Error()
+		c.appendTrace(entry)
+		c.mu.Lock()
+		delay := 15 * time.Second
+		if errors.Is(err, context.DeadlineExceeded) {
+			delay = 30 * time.Second
+		}
+		c.transientCooldownUntil = time.Now().Add(delay)
+		c.transientCooldownReason = "GitHub API circuit breaker after transport failure"
+		c.mu.Unlock()
+		return nil, err
+	}
+
 	responseBody, readErr := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(responseBody))
@@ -455,12 +459,18 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 		entry.Err = "read response body: " + readErr.Error()
 	}
 	c.appendTrace(entry)
+
+	now := time.Now()
+	var detail struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(responseBody, &detail)
+	message := strings.ToLower(detail.Message)
+
 	c.mu.Lock()
-	if etagKey != "" && resp.Header.Get("ETag") != "" {
+	if etagKey != "" && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified) && resp.Header.Get("ETag") != "" {
 		c.etags[etagKey] = resp.Header.Get("ETag")
 	}
-	// Stop the whole client before another queued request burns the exhausted
-	// primary/GraphQL budget. GitHub sends reset as Unix seconds.
 	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		if reset, parseErr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); parseErr == nil {
 			until := time.Unix(reset, 0)
@@ -469,15 +479,28 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 			}
 		}
 	}
-	if retry := resp.Header.Get("Retry-After"); retry != "" && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden) {
-		if seconds, parseErr := strconv.Atoi(retry); parseErr == nil {
-			until := time.Now().Add(time.Duration(seconds) * time.Second)
-			if until.After(c.rateLimitUntil) {
-				c.rateLimitUntil = until
-			}
+	retryUntil := parseRetryAfter(resp.Header.Get("Retry-After"), now)
+	secondary := strings.Contains(message, "secondary rate limit") ||
+		strings.Contains(message, "abuse detection") ||
+		strings.Contains(message, "rate limit") && resp.Header.Get("X-RateLimit-Remaining") != "0"
+	if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && secondary) {
+		if !retryUntil.After(now) {
+			power := min(6, c.secondaryLimitFailures)
+			retryUntil = now.Add(time.Minute * time.Duration(1<<power))
+		}
+		c.secondaryLimitFailures++
+		if retryUntil.After(c.rateLimitUntil) {
+			c.rateLimitUntil = retryUntil
 		}
 	}
+	if resp.StatusCode >= 500 && resp.StatusCode <= 599 {
+		c.transientCooldownUntil = now.Add(20 * time.Second)
+		c.transientCooldownReason = "GitHub API circuit breaker after upstream server error"
+	}
 	c.mu.Unlock()
+	if readErr != nil {
+		return nil, fmt.Errorf("read GitHub API response: %w", readErr)
+	}
 	return resp, nil
 }
 
