@@ -1404,28 +1404,28 @@ func TestOverviewSummaryDistinguishesActiveRepositoriesFromRunCounts(t *testing.
 	now := time.Now().UTC()
 	m := model{width: 160, repos: []repository{
 		{
-			FullName: "acme/agent-native",
+			FullName:            "acme/agent-native",
 			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
 			RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 			QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
 		},
 		{
-			FullName: "acme/marketplace",
+			FullName:             "acme/marketplace",
 			RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 			QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
 		},
 		{
-			FullName: "acme/ios",
+			FullName:             "acme/ios",
 			RunningWorkflowCount: 1, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 			QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
 		},
 		{
-			FullName: "acme/gateway",
+			FullName:             "acme/gateway",
 			RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 			QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
 		},
 		{
-			FullName: "acme/remote-vault",
+			FullName:             "acme/remote-vault",
 			RunningWorkflowError: "HTTP 403", QueuedWorkflowError: "HTTP 403",
 		},
 	}}
