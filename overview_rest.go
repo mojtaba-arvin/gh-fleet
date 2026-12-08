@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -79,6 +80,11 @@ type overviewBatchResponse struct {
 	} `json:"errors"`
 }
 
+type overviewActionsRunsResponse struct {
+	TotalCount   int   `json:"total_count"`
+	WorkflowRuns []run `json:"workflow_runs"`
+}
+
 type overviewRepoDetail struct {
 	FullName string `json:"nameWithOwner"`
 	Issues   struct {
@@ -93,6 +99,7 @@ type overviewRepoDetail struct {
 	Default *struct {
 		Name   string `json:"name"`
 		Target *struct {
+			OID         string `json:"oid"`
 			CheckSuites struct {
 				Total int                  `json:"totalCount"`
 				Nodes []overviewCheckSuite `json:"nodes"`
@@ -396,6 +403,127 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 	return repo
 }
 
+
+func overviewCheckSuitesOverflow(detail *overviewRepoDetail) bool {
+	return detail != nil &&
+		detail.Default != nil &&
+		detail.Default.Target != nil &&
+		detail.Default.Target.CheckSuites.Total > len(detail.Default.Target.CheckSuites.Nodes)
+}
+
+func (c *apiClient) fetchOverviewHeadActions(ctx context.Context, fullName, headSHA string) ([]run, error) {
+	parts := strings.SplitN(fullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return nil, fmt.Errorf("invalid repository name %q for Actions fallback", fullName)
+	}
+	if len(headSHA) != 40 {
+		return nil, fmt.Errorf("invalid default-branch HEAD SHA for %s", fullName)
+	}
+	for _, char := range headSHA {
+		if !strings.ContainsRune("0123456789abcdef", char) {
+			return nil, fmt.Errorf("invalid default-branch HEAD SHA for %s", fullName)
+		}
+	}
+
+	const perPage = 100
+	var runs []run
+	total := -1
+	seen := make(map[int64]struct{})
+	for page := 1; ; page++ {
+		endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/runs?head_sha=%s&per_page=%d&page=%d",
+			apiRoot, url.PathEscape(parts[0]), url.PathEscape(parts[1]), url.QueryEscape(headSHA), perPage, page)
+		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if err != nil {
+			return nil, fmt.Errorf("request Actions runs for %s HEAD %s: %w", fullName, headSHA, err)
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			err = responseError(resp)
+			resp.Body.Close()
+			return nil, fmt.Errorf("request Actions runs for %s HEAD %s: %w", fullName, headSHA, err)
+		}
+		var payload overviewActionsRunsResponse
+		err = json.NewDecoder(resp.Body).Decode(&payload)
+		resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("decode Actions runs for %s HEAD %s: %w", fullName, headSHA, err)
+		}
+		if payload.TotalCount < 0 || len(payload.WorkflowRuns) > perPage {
+			return nil, fmt.Errorf("GitHub returned an invalid Actions run page for %s HEAD %s", fullName, headSHA)
+		}
+		if total < 0 {
+			total = payload.TotalCount
+		} else if payload.TotalCount != total {
+			return nil, fmt.Errorf("Actions run total changed while paginating %s HEAD %s", fullName, headSHA)
+		}
+		for _, item := range payload.WorkflowRuns {
+			if item.SHA != headSHA {
+				return nil, fmt.Errorf("GitHub returned Actions run %d for a different HEAD SHA", item.ID)
+			}
+			if item.ID == 0 {
+				return nil, fmt.Errorf("GitHub returned an Actions run without an ID for %s", fullName)
+			}
+			if _, duplicate := seen[item.ID]; duplicate {
+				return nil, fmt.Errorf("GitHub returned duplicate Actions run %d for %s", item.ID, fullName)
+			}
+			seen[item.ID] = struct{}{}
+			item.Status = overviewSuiteStatus(item.Status)
+			runs = append(runs, item)
+		}
+		if len(runs) == total {
+			break
+		}
+		if len(payload.WorkflowRuns) == 0 || len(payload.WorkflowRuns) < perPage || len(runs) > total {
+			return nil, fmt.Errorf("incomplete Actions run pagination for %s HEAD %s: received %d of %d",
+				fullName, headSHA, len(runs), total)
+		}
+	}
+	return runs, nil
+}
+
+func overviewLatestCIEligible(item run) bool {
+	switch strings.ToLower(item.Event) {
+	case "issue_comment", "pull_request_review", "pull_request_review_comment":
+		return false
+	}
+	return strings.ToLower(item.Conclusion) != "skipped"
+}
+
+func applyOverviewActionsRuns(repo repository, runs []run, now time.Time) repository {
+	running, queued := 0, 0
+	latestFound := false
+	var latest run
+	for _, item := range runs {
+		switch item.Status {
+		case "in_progress":
+			if isCurrentRunning(item, now) {
+				running++
+			}
+		case "queued":
+			queued++
+		}
+		if overviewLatestCIEligible(item) &&
+			(!latestFound || runUpdatedAt(item).After(runUpdatedAt(latest))) {
+			latest, latestFound = item, true
+		}
+	}
+	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
+	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
+	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
+	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+	repo.OverviewLatestCheck = latest
+	repo.OverviewLatestCheckKnown = true
+	repo.OverviewLatestCheckFetchedAt, repo.OverviewLatestCheckError = now, ""
+	return repo
+}
+
+func markOverviewActionsFallbackError(repo repository, err error) repository {
+	message := "exact HEAD Actions fallback failed: " + err.Error()
+	repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
+	repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, message
+	repo.OverviewLatestCheckKnown, repo.OverviewLatestCheckError = false, message
+	return repo
+}
+
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	query, err := buildOverviewBatchQuery(requested)
 	if err != nil {
@@ -437,7 +565,16 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			updated = append(updated, repo)
 			continue
 		}
-		updated = append(updated, applyOverviewDetail(repo, detail, now))
+		enriched := applyOverviewDetail(repo, detail, now)
+		if overviewCheckSuitesOverflow(detail) {
+			runs, fallbackErr := c.fetchOverviewHeadActions(ctx, repo.FullName, detail.Default.Target.OID)
+			if fallbackErr != nil {
+				enriched = markOverviewActionsFallbackError(enriched, fallbackErr)
+			} else {
+				enriched = applyOverviewActionsRuns(enriched, runs, time.Now())
+			}
+		}
+		updated = append(updated, enriched)
 	}
 	return updated, nil
 }

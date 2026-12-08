@@ -2976,9 +2976,6 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 
 func overviewActiveRepoLabel(total, incomplete int) string {
 	if incomplete > 0 {
-		if total == 0 {
-			return "?"
-		}
 		return fmt.Sprintf("%d+?", total)
 	}
 	return strconv.Itoa(total)

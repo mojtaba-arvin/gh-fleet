@@ -144,24 +144,101 @@ func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 	}
 }
 
-func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotClaimExactCounts(t *testing.T) {
+func TestOverviewTruncatedHeadCheckSuiteSampleFallsBackToExactActionsRuns(t *testing.T) {
+	headSHA := strings.Repeat("a", 40)
+	now := time.Now().UTC()
+	started := now.Add(-2 * time.Minute).Format(time.RFC3339)
+	queuedAt := now.Add(-5 * time.Minute).Format(time.RFC3339)
+	successAt := now.Add(-time.Minute).Format(time.RFC3339)
+	skippedAt := now.Format(time.RFC3339)
+	var actionsRequests atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		body, _ := io.ReadAll(req.Body)
-		if strings.Contains(string(body), "repositories(first:100") {
-			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
+		if req.Method == http.MethodPost {
+			body, _ := io.ReadAll(req.Body)
+			if strings.Contains(string(body), "repositories(first:100") {
+				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
+			}
+			if !strings.Contains(string(body), "oid") {
+				t.Fatalf("enrichment query did not request the exact HEAD oid: %s", body)
+			}
+			return overviewResponse(req, http.StatusOK,
+				`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"oid":"`+headSHA+`","checkSuites":{"totalCount":21,"nodes":[]}}}}}}`, nil), nil
 		}
-		return overviewResponse(req, http.StatusOK, `{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"checkSuites":{"totalCount":21,"nodes":[{"status":"IN_PROGRESS","createdAt":"`+time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)+`","updatedAt":"`+time.Now().UTC().Format(time.RFC3339)+`","workflowRun":{"databaseId":1,"workflow":{"name":"CI"}}}]}}}}}}`, nil), nil
+		actionsRequests.Add(1)
+		if req.URL.Query().Get("head_sha") != headSHA || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
+			t.Fatalf("Actions fallback did not filter the exact HEAD: %s", req.URL.String())
+		}
+		payload := `{"total_count":4,"workflow_runs":[
+			{"id":4,"name":"PR branch sync","head_branch":"main","head_sha":"`+headSHA+`","status":"completed","conclusion":"skipped","event":"issue_comment","created_at":"`+skippedAt+`","updated_at":"`+skippedAt+`","html_url":"https://example.test/4"},
+			{"id":3,"name":"CI","head_branch":"main","head_sha":"`+headSHA+`","status":"completed","conclusion":"success","event":"push","created_at":"`+successAt+`","updated_at":"`+successAt+`","html_url":"https://example.test/3"},
+			{"id":2,"name":"CI","head_branch":"main","head_sha":"`+headSHA+`","status":"queued","event":"push","created_at":"`+queuedAt+`","updated_at":"`+queuedAt+`","html_url":"https://example.test/2"},
+			{"id":1,"name":"CI","head_branch":"main","head_sha":"`+headSHA+`","status":"in_progress","event":"push","created_at":"`+started+`","run_started_at":"`+started+`","updated_at":"`+started+`","html_url":"https://example.test/1"}
+		]}`
+		return overviewResponse(req, http.StatusOK, payload, nil), nil
 	})
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := repos[0]
-	if got.RunningWorkflowCountKnown || got.QueuedWorkflowCountKnown || got.RunningWorkflowError == "" {
-		t.Fatalf("truncated sample was presented as exact: %+v", got)
+	if actionsRequests.Load() != 1 {
+		t.Fatalf("Actions fallback requests=%d, want exactly one", actionsRequests.Load())
+	}
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 1 ||
+		!got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 1 {
+		t.Fatalf("exact HEAD Actions counts = %d/%d (known %v/%v), want 1/1",
+			got.RunningWorkflowCount, got.QueuedWorkflowCount, got.RunningWorkflowCountKnown, got.QueuedWorkflowCountKnown)
+	}
+	if !got.OverviewLatestCheckKnown || got.OverviewLatestCheck.ID != 3 ||
+		got.OverviewLatestCheck.Conclusion != "success" || got.OverviewLatestCheck.Event != "push" {
+		t.Fatalf("latest HEAD CI included a skipped comment-triggered workflow: %+v", got.OverviewLatestCheck)
 	}
 	if !got.OverviewCountsKnown || got.Issues != 1 || got.PRs != 2 || got.BranchN != 3 {
-		t.Fatalf("truncated CI sample should not discard repository metrics: %+v", got)
+		t.Fatalf("Actions fallback should preserve repository metrics: %+v", got)
+	}
+	if got.RunningWorkflowError != "" || got.QueuedWorkflowError != "" || got.OverviewLatestCheckError != "" {
+		t.Fatalf("successful overflow fallback retained errors: %+v", got)
+	}
+}
+
+func TestOverviewActionsFallbackPaginatesOnlyWhenMoreThanOneHundredRuns(t *testing.T) {
+	headSHA := strings.Repeat("b", 40)
+	var calls atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		page := req.URL.Query().Get("page")
+		calls.Add(1)
+		var runs strings.Builder
+		count := 100
+		if page == "2" {
+			count = 1
+		} else if page != "1" {
+			t.Fatalf("unexpected Actions page %q", page)
+		}
+		for i := 0; i < count; i++ {
+			if runs.Len() > 0 {
+				runs.WriteByte(',')
+			}
+			id := i + 1
+			if page == "2" {
+				id = 101
+			}
+			fmt.Fprintf(&runs, `{"id":%d,"head_sha":%q,"status":"completed","event":"push"}`, id, headSHA)
+		}
+		payload := fmt.Sprintf(`{"total_count":101,"workflow_runs":[%s]}`, runs.String())
+		return overviewResponse(req, http.StatusOK, payload, nil), nil
+	})
+	got, err := client.fetchOverviewHeadActions(context.Background(), "acme/api", headSHA)
+	if err != nil {
+		t.Fatalf("fetchOverviewHeadActions: %v", err)
+	}
+	if len(got) != 101 || calls.Load() != 2 {
+		t.Fatalf("runs=%d requests=%d, want 101 runs across 2 pages", len(got), calls.Load())
+	}
+}
+
+func TestOverviewSummaryKeepsKnownZeroAsLowerBoundWhenSomeRepositoriesAreUnknown(t *testing.T) {
+	if got := overviewActiveRepoLabel(0, 1); got != "0+?" {
+		t.Fatalf("partial zero label=%q, want 0+?", got)
 	}
 }
 
