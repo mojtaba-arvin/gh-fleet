@@ -74,14 +74,14 @@ type overviewGraphQLResponse struct {
 }
 
 type overviewRepoRecord struct {
-	ID       string `json:"id"`
-	FullName string `json:"nameWithOwner"`
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Private  bool   `json:"isPrivate"`
-	PushedAt string `json:"pushedAt"`
+	ID            string          `json:"id"`
+	FullName      string          `json:"nameWithOwner"`
+	Name          string          `json:"name"`
+	URL           string          `json:"url"`
+	Private       bool            `json:"isPrivate"`
+	PushedAt      string          `json:"pushedAt"`
 	WorkflowFiles json.RawMessage `json:"object"`
-	Default  struct {
+	Default       struct {
 		Name string `json:"name"`
 	} `json:"defaultBranchRef"`
 }
