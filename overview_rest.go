@@ -174,8 +174,8 @@ func overviewRepoPriority(repo repository) int {
 			return 0
 		}
 	}
-	if (repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0) ||
-		(repo.LatestWorkflowRunKnown && repo.LatestWorkflowRun.Status == "in_progress") {
+	if (repo.RunningWorkflowCountKnown && repo.RunningWorkflowError == "" && repo.RunningWorkflowCount > 0) ||
+		(repo.LatestWorkflowRunKnown && isCurrentRunning(repo.LatestWorkflowRun, time.Now())) {
 		return 1
 	}
 	if (repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
@@ -193,6 +193,8 @@ func markOverviewActionsError(repo *repository, err error) {
 		return
 	}
 	message := err.Error()
+	repo.RunningWorkflowCountKnown = false
+	repo.QueuedWorkflowCountKnown = false
 	repo.RunningWorkflowError = message
 	repo.QueuedWorkflowError = message
 	repo.LatestWorkflowRunError = message
@@ -231,6 +233,7 @@ func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, p
 	if repo.LatestWorkflowRunError != "" || !repo.ActionsSampleComplete || !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown {
 		count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
 		if countErr != nil {
+			repo.RunningWorkflowCountKnown = false
 			repo.RunningWorkflowError = countErr.Error()
 		} else {
 			repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = count, true
@@ -238,6 +241,7 @@ func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, p
 		}
 		count, fetched, countErr = c.fetchOverviewStatusCount(ctx, fullName, "queued", repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown)
 		if countErr != nil {
+			repo.QueuedWorkflowCountKnown = false
 			repo.QueuedWorkflowError = countErr.Error()
 		} else {
 			repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = count, true
