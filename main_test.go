@@ -33,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · ALL-BRANCH RUNS · HEAD CI", "R 0", "Q 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · ALL-BRANCH RUNS · HEAD CI", "R-REPOS 0", "Q-REPOS 0"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -60,7 +60,7 @@ func TestNarrowDashboardShowsOperatorAttentionAndReviewQueue(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOS · HEAD CI"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOS · ALL-BRANCH RUNS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("narrow operator dashboard does not contain %q:\n%s", want, view)
 		}
@@ -508,7 +508,7 @@ func TestOverviewDefaultsToRepositoryAndWorkflowQueues(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOS · HEAD CI", "R 0", "Q 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOS · ALL-BRANCH RUNS · HEAD CI", "R 0", "Q 0"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -561,7 +561,7 @@ func TestOverviewResponsiveLayoutAtEightyColumns(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 80, height: 24, lastRepos: now, repos: []repository{{FullName: "acme/api", Name: "api"}}}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOS · HEAD CI"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOS · ALL-BRANCH RUNS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("80-column overview missing %q:\n%s", want, view)
 		}
@@ -622,7 +622,7 @@ func TestRepositoryDetailShowsSelectablePullRequests(t *testing.T) {
 func TestCompactOverviewKeepsGitHubStateWithoutExternalSourceNag(t *testing.T) {
 	m := model{width: 40, height: 14, focus: 0}
 	view := m.viewContent()
-	for _, want := range []string{"R0", "REPOS · HEAD CI"} {
+	for _, want := range []string{"R0", "REPOS · ALL-BRANCH RUNS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("40-column overview missing %q:\n%s", want, view)
 		}
@@ -1587,7 +1587,7 @@ func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
 	}
 	m := model{width: 80, height: 14, repos: repos}
 	view := m.viewContent()
-	for _, want := range []string{"REPOS · HEAD CI", "REPO", "CI R/Q", "ISS", "BR", "PR", "api-0", "api-1", "api-2"} {
+	for _, want := range []string{"REPOS · ALL-BRANCH RUNS · HEAD CI", "REPO", "CI R/Q", "ISS", "BR", "PR", "api-0", "api-1", "api-2"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("short Overview omitted %q:\\n%s", want, view)
 		}
