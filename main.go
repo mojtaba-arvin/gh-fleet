@@ -2891,6 +2891,10 @@ func (m model) selectedAttention() *attentionItem {
 	return &item
 }
 
+func overviewCountsAvailable(repo repository) bool {
+	return repo.OverviewCountsKnown || (!repo.OverviewPending && repo.OverviewCountsError == "" && !repo.Fetched.IsZero())
+}
+
 func overviewCountsFetchedAt(repo *repository) time.Time {
 	if !repo.OverviewCountsFetchedAt.IsZero() {
 		return repo.OverviewCountsFetchedAt
@@ -2916,7 +2920,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "prs":
 			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		}
-		if !known && !repo.OverviewPending {
+		if !known && !repo.OverviewPending && errText == "" {
 			// Older cache snapshots already contain these GraphQL counts.
 			if metric == "issues" || metric == "branches" || metric == "prs" {
 				known = !repo.Fetched.IsZero()
@@ -3121,7 +3125,7 @@ func overviewRowMetrics(repo repository, now time.Time, frame int) (running, que
 	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
 	latest = latestWorkflowCompactLabel(&latestRepo, now)
-	issues = overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
+	issues = overviewCountLabel(repo.Issues, overviewCountsAvailable(repo), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
 	branches = overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
 	prs = overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
 	if repo.OverviewPending {
