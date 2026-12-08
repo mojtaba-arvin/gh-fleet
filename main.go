@@ -2998,7 +2998,7 @@ func (m model) renderOverviewSummary() string {
 		titleStyle.Render("PR") + " " + overviewTotalLabel(prs, prsPartial),
 	}, "   ·   ")
 	if m.width > 0 && m.width < 70 {
-		line = "R" + strconv.Itoa(len(m.repos)) + " · HEAD " + overviewActiveRepoLabel(runningRepos, runningPartial) + "/" + overviewActiveRepoLabel(queuedRepos, queuedPartial) + " · I" + overviewTotalLabel(issues, issuesPartial) + " B" + overviewTotalLabel(branches, branchesPartial) + " P" + overviewTotalLabel(prs, prsPartial)
+		line = "R" + strconv.Itoa(len(m.repos)) + " · R/Q " + overviewActiveRepoLabel(runningRepos, runningPartial) + "/" + overviewActiveRepoLabel(queuedRepos, queuedPartial) + " · I" + overviewTotalLabel(issues, issuesPartial) + " B" + overviewTotalLabel(branches, branchesPartial) + " P" + overviewTotalLabel(prs, prsPartial)
 	}
 	if m.overviewLoading {
 		line += "   " + mutedStyle.Render("FETCH "+strconv.Itoa(m.overviewBatchDone)+"/"+strconv.Itoa(m.overviewBatchTotal))
