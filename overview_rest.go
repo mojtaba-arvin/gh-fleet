@@ -470,6 +470,14 @@ func markOverviewWorkflowCountsError(repo repository, err error) repository {
 	return repo
 }
 
+const (
+	overviewActiveCIPollInterval = time.Minute
+	overviewRecentCIPollInterval = 15 * time.Minute
+	overviewRecentPushInterval = 5 * time.Minute
+	overviewWarmRepoPollInterval = time.Hour
+	overviewDormantRepoPollInterval = 7 * 24 * time.Hour
+)
+
 func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 	if repo.CIKnown && !repo.HasCI {
 		return false
@@ -478,32 +486,36 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 	if repo.ActionsLastProbePushAt != "" && repo.PushedAt != repo.ActionsLastProbePushAt {
 		return true
 	}
-	// Avoid polling the same repository repeatedly when the operator presses
-	// refresh several times in quick succession.
-	if !repo.ActionsLastProbeAt.IsZero() && now.Sub(repo.ActionsLastProbeAt) < selectedInterval {
-		return false
-	}
-	if (repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0) ||
-		(repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) {
-		return true
-	}
-	if latest := runUpdatedAt(repo.OverviewLatestCheck); !latest.IsZero() &&
-		!latest.After(now) && now.Sub(latest) <= 24*time.Hour {
-		return true
-	}
-	if !repo.CIKnown {
-		// Legacy snapshots without workflow metadata are probed only while the
-		// repository has recent push activity; old repositories stay quiet.
+	if repo.ActionsLastProbeAt.IsZero() {
+		if repo.CIKnown {
+			return repo.HasCI
+		}
 		return !pushed.IsZero() && !pushed.After(now) && now.Sub(pushed) <= 14*24*time.Hour
 	}
-	if repo.ActionsLastProbeAt.IsZero() {
-		// One initial probe for repositories known to contain workflows.
-		return true
+
+	latest := repo.OverviewLatestCheck
+	active := (repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0) ||
+		(repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
+		latest.Status == "in_progress" || overviewSuiteStatus(latest.Status) == "queued"
+	if active {
+		return now.Sub(repo.ActionsLastProbeAt) >= overviewActiveCIPollInterval
 	}
-	if !pushed.IsZero() && !pushed.After(now) && now.Sub(pushed) > 14*24*time.Hour {
-		return now.Sub(repo.ActionsLastProbeAt) >= 7*24*time.Hour
+	if latestAt := runUpdatedAt(latest); !latestAt.IsZero() && !latestAt.After(now) &&
+		now.Sub(latestAt) <= 24*time.Hour {
+		return now.Sub(repo.ActionsLastProbeAt) >= overviewRecentCIPollInterval
 	}
-	return true
+	if pushed.IsZero() || pushed.After(now) {
+		return false
+	}
+	age := now.Sub(pushed)
+	switch {
+	case age <= 3*24*time.Hour:
+		return now.Sub(repo.ActionsLastProbeAt) >= overviewRecentPushInterval
+	case age <= 14*24*time.Hour:
+		return now.Sub(repo.ActionsLastProbeAt) >= overviewWarmRepoPollInterval
+	default:
+		return now.Sub(repo.ActionsLastProbeAt) >= overviewDormantRepoPollInterval
+	}
 }
 
 func applyOverviewNoCI(repo repository, now time.Time) repository {
