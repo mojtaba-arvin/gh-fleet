@@ -455,38 +455,6 @@ func markOverviewWorkflowCountsError(repo repository, err error) repository {
 	return repo
 }
 
-func overviewLatestCIEligible(item run) bool {
-	switch strings.ToLower(item.Event) {
-	case "issue_comment", "pull_request_review", "pull_request_review_comment":
-		return false
-	}
-	return strings.ToLower(item.Conclusion) != "skipped"
-}
-
-func applyOverviewActionsRuns(repo repository, runs []run, now time.Time) repository {
-	latestFound := false
-	var latest run
-	for _, item := range runs {
-		if overviewLatestCIEligible(item) &&
-			(!latestFound || runUpdatedAt(item).After(runUpdatedAt(latest))) {
-			latest, latestFound = item, true
-		}
-	}
-
-	repo.OverviewLatestCheck = latest
-	repo.OverviewLatestCheckKnown = true
-	repo.OverviewLatestCheckFetchedAt, repo.OverviewLatestCheckError = now, ""
-	return repo
-}
-
-func markOverviewActionsFallbackError(repo repository, err error) repository {
-	message := "exact HEAD Actions fallback failed: " + err.Error()
-	repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
-	repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, message
-	repo.OverviewLatestCheckKnown, repo.OverviewLatestCheckError = false, message
-	return repo
-}
-
 func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 	if repo.CIKnown && !repo.HasCI {
 		return false
@@ -530,11 +498,6 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	query, err := buildOverviewBatchQuery(requested)
 	if err != nil {
-		for _, repo := range requested {
-			if repo.GraphQLID == "" {
-				return c.fetchOverviewBatchFallback(ctx, requested, fmt.Errorf("GraphQL IDs unavailable after REST discovery: %w", err)), nil
-			}
-		}
 		return nil, err
 	}
 	payload, _ := json.Marshal(map[string]string{"query": query})
