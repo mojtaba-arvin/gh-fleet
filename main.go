@@ -697,6 +697,7 @@ type graphQLCheckSuite struct {
 	Conclusion string `json:"conclusion"`
 	CreatedAt  string `json:"createdAt"`
 	UpdatedAt  string `json:"updatedAt"`
+	URL        string `json:"url"`
 	App        struct {
 		Name string `json:"name"`
 		Slug string `json:"slug"`
@@ -864,6 +865,207 @@ type repoResponse struct {
 		} `json:"viewer"`
 	} `json:"data"`
 	Errors []graphQLError `json:"errors"`
+}
+
+type repositoryCISnapshot struct {
+	NameWithOwner string `json:"nameWithOwner"`
+	Default *struct {
+		Name string `json:"name"`
+		Target *struct {
+			CheckSuites struct {
+				Total int `json:"totalCount"`
+				Nodes []graphQLCheckSuite `json:"nodes"`
+			} `json:"checkSuites"`
+		} `json:"target"`
+	} `json:"defaultBranchRef"`
+	Refs struct {
+		Nodes []struct {
+			Name string `json:"name"`
+			Target struct {
+				RecentHistory struct {
+					Nodes []struct {
+						CheckSuites struct {
+							Total int `json:"totalCount"`
+							Nodes []graphQLCheckSuite `json:"nodes"`
+						} `json:"checkSuites"`
+					} `json:"nodes"`
+				} `json:"recentHistory"`
+			} `json:"target"`
+		} `json:"nodes"`
+		Page struct {
+			HasNext bool `json:"hasNextPage"`
+		} `json:"pageInfo"`
+	} `json:"refs"`
+}
+
+type repositoryCISnapshotResponse struct {
+	Data map[string]*repositoryCISnapshot `json:"data"`
+	Errors []graphQLError `json:"errors"`
+}
+
+func buildRepositoryCISnapshotQuery(repos []repository) (string, error) {
+	if len(repos) == 0 || len(repos) > 10 {
+		return "", fmt.Errorf("repository CI snapshot batch must contain 1..10 repositories")
+	}
+	var query strings.Builder
+	query.WriteString("query { rateLimit { cost remaining resetAt }")
+	for i, repo := range repos {
+		if repo.GraphQLID == "" {
+			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
+		}
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.GraphQLID))
+	}
+	query.WriteString("}")
+	return query.String(), nil
+}
+
+func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, now time.Time) repository {
+	repo.Runs = nil
+	repo.CIRunsTruncated = false
+	seen := make(map[int64]struct{})
+	var latestDefault run
+	latestDefaultFound := false
+	appendSuite := func(branchName string, suite graphQLCheckSuite, isDefault bool) {
+		if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 {
+			return
+		}
+		if _, ok := seen[suite.WorkflowRun.DatabaseID]; ok {
+			return
+		}
+		seen[suite.WorkflowRun.DatabaseID] = struct{}{}
+		status := strings.ToLower(suite.Status)
+		if status == "queued" || status == "requested" || status == "pending" || status == "waiting" {
+			status = "queued"
+		}
+		createdAt := suite.WorkflowRun.CreatedAt
+		if createdAt == "" {
+			createdAt = suite.CreatedAt
+		}
+		updatedAt := suite.WorkflowRun.UpdatedAt
+		if updatedAt == "" {
+			updatedAt = suite.UpdatedAt
+		}
+		title := suite.WorkflowRun.DisplayTitle
+		if title == "" {
+			title = suite.App.Name
+		}
+		runItem := run{
+			ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title,
+			Branch: branchName, Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
+			Status: status, Conclusion: strings.ToLower(suite.Conclusion),
+			CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
+			URL: suite.WorkflowRun.URL, Actor: struct { Login string `json:"login"` }{Login: suite.Creator.Login},
+		}
+		if runItem.URL == "" {
+			runItem.URL = suite.URL
+		}
+		repo.Runs = append(repo.Runs, runItem)
+		if isDefault && (!latestDefaultFound || runUpdatedAt(runItem).After(runUpdatedAt(latestDefault))) {
+			latestDefault, latestDefaultFound = runItem, true
+		}
+	}
+	if snapshot.Default != nil && snapshot.Default.Target != nil {
+		for _, suite := range snapshot.Default.Target.CheckSuites.Nodes {
+			appendSuite(snapshot.Default.Name, suite, true)
+		}
+		if snapshot.Default.Target.CheckSuites.Total > len(snapshot.Default.Target.CheckSuites.Nodes) {
+			repo.CIRunsTruncated = true
+		}
+		repo.OverviewLatestCheck = latestDefault
+		repo.OverviewLatestCheckKnown = true
+		repo.OverviewLatestCheckFetchedAt = now
+		repo.OverviewLatestCheckError = ""
+	} else {
+		repo.OverviewLatestCheckKnown = false
+		repo.OverviewLatestCheckError = "default-branch CI snapshot unavailable"
+	}
+	for _, ref := range snapshot.Refs.Nodes {
+		for _, commit := range ref.Target.RecentHistory.Nodes {
+			for _, suite := range commit.CheckSuites.Nodes {
+				appendSuite(ref.Name, suite, false)
+			}
+			if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
+				repo.CIRunsTruncated = true
+			}
+		}
+	}
+	repo.CIRunsTruncated = repo.CIRunsTruncated || snapshot.Refs.Page.HasNext
+	repo.CIFetchedAt = now
+	repo.CIKnown = true
+	repo.Fetched = now
+	repo.ActionsLastProbeAt = now
+	repo.ActionsLastProbePushAt = repo.PushedAt
+	return repo
+}
+
+func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []repository) ([]repository, error) {
+	query, err := buildRepositoryCISnapshotQuery(requested)
+	if err != nil {
+		return nil, err
+	}
+	payload, _ := json.Marshal(map[string]string{"query": query})
+	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return nil, err
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("read repository CI snapshot: %w", readErr)
+	}
+	var result repositoryCISnapshotResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("decode repository CI snapshot: %w", err)
+	}
+	var budget struct {
+		Data struct {
+			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &budget); err == nil {
+		c.observeGraphQLRateLimit(budget.Data.RateLimit)
+	}
+	if len(result.Errors) > 0 {
+		c.pauseForGraphQLFailure(result.Errors[0].Message)
+		return nil, fmt.Errorf("repository CI GraphQL: %s", result.Errors[0].Message)
+	}
+	updated := make([]repository, 0, len(requested))
+	for i, repo := range requested {
+		snapshot := result.Data[fmt.Sprintf("r%d", i)]
+		if snapshot == nil {
+			return updated, fmt.Errorf("repository CI snapshot missing %s", repo.FullName)
+		}
+		enriched := applyRepositoryCISnapshot(repo, snapshot, time.Now())
+		running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
+		if runningErr != nil {
+			if c.requestPaused() {
+				updated = append(updated, enriched)
+				return updated, runningErr
+			}
+			enriched = markOverviewWorkflowStatusCountError(enriched, "running", runningErr)
+		} else {
+			enriched = applyOverviewWorkflowStatusCount(enriched, "running", running, time.Now())
+		}
+		queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
+		if queuedErr != nil {
+			if c.requestPaused() {
+				updated = append(updated, enriched)
+				return updated, queuedErr
+			}
+			enriched = markOverviewWorkflowStatusCountError(enriched, "queued", queuedErr)
+		} else {
+			enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
+		}
+		enriched.ActionsLastProbeAt = time.Now()
+		enriched.ActionsLastProbePushAt = enriched.PushedAt
+		updated = append(updated, enriched)
+	}
+	return updated, nil
 }
 
 func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, previous []repository) (string, []repository, error) {
