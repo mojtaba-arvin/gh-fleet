@@ -1112,6 +1112,7 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, p
 				Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks,
 				PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total,
 				BranchN: n.Refs.Total, BranchesFetched: now, CIKnown: true,
+				OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
 			}
 			for _, entry := range n.WorkflowFiles.Entries {
 				name := strings.ToLower(entry.Name)
@@ -2640,9 +2641,6 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 		next.OverviewCountsKnown = previous.OverviewCountsKnown
 		next.OverviewCountsFetchedAt = previous.OverviewCountsFetchedAt
 		next.OverviewCountsError = previous.OverviewCountsError
-		next.Issues = previous.Issues
-		next.PRs = previous.PRs
-		next.BranchN = previous.BranchN
 	}
 	if previous.BranchesFetched.After(next.BranchesFetched) || len(previous.Branches) > len(next.Branches) {
 		next.Branches = previous.Branches
