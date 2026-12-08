@@ -84,7 +84,7 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		body, _ := io.ReadAll(req.Body)
 		query := string(body)
 		totalGraphQL.Add(1)
-		if strings.Contains(query, "repositories(first:100") {
+		if strings.Contains(query, "repositories(first:50") {
 			discoveryRequests.Add(1)
 			for _, forbidden := range []string{"issues(", "pullRequests(", "refs(", "checkSuites", "history("} {
 				if strings.Contains(query, forbidden) {
@@ -190,7 +190,7 @@ func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testin
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost {
 			body, _ := io.ReadAll(req.Body)
-			if strings.Contains(string(body), "repositories(first:100") {
+			if strings.Contains(string(body), "repositories(first:50") {
 				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
 			}
 			if !strings.Contains(string(body), "checkSuites(first:5)") {
@@ -245,7 +245,7 @@ func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 			return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
 		}
 		body, _ := io.ReadAll(req.Body)
-		if strings.Contains(string(body), "repositories(first:100") {
+		if strings.Contains(string(body), "repositories(first:50") {
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
 		}
 		return overviewResponse(req, http.StatusOK, overviewBatchPayload(1, 0, time.Minute), nil), nil
@@ -416,7 +416,7 @@ func TestOverviewGraphQLBatchTimeoutDoesNotFanOutREST(t *testing.T) {
 		if req.Method == http.MethodPost {
 			graphqlCalls.Add(1)
 			body, _ := io.ReadAll(req.Body)
-			if strings.Contains(string(body), "repositories(first:100") {
+			if strings.Contains(string(body), "repositories(first:50") {
 				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
 			}
 			return nil, context.DeadlineExceeded
@@ -478,7 +478,7 @@ func TestDormantRepositorySkipsCheckSuiteAndActionsPolling(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost {
 			body, _ := io.ReadAll(req.Body)
-			if strings.Contains(string(body), "repositories(first:100") {
+			if strings.Contains(string(body), "repositories(first:50") {
 				node := strings.Replace(overviewDiscoveryNode("api"), "2026-12-07T10:00:00Z", oldPush, 1)
 				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(node, false, ""), nil), nil
 			}
@@ -514,7 +514,7 @@ func TestRepositoryWithoutWorkflowFilesSkipsActionsEndpoints(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost {
 			body, _ := io.ReadAll(req.Body)
-			if strings.Contains(string(body), "repositories(first:100") {
+			if strings.Contains(string(body), "repositories(first:50") {
 				node := strings.Replace(overviewDiscoveryNode("api"), `"object":{"entries":[{"name":"ci.yml","type":"blob"}]}`, `"object":null`, 1)
 				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(node, false, ""), nil), nil
 			}
