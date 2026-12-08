@@ -33,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · HEAD CI", "R 0", "Q 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · ALL-BRANCH RUNS · HEAD CI", "R 0", "Q 0"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -1200,7 +1200,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"REPO", "R 1", "Q 1", "ISS", "BR", "PR", "private-api", "OK", "17", "9", "4"} {
+	for _, want := range []string{"REPO", "R-REPOS 1", "Q-REPOS 1", "R", "Q", "ISS", "BR", "PR", "private-api", "OK", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
