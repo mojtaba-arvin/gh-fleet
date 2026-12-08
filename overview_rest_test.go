@@ -140,7 +140,7 @@ func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 		RunningWorkflowCount: 9, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: oldTime,
 		QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: oldTime,
 		LatestWorkflowRun:      run{ID: 77, Status: "completed", Conclusion: "success"},
-		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: oldTime,
+		LatestWorkflowRunKnown: true, ActionsSampleComplete: true, LatestWorkflowRunFetchedAt: oldTime,
 	}}
 	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
 	if err != nil {
