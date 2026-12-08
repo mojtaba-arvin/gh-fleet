@@ -550,7 +550,7 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	}
 	c.appendTrace(entry)
 
-	now := time.Now()
+	now = time.Now()
 	var detail struct {
 		Message string `json:"message"`
 	}
