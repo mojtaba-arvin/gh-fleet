@@ -1203,8 +1203,8 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 			t.Errorf("Overview still displays removed signal %q:\n%s", unwanted, view)
 		}
 	}
-	if overviewRepoNameStyle(&m.repos[0]).GetBackground() == nil {
-		t.Fatal("private repository name has no background color")
+	if got := fmt.Sprint(overviewRepoNameStyle(&m.repos[0], time.Now()).GetForeground()); got != fmt.Sprint(muted) {
+		t.Fatalf("private repository name foreground = %q, want muted gray %q", got, muted)
 	}
 }
 
@@ -1417,8 +1417,85 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	if got := overviewCountLabel(0, false, time.Time{}, "permission denied", now); got != "ERR" {
 		t.Fatalf("unavailable count = %q, want ERR", got)
 	}
-	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "0*" {
-		t.Fatalf("stale known zero = %q, want 0*", got)
+	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "0" {
+		t.Fatalf("stale known zero = %q, want 0", got)
+	}
+	if got := overviewWorkflowCountLabel(0, true, now, "", now); got != "-" {
+		t.Fatalf("known zero workflow count = %q, want -", got)
+	}
+}
+
+func TestOverviewSemanticColors(t *testing.T) {
+	now := time.Now().UTC()
+	colorOf := func(style lipgloss.Style) string { return fmt.Sprint(style.GetForeground()) }
+	if got := colorOf(runningCountStyle); got != fmt.Sprint(yellow) {
+		t.Errorf("RUNNING color = %q, want orange %q", got, yellow)
+	}
+	if got := colorOf(queuedCountStyle); got != fmt.Sprint(purple) {
+		t.Errorf("QUEUED color = %q, want purple %q", got, purple)
+	}
+	for _, tc := range []struct {
+		age  time.Duration
+		want string
+	}{
+		{30 * time.Minute, fmt.Sprint(green)},
+		{30*time.Minute + time.Second, fmt.Sprint(red)},
+		{7 * 24 * time.Hour, fmt.Sprint(red)},
+		{7*24*time.Hour + time.Second, fmt.Sprint(muted)},
+	} {
+		if got := colorOf(repositoryPushAgeStyle(tc.age)); got != tc.want {
+			t.Errorf("LAST PUSH age %s color = %q, want %q", tc.age, got, tc.want)
+		}
+	}
+	publicIdle := repository{
+		PushedAt: now.Add(-time.Hour).Format(time.RFC3339),
+		RunningWorkflowCountKnown: true, QueuedWorkflowCountKnown: true,
+	}
+	if got := colorOf(overviewRepoNameStyle(&publicIdle, now)); got != fmt.Sprint(yellow) {
+		t.Errorf("stale idle public repository color = %q, want orange %q", got, yellow)
+	}
+	privateIdle := publicIdle
+	privateIdle.Private = true
+	if got := colorOf(overviewRepoNameStyle(&privateIdle, now)); got != fmt.Sprint(muted) {
+		t.Errorf("private repository color = %q, want gray %q", got, muted)
+	}
+	publicActive := publicIdle
+	publicActive.RunningWorkflowCount = 1
+	if got := colorOf(overviewRepoNameStyle(&publicActive, now)); got != fmt.Sprint(cyan) {
+		t.Errorf("active public repository color = %q, want default %q", got, cyan)
+	}
+	if colorOf(overviewIssueStyle(0, true)) != fmt.Sprint(red) ||
+		colorOf(overviewPRStyle(0, true)) != fmt.Sprint(red) {
+		t.Error("zero ISSUES and PR must be red")
+	}
+	if colorOf(overviewPRStyle(2, true)) != fmt.Sprint(yellow) {
+		t.Error("positive PR count must be orange")
+	}
+	if colorOf(overviewBranchStyle(1, true)) != fmt.Sprint(green) ||
+		colorOf(overviewBranchStyle(2, true)) != fmt.Sprint(red) {
+		t.Error("BRANCH must be green at one and red above one")
+	}
+}
+
+func TestOverviewRowsDoNotRenderAsteriskMarkers(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{repos: []repository{{
+		FullName: "acme/api", Name: "api", PushedAt: now.Add(-time.Hour).Format(time.RFC3339),
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now.Add(-time.Hour),
+		Issues: 0, PRs: 0, BranchN: 1,
+		RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now.Add(-time.Hour),
+		QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now.Add(-time.Hour),
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now.Add(-time.Hour),
+		LatestWorkflowRun: run{ID: 1, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-time.Hour).Format(time.RFC3339)},
+	}}}
+	view := strings.Join(m.renderAttentionRows(120, 4), "\n")
+	if strings.Contains(view, "*") {
+		t.Fatalf("Overview contains asterisk freshness markers:\n%s", view)
+	}
+	for _, want := range []string{"- RUNNING", "- QUEUED"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("Overview missing zero workflow placeholder %q:\n%s", want, view)
+		}
 	}
 }
 
