@@ -71,7 +71,7 @@ Failed latest runs appear first, followed by repositories with running CI, queue
 
 ### Summary strip
 
-Show fleet totals for repositories, repositories with at least one currently running workflow, repositories with at least one queued workflow, open issues, branches, and open PRs. Do not sum per-repository workflow counts into a fleet concurrency figure: the Overview summary reports the number of repositories with active work, while each repository row shows its exact RUNNING and QUEUED workflow counts. Each total must distinguish complete data from partial data:
+Show fleet totals for repositories, repositories with at least one currently running workflow, repositories with at least one queued workflow, open issues, branches, and open PRs. Do not sum per-repository workflow counts into a fleet concurrency figure: the Overview summary reports the number of repositories with active work (not a sum of workflow runs), while each repository row shows its exact RUNNING and QUEUED workflow counts. Each total must distinguish complete data from partial data:
 - exact totals are plain numbers;
 - partial totals are prefixed with `≥`;
 - totals with no known values are shown as `?`.
