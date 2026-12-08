@@ -1430,7 +1430,7 @@ func TestOverviewSummaryDistinguishesActiveRepositoriesFromRunCounts(t *testing.
 		},
 	}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"REPO 5", "R-REPOS ≥4", "Q-REPOS ≥2", "ISS 5", "BR 7", "PR 2"} {
+	for _, want := range []string{"REPO 5", "R-REPOS ≥4", "Q-REPOS ≥2", "ISS ≥5", "BR ≥7", "PR ≥2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
