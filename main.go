@@ -2608,13 +2608,47 @@ func (m *model) backoff(key string) {
 func (m *model) clearBackoff(key string) { delete(m.failures, key); delete(m.retryAt, key) }
 
 func mergeRepositorySnapshot(next, previous repository) repository {
-	next.RunningWorkflowCount = previous.RunningWorkflowCount
-	next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
-	next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
-	next.RunningWorkflowError = previous.RunningWorkflowError
-	next.Branches = previous.Branches
-	next.BranchesFetched = previous.BranchesFetched
-	next.BranchHistoryDays = previous.BranchHistoryDays
+	if next.RunningWorkflowFetchedAt.IsZero() {
+		next.RunningWorkflowCount = previous.RunningWorkflowCount
+		next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
+		next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
+		next.RunningWorkflowError = previous.RunningWorkflowError
+	}
+	if next.QueuedWorkflowFetchedAt.IsZero() {
+		next.QueuedWorkflowCount = previous.QueuedWorkflowCount
+		next.QueuedWorkflowCountKnown = previous.QueuedWorkflowCountKnown
+		next.QueuedWorkflowFetchedAt = previous.QueuedWorkflowFetchedAt
+		next.QueuedWorkflowError = previous.QueuedWorkflowError
+	}
+	if next.ActionsLastProbeAt.IsZero() {
+		next.ActionsLastProbeAt = previous.ActionsLastProbeAt
+		next.ActionsLastProbePushAt = previous.ActionsLastProbePushAt
+	}
+	if next.CIFetchedAt.IsZero() {
+		next.Runs = previous.Runs
+		next.CIRunsTruncated = previous.CIRunsTruncated
+		next.CIFetchedAt = previous.CIFetchedAt
+		next.Fetched = previous.Fetched
+	}
+	if next.OverviewLatestCheckFetchedAt.IsZero() {
+		next.OverviewLatestCheck = previous.OverviewLatestCheck
+		next.OverviewLatestCheckKnown = previous.OverviewLatestCheckKnown
+		next.OverviewLatestCheckFetchedAt = previous.OverviewLatestCheckFetchedAt
+		next.OverviewLatestCheckError = previous.OverviewLatestCheckError
+	}
+	if next.OverviewCountsFetchedAt.IsZero() {
+		next.OverviewCountsKnown = previous.OverviewCountsKnown
+		next.OverviewCountsFetchedAt = previous.OverviewCountsFetchedAt
+		next.OverviewCountsError = previous.OverviewCountsError
+		next.Issues = previous.Issues
+		next.PRs = previous.PRs
+		next.BranchN = previous.BranchN
+	}
+	if previous.BranchesFetched.After(next.BranchesFetched) || len(previous.Branches) > len(next.Branches) {
+		next.Branches = previous.Branches
+		next.BranchesFetched = previous.BranchesFetched
+		next.BranchHistoryDays = previous.BranchHistoryDays
+	}
 	next.Commits = previous.Commits
 	next.CommitHistoryDays = previous.CommitHistoryDays
 	next.CommitsFetched = previous.CommitsFetched
