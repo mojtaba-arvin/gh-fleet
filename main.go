@@ -2197,14 +2197,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// refreshAll bypasses the normal refresh schedule. A forced refresh clears ETags
-// so GitHub returns fresh representations instead of responding with HTTP 304.
-func (m *model) refreshActiveTab(force bool) []tea.Cmd {
-	if force {
-		m.api.mu.Lock()
-		m.api.etags = make(map[string]string)
-		m.api.mu.Unlock()
-	}
+// refreshActiveTab bypasses view-level freshness schedules without discarding
+// HTTP validators. Conditional GETs remain useful during explicit refreshes.
+func (m *model) refreshActiveTab(_ bool) []tea.Cmd {
 	if m.focus == 0 || m.focus == 1 || m.focus == 2 || m.focus == 3 {
 		if m.busyRepos {
 			m.lastErr = "Refresh already in progress"
