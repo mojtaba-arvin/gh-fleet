@@ -1126,7 +1126,7 @@ func TestRecentPushCIIdlePredicate(t *testing.T) {
 	}{
 		{name: "recent push and no CI history", repo: repository{PushedAt: now.Add(-24 * time.Hour).Format(time.RFC3339)}, want: true},
 		{name: "push older than three days", repo: repository{PushedAt: now.Add(-4 * 24 * time.Hour).Format(time.RFC3339)}, want: false},
-		{name: "active CI", repo: repository{PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress"}}}, want: false},
+		{name: "active CI", repo: repository{PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Runs: []run{{Status: "in_progress", StartedAt: now.Format(time.RFC3339)}}}, want: false},
 		{name: "CI activity less than ten minutes ago", repo: repository{PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Runs: []run{{Status: "completed", UpdatedAt: now.Add(-5 * time.Minute).Format(time.RFC3339)}}}, want: false},
 		{name: "CI activity at ten minute boundary", repo: repository{PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Runs: []run{{Status: "completed", UpdatedAt: now.Add(-10 * time.Minute).Format(time.RFC3339)}}}, want: true},
 		{name: "missing push date", repo: repository{}, want: false},
