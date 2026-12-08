@@ -30,7 +30,7 @@ const overviewGraphQLQuery = `query($after:String) {
 	rateLimit { cost remaining resetAt }
 	viewer {
 		login
-		repositories(first:100, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
+		repositories(first:50, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
 			nodes {
 				id
 				nameWithOwner
