@@ -182,24 +182,24 @@ type exchangeLog struct {
 }
 
 type apiClient struct {
-	token            string
-	http             *http.Client
-	mu               sync.Mutex
-	traceMu          sync.RWMutex
-	trace            []exchangeLog
-	apiRequests      int64
-	apiInFlight      int64
-	requestCountPath string
-	startedAt        time.Time
-	nextTraceID      int64
-	etags            map[string]string
+	token                   string
+	http                    *http.Client
+	mu                      sync.Mutex
+	traceMu                 sync.RWMutex
+	trace                   []exchangeLog
+	apiRequests             int64
+	apiInFlight             int64
+	requestCountPath        string
+	startedAt               time.Time
+	nextTraceID             int64
+	etags                   map[string]string
 	rateLimitUntil          time.Time
-	transientCooldownUntil time.Time
+	transientCooldownUntil  time.Time
 	transientCooldownReason string
 	secondaryLimitFailures  int
-	overviewActionsBudget  int
-	requestSlots           chan struct{}
-	nextRequestAt          time.Time
+	overviewActionsBudget   int
+	requestSlots            chan struct{}
+	nextRequestAt           time.Time
 }
 
 func (c *apiClient) nextTraceSequence() int64 {
