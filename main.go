@@ -177,18 +177,18 @@ type exchangeLog struct {
 }
 
 type apiClient struct {
-	token          string
-	http           *http.Client
-	mu             sync.Mutex
-	traceMu        sync.RWMutex
-	trace          []exchangeLog
-	apiRequests    int64
-	apiInFlight    int64
+	token            string
+	http             *http.Client
+	mu               sync.Mutex
+	traceMu          sync.RWMutex
+	trace            []exchangeLog
+	apiRequests      int64
+	apiInFlight      int64
 	requestCountPath string
-	startedAt      time.Time
-	nextTraceID    int64
-	etags          map[string]string
-	rateLimitUntil time.Time
+	startedAt        time.Time
+	nextTraceID      int64
+	etags            map[string]string
+	rateLimitUntil   time.Time
 }
 
 func (c *apiClient) nextTraceSequence() int64 {
