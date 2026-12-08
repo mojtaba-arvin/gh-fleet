@@ -1400,19 +1400,55 @@ func TestOverviewWideRowsUseLabeledCountsAndVerticalSeparators(t *testing.T) {
 	}
 }
 
-func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) {
+func TestOverviewSummaryUsesRunTotalsAndMarksIncompleteData(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{width: 120, repos: []repository{{
-		FullName:            "acme/api",
-		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
-		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
-		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
-	}}}
+	m := model{width: 120, repos: []repository{
+		{
+			FullName: "acme/agent-native",
+			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
+			RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName: "acme/marketplace",
+			RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName: "acme/ios",
+			RunningWorkflowCount: 1, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName: "acme/gateway",
+			RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName: "acme/remote-vault",
+			RunningWorkflowError: "HTTP 403", QueuedWorkflowError: "HTTP 403",
+		},
+	}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"REPO 1", "R 1", "Q 0", "ISS 5", "BR 7", "PR 2"} {
+	for _, want := range []string{"REPO 5", "R ≥15", "Q ≥5", "ISS 5", "BR 7", "PR 2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
+	}
+}
+
+func TestOverviewWorkflowRunTotalSumsRunsRatherThanRepositories(t *testing.T) {
+	now := time.Now().UTC()
+	repos := []repository{
+		{RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowCount: 1, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowError: "HTTP 403"},
+	}
+	total, incomplete := overviewWorkflowRunTotal(repos, "running", now)
+	if total != 15 || incomplete != 1 {
+		t.Fatalf("running run total = %d, incomplete repos = %d; want 15 and 1", total, incomplete)
 	}
 }
 
