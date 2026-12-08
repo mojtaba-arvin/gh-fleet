@@ -184,6 +184,8 @@ type apiClient struct {
 	trace          []exchangeLog
 	apiRequests    int64
 	apiInFlight    int64
+	requestCountPath string
+	requestCountErr  string
 	startedAt      time.Time
 	nextTraceID    int64
 	etags          map[string]string
@@ -216,6 +218,26 @@ func (c *apiClient) traceSnapshot() []exchangeLog {
 	c.traceMu.RLock()
 	defer c.traceMu.RUnlock()
 	return append([]exchangeLog(nil), c.trace...)
+}
+
+func loadPersistentRequestCount(path string) int64 {
+	if path == "" { return 0 }
+	data, err := os.ReadFile(path)
+	if err != nil { return 0 }
+	value, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil || value < 0 { return 0 }
+	return value
+}
+
+func persistRequestCount(path string, value int64) error {
+	if path == "" { return nil }
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { return err }
+	tmp := path + ".tmp"
+	data := []byte(strconv.FormatInt(value, 10) + "\\n")
+	if err := os.WriteFile(tmp, data, 0600); err != nil { return err }
+	if err := os.Chmod(tmp, 0600); err != nil { _ = os.Remove(tmp); return err }
+	if err := os.Rename(tmp, path); err != nil { _ = os.Remove(tmp); return err }
+	return nil
 }
 
 func (c *apiClient) apiRequestStats() (total, inFlight int64) {
@@ -341,6 +363,7 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	for attempt := 0; attempt < 3; attempt++ {
 		c.traceMu.Lock()
 		c.apiRequests++
+		if err := persistRequestCount(c.requestCountPath, c.apiRequests); err != nil { c.requestCountErr = err.Error() }
 		c.apiInFlight++
 		c.traceMu.Unlock()
 		resp, err = c.http.Do(req)
@@ -1429,6 +1452,8 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 	configPath := initialConfigPath()
 	config := loadUserConfig(configPath)
 	client.etags = c.ETags
+	client.requestCountPath = cachePath + ".requests"
+	client.apiRequests = loadPersistentRequestCount(client.requestCountPath)
 	if client.etags == nil {
 		client.etags = make(map[string]string)
 	}
@@ -2990,13 +3015,13 @@ func (m model) renderOverviewSummary() string {
 	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
 	line := strings.Join([]string{
 		titleStyle.Render("REPO") + " " + numberStyle.Render(strconv.Itoa(len(m.repos))),
-		runningCountStyle.Render("CI R/Q") + " " + runningCountStyle.Render(overviewActiveRepoLabel(runningRepos, runningPartial)+"/"+overviewActiveRepoLabel(queuedRepos, queuedPartial)),
+		runningCountStyle.Render("R") + " " + runningCountStyle.Render(strconv.Itoa(runningRepos)) + "   " + queuedCountStyle.Render("Q") + " " + queuedCountStyle.Render(strconv.Itoa(queuedRepos)),
 		titleStyle.Render("ISS") + " " + overviewTotalLabel(issues, issuesPartial),
 		titleStyle.Render("BR") + " " + overviewTotalLabel(branches, branchesPartial),
 		titleStyle.Render("PR") + " " + overviewTotalLabel(prs, prsPartial),
 	}, "   ·   ")
 	if m.width > 0 && m.width < 70 {
-		line = "R" + strconv.Itoa(len(m.repos)) + " · R/Q " + overviewActiveRepoLabel(runningRepos, runningPartial) + "/" + overviewActiveRepoLabel(queuedRepos, queuedPartial) + " · I" + overviewTotalLabel(issues, issuesPartial) + " B" + overviewTotalLabel(branches, branchesPartial) + " P" + overviewTotalLabel(prs, prsPartial)
+		line = "R" + strconv.Itoa(len(m.repos)) + " · R " + strconv.Itoa(runningRepos) + " Q " + strconv.Itoa(queuedRepos) + " · I" + overviewTotalLabel(issues, issuesPartial) + " B" + overviewTotalLabel(branches, branchesPartial) + " P" + overviewTotalLabel(prs, prsPartial)
 	}
 	if m.overviewLoading {
 		line += "   " + mutedStyle.Render("FETCH "+strconv.Itoa(m.overviewBatchDone)+"/"+strconv.Itoa(m.overviewBatchTotal))
@@ -3059,7 +3084,7 @@ func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) st
 }
 
 func overviewColumnWidths(w int) (nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW int) {
-	pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW = 7, 4, 4, 9, 4, 4, 4
+	pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW = 7, 4, 4, 15, 4, 4, 4
 	fixed := pushW + runningW + queuedW + latestW + issuesW + branchesW + prsW + 21
 	nameW = max(10, w-fixed)
 	return
@@ -3381,7 +3406,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 
 	nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(w)
 	widths := []int{nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
-	headers := []string{"REPO", "PUSH", "R", "Q", "CI", "ISS", "BR", "PR"}
+	headers := []string{"REPO", "PUSH", "R", "Q", "CI STATUS", "ISS", "BR", "PR"}
 	cells := make([]string, len(headers))
 	for i := range headers {
 		cells[i] = overviewColumnCell(headers[i], widths[i], false)
@@ -5208,7 +5233,7 @@ func (m model) renderTracePanel(w, h int) string {
 	if m.api != nil {
 		apiTotal, apiInFlight = m.api.apiRequestStats()
 	}
-	left := box(fmt.Sprintf("API %d · IN FLIGHT %d · SESSION %s · TRACE #%04d", apiTotal, apiInFlight, sessionAge, lastSequence), leftRows, leftW, h, false)
+	left := box(fmt.Sprintf("API TOTAL %d · IN FLIGHT %d · SESSION %s · TRACE #%04d", apiTotal, apiInFlight, sessionAge, lastSequence), leftRows, leftW, h, false)
 
 	var detail []string
 	if len(entries) == 0 {
