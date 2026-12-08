@@ -33,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY OVERVIEW", "RUNNING REPOS 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOSITORY OVERVIEW", "RUN 0"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -508,7 +508,7 @@ func TestOverviewDefaultsToRepositoryAndWorkflowQueues(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUNNING REPOS ?"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUN ?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -622,7 +622,7 @@ func TestRepositoryDetailShowsSelectablePullRequests(t *testing.T) {
 func TestCompactOverviewKeepsGitHubStateWithoutExternalSourceNag(t *testing.T) {
 	m := model{width: 40, height: 14, focus: 0}
 	view := m.viewContent()
-	for _, want := range []string{"REPOS 0", "REPOSITORY OVERVIEW"} {
+	for _, want := range []string{"REPO 0", "REPOSITORY OVERVIEW"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("40-column overview missing %q:\n%s", want, view)
 		}
@@ -1200,7 +1200,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"RUNNING REPOS", "QUEUED REPOS", "OPEN ISSUES", "BRANCHES", "OPEN PRS", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
+	for _, want := range []string{"REPO", "RUN", "QUE", "ISS", "BR", "PR", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
@@ -1409,7 +1409,7 @@ func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) 
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
 	}}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"RUNNING REPOS 1", "QUEUED REPOS ?", "OPEN ISSUES 5", "BRANCHES 7", "OPEN PRS 2"} {
+	for _, want := range []string{"REPO 1", "RUN 1", "QUE ?", "ISS 5", "BR 7", "PR 2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
@@ -1435,8 +1435,8 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 func TestOverviewSemanticColors(t *testing.T) {
 	now := time.Now().UTC()
 	colorOf := func(style lipgloss.Style) string { return fmt.Sprint(style.GetForeground()) }
-	if got := colorOf(runningCountStyle); got != fmt.Sprint(orange) {
-		t.Errorf("RUNNING color = %q, want orange %q", got, orange)
+	if got := colorOf(runningCountStyle); got != "#facc15" {
+		t.Errorf("RUNNING color = %q, want amber #facc15", got)
 	}
 	if got := colorOf(queuedCountStyle); got != fmt.Sprint(purple) {
 		t.Errorf("QUEUED color = %q, want purple %q", got, purple)
@@ -1499,10 +1499,8 @@ func TestOverviewRowsDoNotRenderAsteriskMarkers(t *testing.T) {
 	if strings.Contains(view, "*") {
 		t.Fatalf("Overview contains asterisk freshness markers:\n%s", view)
 	}
-	for _, want := range []string{"- RUNNING", "- QUEUED"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("Overview missing zero workflow placeholder %q:\n%s", want, view)
-		}
+	if strings.Contains(view, "- RUNNING") || strings.Contains(view, "- QUEUED") {
+		t.Errorf("zero workflow placeholder must be a gray dash only:\n%s", view)
 	}
 }
 
@@ -1548,7 +1546,7 @@ func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
 	}
 	m := model{width: 80, height: 14, repos: repos}
 	view := m.viewContent()
-	for _, want := range []string{"REPOSITORY OVERVIEW", "RUNNING REPOS", "QUEUED REPOS", "api-0", "api-1", "api-2", "OPEN ISSUES", "BRANCHES", "OPEN PRS"} {
+	for _, want := range []string{"REPOSITORY OVERVIEW", "REPO", "RUN", "QUE", "ISS", "BR", "PR", "api-0", "api-1", "api-2"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("short Overview omitted %q:\\n%s", want, view)
 		}

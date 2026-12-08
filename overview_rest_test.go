@@ -100,7 +100,7 @@ func TestOverviewUsesExactStatusEndpointsOnlyWhenRunSampleIsTruncated(t *testing
 		case "":
 			return overviewResponse(req, http.StatusOK, `{"total_count":101,"workflow_runs":[{"id":101,"status":"completed","conclusion":"success","created_at":"2026-12-08T05:00:00Z"}]}`, nil), nil
 		case "in_progress":
-			return overviewResponse(req, http.StatusOK, `{"total_count":12}`, nil), nil
+			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":12,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},{"id":13,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
 		case "queued":
 			return overviewResponse(req, http.StatusOK, `{"total_count":7}`, nil), nil
 		default:
@@ -115,9 +115,9 @@ func TestOverviewUsesExactStatusEndpointsOnlyWhenRunSampleIsTruncated(t *testing
 	if actionsRequests.Load() != 3 {
 		t.Fatalf("Actions requests=%d, want sample + two exact status counts", actionsRequests.Load())
 	}
-	if repos[0].RunningWorkflowCount != 12 || repos[0].QueuedWorkflowCount != 7 ||
+	if repos[0].RunningWorkflowCount != 1 || repos[0].QueuedWorkflowCount != 7 ||
 		!repos[0].RunningWorkflowCountKnown || !repos[0].QueuedWorkflowCountKnown {
-		t.Fatalf("truncated sample was used as exact totals: running=%d queued=%d", repos[0].RunningWorkflowCount, repos[0].QueuedWorkflowCount)
+		t.Fatalf("live running filter was not applied to exact totals: running=%d queued=%d", repos[0].RunningWorkflowCount, repos[0].QueuedWorkflowCount)
 	}
 }
 
@@ -126,6 +126,9 @@ func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() == graphQLURL {
 			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 8, 2, 5), false, ""), nil), nil
+		}
+		if req.URL.Query().Get("status") == "in_progress" {
+			return overviewResponse(req, http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":88,"status":"in_progress","updated_at":"`+time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
 		}
 		if req.Header.Get("If-None-Match") != `"actions-v1"` {
 			t.Fatalf("Actions request omitted cached ETag: %q", req.Header.Get("If-None-Match"))
@@ -147,8 +150,8 @@ func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 		t.Fatalf("304 should reuse the cached Actions snapshot: %v", err)
 	}
 	got := repos[0]
-	if !sawValidator.Load() || got.RunningWorkflowCount != 9 || got.QueuedWorkflowCount != 4 || got.LatestWorkflowRun.ID != 77 {
-		t.Fatalf("304 cache reuse failed: %+v", got)
+	if !sawValidator.Load() || got.RunningWorkflowCount != 1 || got.QueuedWorkflowCount != 4 || got.LatestWorkflowRun.ID != 77 {
+		t.Fatalf("304 cache reuse/recount failed: %+v", got)
 	}
 	if time.Since(got.LatestWorkflowRunFetchedAt) > time.Second || time.Since(got.RunningWorkflowFetchedAt) > time.Second {
 		t.Fatal("304 should refresh validation timestamps")
@@ -262,5 +265,55 @@ func TestOverviewSpaceRefreshUsesBatchedMetricsSnapshot(t *testing.T) {
 	got := msg.repos[0]
 	if got.Issues != 2 || got.PRs != 3 || got.BranchN != 4 || !got.RunningWorkflowCountKnown || !got.QueuedWorkflowCountKnown {
 		t.Fatalf("Overview refresh omitted dashboard metrics: %+v", got)
+	}
+}
+
+func TestOverviewExactRunningCountExcludesRunsOlderThanTwoHours(t *testing.T) {
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("status") != "in_progress" || req.URL.Query().Get("per_page") != "100" {
+			t.Fatalf("running count request = %s", req.URL)
+		}
+		return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[
+			{"id":1,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},
+			{"id":2,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}
+		]}`, nil), nil
+	})
+	got, _, err := client.fetchOverviewStatusCount(context.Background(), "acme/api", "in_progress", 0, false)
+	if err != nil {
+		t.Fatalf("fetchOverviewStatusCount: %v", err)
+	}
+	if got != 1 {
+		t.Fatalf("live running count = %d, want 1 (exclude 15-hour stale run)", got)
+	}
+}
+
+func TestAPIRequestStatsTrackSentRequestsAndInflightRequests(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		close(started)
+		<-release
+		return overviewResponse(req, http.StatusOK, `{}`, nil), nil
+	})
+	done := make(chan error, 1)
+	go func() {
+		resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/test", nil, "")
+		if err == nil {
+			resp.Body.Close()
+		}
+		done <- err
+	}()
+	<-started
+	total, inFlight := client.apiRequestStats()
+	if total != 1 || inFlight != 1 {
+		t.Fatalf("during request: total=%d in-flight=%d; want 1 and 1", total, inFlight)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	total, inFlight = client.apiRequestStats()
+	if total != 1 || inFlight != 0 {
+		t.Fatalf("after request: total=%d in-flight=%d; want 1 and 0", total, inFlight)
 	}
 }
