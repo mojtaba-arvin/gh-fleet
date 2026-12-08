@@ -221,22 +221,40 @@ func (c *apiClient) traceSnapshot() []exchangeLog {
 }
 
 func loadPersistentRequestCount(path string) int64 {
-	if path == "" { return 0 }
+	if path == "" {
+		return 0
+	}
 	data, err := os.ReadFile(path)
-	if err != nil { return 0 }
+	if err != nil {
+		return 0
+	}
 	value, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil || value < 0 { return 0 }
+	if err != nil || value < 0 {
+		return 0
+	}
 	return value
 }
 
 func persistRequestCount(path string, value int64) error {
-	if path == "" { return nil }
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil { return err }
+	if path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
-	data := []byte(strconv.FormatInt(value, 10) + "\\n")
-	if err := os.WriteFile(tmp, data, 0600); err != nil { return err }
-	if err := os.Chmod(tmp, 0600); err != nil { _ = os.Remove(tmp); return err }
-	if err := os.Rename(tmp, path); err != nil { _ = os.Remove(tmp); return err }
+	data := []byte(strconv.FormatInt(value, 10) + "\n")
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
 	return nil
 }
 
