@@ -1404,7 +1404,7 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	}
 }
 
-func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
+func TestOverviewSortsByLastPushAge(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{focus: 0, repos: []repository{
 		{FullName: "acme/healthy", Name: "healthy", PushedAt: now.Format(time.RFC3339),
@@ -1423,7 +1423,7 @@ func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
 		{FullName: "acme/unknown", Name: "unknown", PushedAt: now.Add(-30 * time.Hour).Format(time.RFC3339)},
 	}}
 	rows := m.visibleRepos()
-	want := []string{"failed", "running", "queued", "unknown", "healthy"}
+	want := []string{"healthy", "queued", "running", "failed", "unknown"}
 	for i, name := range want {
 		if rows[i].Name != name {
 			t.Fatalf("Overview row %d = %q, want %q", i, rows[i].Name, name)
