@@ -59,7 +59,7 @@ func TestOverviewGraphQLAndActionsPopulateEveryDashboardMetric(t *testing.T) {
 			}
 			return overviewResponse(req, http.StatusOK, `{"total_count":3,"workflow_runs":[
 				{"id":30,"name":"CI","display_title":"latest build","head_branch":"main","status":"completed","conclusion":"failure","created_at":"2026-12-08T05:00:00Z","updated_at":"2026-12-08T05:03:00Z","html_url":"https://github.com/acme/api/actions/runs/30"},
-				{"id":29,"name":"CI","status":"in_progress","created_at":"2026-12-08T04:00:00Z"},
+				{"id":29,"name":"CI","status":"in_progress","run_started_at":""+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+","created_at":"2026-12-08T04:00:00Z"},
 				{"id":28,"name":"CI","status":"queued","created_at":"2026-12-08T03:00:00Z"}
 			]}`, nil), nil
 		default:
@@ -100,7 +100,7 @@ func TestOverviewUsesExactStatusEndpointsOnlyWhenRunSampleIsTruncated(t *testing
 		case "":
 			return overviewResponse(req, http.StatusOK, `{"total_count":101,"workflow_runs":[{"id":101,"status":"completed","conclusion":"success","created_at":"2026-12-08T05:00:00Z"}]}`, nil), nil
 		case "in_progress":
-			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":12,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},{"id":13,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
+			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":12,"status":"in_progress","run_started_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},{"id":13,"status":"in_progress","run_started_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
 		case "queued":
 			return overviewResponse(req, http.StatusOK, `{"total_count":7}`, nil), nil
 		default:
