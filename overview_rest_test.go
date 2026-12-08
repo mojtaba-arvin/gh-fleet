@@ -175,7 +175,9 @@ func TestOverviewTruncatedHeadCheckSuiteSampleFallsBackToExactActionsRuns(t *tes
 		if req.URL.Query().Get("status") != "" {
 			status := req.URL.Query().Get("status")
 			count := 2
-			if status == "queued" { count = 3 }
+			if status == "queued" {
+				count = 3
+			}
 			return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"total_count":%d,"workflow_runs":[{"id":99,"status":%q}]}`, count, status), nil), nil
 		}
 		if req.URL.Query().Get("head_sha") != headSHA || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
