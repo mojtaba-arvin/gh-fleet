@@ -403,7 +403,16 @@ func newAPIClient() (*apiClient, error) {
 	if token == "" {
 		return nil, errors.New("GitHub CLI returned an empty login token")
 	}
-	client := &apiClient{token: token, http: &http.Client{Timeout: 15 * time.Second}, etags: map[string]string{}, startedAt: time.Now()}
+	client := &apiClient{
+		token: token,
+		http: &http.Client{
+			Timeout: 15 * time.Second,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		etags: map[string]string{}, startedAt: time.Now(),
+	}
 	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "", nil)
 	return client, nil
 }
