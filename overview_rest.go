@@ -192,7 +192,6 @@ func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
 			// Keep unrelated local/history data, but do not display old Overview values
 			// as if they belonged to this refresh.
-			repo.Fetched = time.Time{}
 			repo.OverviewPending = true
 			repo.OverviewCountsKnown = false
 			repo.OverviewCountsFetchedAt = time.Time{}
@@ -203,12 +202,10 @@ func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []
 			repo.QueuedWorkflowCountKnown = false
 			repo.QueuedWorkflowFetchedAt = time.Time{}
 			repo.QueuedWorkflowError = ""
-			repo.LatestWorkflowRunKnown = false
-			repo.LatestWorkflowRunFetchedAt = time.Time{}
-			repo.LatestWorkflowRunError = ""
-			repo.LatestWorkflowRun = run{}
-			repo.ActionsSampleComplete = false
-			repo.Runs = nil
+			repo.OverviewLatestCheckKnown = false
+			repo.OverviewLatestCheckFetchedAt = time.Time{}
+			repo.OverviewLatestCheckError = ""
+			repo.OverviewLatestCheck = run{}
 			repos = append(repos, repo)
 		}
 		if !page.Data.Viewer.Repositories.Page.HasNext {
@@ -335,41 +332,35 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 	repo.OverviewCountsFetchedAt = now
 	repo.OverviewCountsError = ""
 	repo.Issues, repo.PRs, repo.BranchN = detail.Issues.Total, detail.PRs.Total, detail.Branches.Total
-	repo.Fetched = now
 	if detail.Default != nil {
 		repo.Default = detail.Default.Name
 	}
-	repo.Runs = nil
-	repo.LatestWorkflowRun = run{}
-	repo.LatestWorkflowRunKnown = true
-	repo.LatestWorkflowRunFetchedAt = now
-	repo.LatestWorkflowRunError = ""
-	repo.HasCI = false
-	repo.CIKnown = true
-	repo.CIFetchedAt = now
+	repo.OverviewLatestCheck = run{}
+	repo.OverviewLatestCheckKnown = true
+	repo.OverviewLatestCheckFetchedAt = now
+	repo.OverviewLatestCheckError = ""
 
 	var suites []overviewCheckSuite
+	totalSuites := 0
 	if detail.Default != nil && detail.Default.Target != nil {
 		suites = detail.Default.Target.CheckSuites.Nodes
-		repo.HasCI = detail.Default.Target.CheckSuites.Total > 0
-		repo.ActionsSampleComplete = detail.Default.Target.CheckSuites.Total <= len(suites)
-	} else {
-		repo.ActionsSampleComplete = true
+		totalSuites = detail.Default.Target.CheckSuites.Total
 	}
+	headRuns := make([]run, 0, len(suites))
 	for _, suite := range suites {
 		if suite.WorkflowRun == nil {
 			continue
 		}
 		item := overviewSuiteRun(suite)
-		repo.Runs = append(repo.Runs, item)
-		if len(repo.Runs) == 1 || runUpdatedAt(item).After(runUpdatedAt(repo.LatestWorkflowRun)) {
-			repo.LatestWorkflowRun = item
+		headRuns = append(headRuns, item)
+		if len(headRuns) == 1 || runUpdatedAt(item).After(runUpdatedAt(repo.OverviewLatestCheck)) {
+			repo.OverviewLatestCheck = item
 		}
 	}
 
-	if repo.ActionsSampleComplete {
+	if totalSuites <= len(suites) {
 		running, queued := 0, 0
-		for _, item := range repo.Runs {
+		for _, item := range headRuns {
 			switch item.Status {
 			case "in_progress":
 				if isCurrentRunning(item, now) {
@@ -428,7 +419,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			repo.OverviewCountsError = graphQLError
 			repo.RunningWorkflowError = graphQLError
 			repo.QueuedWorkflowError = graphQLError
-			repo.LatestWorkflowRunError = graphQLError
+			repo.OverviewLatestCheckError = graphQLError
 			updated = append(updated, repo)
 			continue
 		}
@@ -454,7 +445,7 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 				repos[i].OverviewCountsError = err.Error()
 				repos[i].RunningWorkflowError = err.Error()
 				repos[i].QueuedWorkflowError = err.Error()
-				repos[i].LatestWorkflowRunError = err.Error()
+				repos[i].OverviewLatestCheckError = err.Error()
 			}
 			continue
 		}
