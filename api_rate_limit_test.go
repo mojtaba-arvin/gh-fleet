@@ -150,3 +150,31 @@ func TestParseRetryAfterAcceptsSecondsAndHTTPDate(t *testing.T) {
 		t.Fatalf("invalid Retry-After=%v, want zero", got)
 	}
 }
+
+func TestGraphQLBudgetReservePausesBeforeQuotaExhaustion(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := &apiClient{token: "test", http: server.Client(), etags: map[string]string{}}
+	reset := time.Now().Add(2 * time.Minute).UTC().Format(time.RFC3339)
+	client.observeGraphQLRateLimit(overviewGraphQLRateLimit{Cost: 1, Remaining: 75, ResetAt: reset})
+	_, err := client.request(context.Background(), http.MethodGet, server.URL, nil, "")
+	if err == nil || !strings.Contains(err.Error(), "rate limit reached") {
+		t.Fatalf("request error=%v; want proactive GraphQL quota pause", err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("server received %d requests after reserve threshold, want zero", calls.Load())
+	}
+}
+
+func TestGraphQLRateLimitErrorsOpenCooldown(t *testing.T) {
+	client := &apiClient{}
+	client.pauseForGraphQLFailure("You have exceeded the GraphQL API rate limit")
+	if !client.requestPaused() {
+		t.Fatal("GraphQL rate-limit error did not open the shared cooldown")
+	}
+}
