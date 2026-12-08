@@ -174,8 +174,11 @@ func overviewRepoPriority(repo repository) int {
 			return 0
 		}
 	}
-	if (repo.RunningWorkflowCountKnown && repo.RunningWorkflowError == "" && repo.RunningWorkflowCount > 0) ||
-		(repo.LatestWorkflowRunKnown && isCurrentRunning(repo.LatestWorkflowRun, time.Now())) {
+	now := time.Now()
+	runningCountFresh := repo.RunningWorkflowCountKnown && repo.RunningWorkflowError == "" &&
+		!repo.RunningWorkflowFetchedAt.IsZero() && now.Sub(repo.RunningWorkflowFetchedAt) <= allRefreshInterval
+	if (runningCountFresh && repo.RunningWorkflowCount > 0) ||
+		(repo.LatestWorkflowRunKnown && isCurrentRunning(repo.LatestWorkflowRun, now)) {
 		return 1
 	}
 	if (repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
