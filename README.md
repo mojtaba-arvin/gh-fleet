@@ -130,7 +130,7 @@ For Python-based runners, the repository includes a dependency-free producer SDK
 
 gh-fleet calls the GitHub API directly. It obtains the active github.com token by running gh auth token; it does not write or print that token. The token is not included in the cache.
 
-The Overview uses adaptive, activity-aware CI polling and a hard per-refresh Actions budget. Dormant repositories are not polled like active ones, repositories without workflow YAML files do not call Actions, and API failures stop queued work instead of triggering REST fan-out. See [GitHub API budget and adaptive refresh](docs/API_BUDGET_AND_ADAPTIVE_REFRESH.md) for the exact policy.
+All fleet views use adaptive, activity-aware CI polling and one shared per-refresh Actions budget. Dormant repositories are not polled like active ones, repositories without workflow YAML files do not call Actions, and API failures stop queued work instead of triggering REST fan-out. See [GitHub API budget and adaptive refresh](docs/API_BUDGET_AND_ADAPTIVE_REFRESH.md) for the exact policy.
 
 The cache contains repository names and metadata, branch names and commit summaries, Actions run metadata, and ETags. It may therefore contain information about private repositories. The cache is stored under the operating system's user cache directory with owner-only file permissions. On macOS this is typically ~/Library/Caches/gh-fleet/cache.json.
 
