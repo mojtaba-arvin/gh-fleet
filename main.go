@@ -2169,8 +2169,12 @@ func (m model) visibleRepos() []*repository {
 		if m.focus == 0 {
 			a, b := parseTime(out[i].PushedAt), parseTime(out[j].PushedAt)
 			if !a.Equal(b) {
-				if a.IsZero() { return false }
-				if b.IsZero() { return true }
+				if a.IsZero() {
+					return false
+				}
+				if b.IsZero() {
+					return true
+				}
 				return a.After(b)
 			}
 			return out[i].FullName < out[j].FullName
@@ -4907,11 +4911,15 @@ func (m model) renderTracePanel(w, h int) string {
 	sessionAge := "unknown"
 	if m.api != nil && !m.api.startedAt.IsZero() {
 		d := time.Since(m.api.startedAt)
-		if d < 0 { d = 0 }
+		if d < 0 {
+			d = 0
+		}
 		sessionAge = fmt.Sprintf("%02d:%02d:%02d", int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60)
 	}
 	lastSequence := int64(0)
-	if len(entries) > 0 { lastSequence = entries[len(entries)-1].Sequence }
+	if len(entries) > 0 {
+		lastSequence = entries[len(entries)-1].Sequence
+	}
 	left := box(fmt.Sprintf("REQUESTS · SESSION %s · #%04d", sessionAge, lastSequence), leftRows, leftW, h, false)
 
 	var detail []string
