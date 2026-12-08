@@ -722,7 +722,7 @@ func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 }
 
 func TestInFlightRowsExposeStructuredWorkflowMetadata(t *testing.T) {
-	m := model{width: 110, height: 10, overviewPane: 1, repos: []repository{{
+	m := model{width: 110, height: 10, repos: []repository{{
 		FullName: "acme/api",
 		Runs: []run{{
 			ID: 91, Name: "integration-tests", Status: "in_progress",
@@ -752,7 +752,7 @@ func TestRepoCIExplainsMissingAndInactiveWorkflowState(t *testing.T) {
 
 func TestOverviewHealthSelectionMovesRepositoryCursor(t *testing.T) {
 	m := model{
-		focus: 0, overviewPane: 0, cursor: 0,
+		focus: 0, cursor: 0,
 		repos: []repository{{FullName: "acme/one", Name: "one"}, {FullName: "acme/two", Name: "two"}},
 	}
 	m.move(1)
@@ -912,7 +912,7 @@ func TestCIIdleRepositoriesRemainVisibleInHealthPanel(t *testing.T) {
 
 func TestRightShiftAloneCopiesSelectedIdleRepositoryURL(t *testing.T) {
 	m := model{
-		focus: 0, overviewPane: 0, rightShiftSupported: true,
+		focus: 0, rightShiftSupported: true,
 		repos: []repository{{FullName: "acme/active", URL: "https://github.com/acme/active", PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)}},
 	}
 	var copied string
@@ -927,7 +927,7 @@ func TestRightShiftAloneCopiesSelectedIdleRepositoryURL(t *testing.T) {
 func TestOnlyRightShiftTriggersIdleRepositoryCopy(t *testing.T) {
 	for _, key := range []rune{tea.KeyLeftShift, 'Y'} {
 		m := model{
-			focus: 0, overviewPane: 0, rightShiftSupported: true,
+			focus: 0, rightShiftSupported: true,
 			repos: []repository{{FullName: "acme/active", URL: "https://github.com/acme/active", PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)}},
 		}
 		copied := false
@@ -1004,7 +1004,7 @@ func TestRepositoryCopyTextUsesTemplateAndFallsBack(t *testing.T) {
 }
 
 func TestRightShiftCopiesTemplatedRepositoryURL(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, rightShiftSupported: true, copyTemplate: "Please inspect @@@",
+	m := model{focus: 0, rightShiftSupported: true, copyTemplate: "Please inspect @@@",
 		repos: []repository{{FullName: "acme/active", URL: "https://github.com/acme/active", PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)}}}
 	var copied string
 	m.clipboardCopy = func(value string) error { copied = value; return nil }
@@ -1016,7 +1016,7 @@ func TestRightShiftCopiesTemplatedRepositoryURL(t *testing.T) {
 }
 
 func TestTOpensHiddenCopyTemplatePastePrompt(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, copyTemplate: "Review @@@", width: 100, height: 20}
+	m := model{focus: 0, copyTemplate: "Review @@@", width: 100, height: 20}
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
 	got := updated.(model)
 	if !got.templateEditing || got.templateDraft != "" {
@@ -1029,7 +1029,7 @@ func TestTOpensHiddenCopyTemplatePastePrompt(t *testing.T) {
 }
 
 func TestTDoesNotOpenTemplateOutsideRepositoryHealth(t *testing.T) {
-	m := model{focus: 0, overviewPane: 1, copyTemplate: "Review @@@", width: 100, height: 20}
+	m := model{focus: 3, copyTemplate: "Review @@@", width: 100, height: 20}
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
 	if updated.(model).templateEditing {
 		t.Fatal("t opened template editor outside Repository Health")
@@ -1037,7 +1037,7 @@ func TestTDoesNotOpenTemplateOutsideRepositoryHealth(t *testing.T) {
 }
 
 func TestTemplatePromptAcceptsMultilinePasteWithoutDisplayingIt(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, templateEditing: true, configPath: filepath.Join(t.TempDir(), "config.json"), width: 100, height: 20}
+	m := model{focus: 0, templateEditing: true, configPath: filepath.Join(t.TempDir(), "config.json"), width: 100, height: 20}
 	pasted := "Review this repository:\n@@@\nPlease check the deployment notes."
 	updated, _ := m.Update(tea.PasteMsg{Content: pasted})
 	got := updated.(model)
@@ -1055,7 +1055,7 @@ func TestTemplatePromptAcceptsMultilinePasteWithoutDisplayingIt(t *testing.T) {
 }
 
 func TestCKeyCopiesSelectedRepositoryAndShowsSuccessNotice(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, repos: []repository{{FullName: "acme/api", URL: "https://github.com/acme/api"}}}
+	m := model{focus: 0, repos: []repository{{FullName: "acme/api", URL: "https://github.com/acme/api"}}}
 	var copied string
 	m.clipboardCopy = func(value string) error { copied = value; return nil }
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
