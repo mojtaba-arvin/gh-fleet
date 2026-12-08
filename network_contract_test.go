@@ -74,7 +74,7 @@ func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func TestRepositoryMetadataSnapshotSkipsActionsForNoWorkflowRepository(t *testing.T) {
 	var requests, actionsRequests atomic.Int32
-	payload := \`{"data":{"rateLimit":{"cost":1,"remaining":4000,"resetAt":"2026-12-09T00:00:00Z"},"viewer":{"login":"tester","repositories":{"nodes":[{"id":"gid-api","nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-01T00:00:00Z","object":null,"defaultBranchRef":{"name":"main","target":{}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}\`
+	payload := `{"data":{"rateLimit":{"cost":1,"remaining":4000,"resetAt":"2026-12-09T00:00:00Z"},"viewer":{"login":"tester","repositories":{"nodes":[{"id":"gid-api","nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-01T00:00:00Z","object":null,"defaultBranchRef":{"name":"main","target":{}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
 	client := &apiClient{
 		token: "test",
 		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
