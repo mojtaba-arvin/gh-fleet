@@ -561,12 +561,14 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	if etagKey != "" && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified) && resp.Header.Get("ETag") != "" {
 		c.etags[etagKey] = resp.Header.Get("ETag")
 	}
-	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
-		if reset, parseErr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); parseErr == nil {
+	if remaining, parseErr := strconv.Atoi(resp.Header.Get("X-RateLimit-Remaining")); parseErr == nil && remaining <= 100 {
+		if reset, resetErr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); resetErr == nil {
 			until := time.Unix(reset, 0)
 			if until.After(c.rateLimitUntil) {
 				c.rateLimitUntil = until
 			}
+		} else if until := now.Add(time.Minute); until.After(c.rateLimitUntil) {
+			c.rateLimitUntil = until
 		}
 	}
 	retryUntil := parseRetryAfter(resp.Header.Get("Retry-After"), now)
