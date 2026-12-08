@@ -132,7 +132,7 @@ type repository struct {
 	Fetched                    time.Time            `json:"fetched"`
 	CIFetchedAt                time.Time            `json:"ci_fetched_at,omitempty"`
 	OverviewCountsKnown        bool                 `json:"overview_counts_known"`
-	OverviewPending            bool                 `json:"overview_pending,omitempty"`
+	OverviewPending            bool                 `json:"-"`
 	OverviewCountsFetchedAt    time.Time            `json:"overview_counts_fetched_at,omitempty"`
 	OverviewCountsError        string               `json:"overview_counts_error,omitempty"`
 	QueuedWorkflowCount        int                  `json:"queued_workflow_count"`
@@ -1838,7 +1838,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.overviewLoading = len(msg.repos) > 0
 			m.lastErr = ""
 			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
-			saveCache(m)
 			cmds := m.startOverviewBatches()
 			if len(cmds) > 0 {
 				return m, tea.Batch(cmds...)
@@ -1870,7 +1869,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.overviewBatchDone += len(msg.requested)
-		saveCache(m)
 		cmds := m.startOverviewBatches()
 		if len(m.overviewPending) == 0 && m.overviewBatchInFlight == 0 {
 			m.overviewLoading = false
@@ -3106,12 +3104,12 @@ func overviewWorkflowCompactDisplay(value, prefix string, style lipgloss.Style) 
 }
 
 func overviewSpinner(frame int) string {
-	frames := [...]string{"|", "/", "-", "\\"}
+	frames := [...]string{"|", "/", "\\", "."}
 	return frames[frame%len(frames)]
 }
 
 func overviewIsSpinner(value string) bool {
-	return value == "|" || value == "/" || value == "-" || value == "\\"
+	return value == "|" || value == "/" || value == "\\" || value == "."
 }
 
 func overviewRowMetrics(repo repository, now time.Time, frame int) (running, queued, latest, issues, branches, prs string) {
@@ -3163,7 +3161,7 @@ func latestWorkflowLabel(repo *repository, now time.Time) string {
 		return "?"
 	}
 	item := repo.LatestWorkflowRun
-	if item.ID == 0 {
+	if item.ID == 0 && item.Status == "" {
 		return "NO RUN"
 	}
 	state := strings.ToUpper(item.Status)
@@ -3196,7 +3194,7 @@ func latestWorkflowCompactLabel(repo *repository, now time.Time) string {
 		return "?"
 	}
 	item := repo.LatestWorkflowRun
-	if item.ID == 0 {
+	if item.ID == 0 && item.Status == "" {
 		return "NONE"
 	}
 	state := strings.ToUpper(item.Status)
