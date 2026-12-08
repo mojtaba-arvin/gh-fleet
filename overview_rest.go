@@ -342,7 +342,15 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 
 	var suites []overviewCheckSuite
 	totalSuites := 0
-	if detail.Default != nil && detail.Default.Target != nil {
+	if detail.Default != nil {
+		if detail.Default.Target == nil {
+			errText := "default-branch HEAD check suites unavailable"
+			repo.OverviewLatestCheckKnown = false
+			repo.OverviewLatestCheckError = errText
+			repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, errText
+			repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, errText
+			return repo
+		}
 		suites = detail.Default.Target.CheckSuites.Nodes
 		totalSuites = detail.Default.Target.CheckSuites.Total
 	}
@@ -376,6 +384,8 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 		repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
 	} else {
 		errText := fmt.Sprintf("default-branch HEAD has more than %d check suites; exact counts unavailable", overviewChecksPerRepository)
+		repo.OverviewLatestCheckKnown = false
+		repo.OverviewLatestCheckError = errText
 		repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, errText
 		repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, errText
 	}
