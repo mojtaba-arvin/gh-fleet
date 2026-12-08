@@ -132,6 +132,7 @@ type repository struct {
 	Fetched                    time.Time            `json:"fetched"`
 	CIFetchedAt                time.Time            `json:"ci_fetched_at,omitempty"`
 	OverviewCountsKnown        bool                 `json:"overview_counts_known"`
+	OverviewPending            bool                 `json:"overview_pending,omitempty"`
 	OverviewCountsFetchedAt    time.Time            `json:"overview_counts_fetched_at,omitempty"`
 	OverviewCountsError        string               `json:"overview_counts_error,omitempty"`
 	QueuedWorkflowCount        int                  `json:"queued_workflow_count"`
@@ -1162,6 +1163,12 @@ type model struct {
 	filtering                 bool
 	busyBranches              map[string]bool
 	busyRepos                 bool
+	overviewPending           []repository
+	overviewBatchInFlight     int
+	overviewBatchDone         int
+	overviewBatchTotal        int
+	overviewBatchSize         int
+	overviewLoading           bool
 	retryAt                   map[string]time.Time
 	failures                  map[string]int
 	lastErr                   string
@@ -1177,6 +1184,18 @@ type model struct {
 	animationFrame            int
 	animationEnabled          bool
 	animationActive           bool
+}
+
+func (m *model) startOverviewBatches() []tea.Cmd {
+	var cmds []tea.Cmd
+	for m.overviewBatchInFlight < overviewBatchConcurrency && len(m.overviewPending) > 0 {
+		n := min(m.overviewBatchSize, len(m.overviewPending))
+		batch := append([]repository(nil), m.overviewPending[:n]...)
+		m.overviewPending = m.overviewPending[n:]
+		m.overviewBatchInFlight++
+		cmds = append(cmds, fetchOverviewBatchCmd(m.api, batch))
+	}
+	return cmds
 }
 
 func fetchReposCmd(c *apiClient, baseline time.Time) tea.Cmd {
@@ -1792,11 +1811,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Search input is handled above while filter mode is active.
 		}
 	case overviewMsg:
-		m.busyRepos = false
 		if msg.err != nil {
+			m.busyRepos = false
+			m.overviewLoading = false
+			m.overviewPending = nil
+			m.overviewBatchInFlight = 0
 			m.lastErr = msg.err.Error()
 			m.backoff("repos")
 			for i := range m.repos {
+				m.repos[i].OverviewPending = false
 				m.repos[i].OverviewCountsError = msg.err.Error()
 				m.repos[i].RunningWorkflowError = msg.err.Error()
 				m.repos[i].QueuedWorkflowError = msg.err.Error()
@@ -1807,10 +1830,57 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clearBackoff("repos")
 			m.repos = msg.repos
 			m.login = msg.login
-			m.lastRepos = time.Now()
+			m.overviewPending = append([]repository(nil), msg.repos...)
+			m.overviewBatchInFlight = 0
+			m.overviewBatchDone = 0
+			m.overviewBatchTotal = len(msg.repos)
+			m.overviewBatchSize = overviewGraphQLBatchSize()
+			m.overviewLoading = len(msg.repos) > 0
 			m.lastErr = ""
 			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
 			saveCache(m)
+			cmds := m.startOverviewBatches()
+			if len(cmds) > 0 {
+				return m, tea.Batch(cmds...)
+			}
+			m.busyRepos = false
+			m.overviewLoading = false
+			m.lastRepos = time.Now()
+		}
+	case overviewBatchMsg:
+		if m.overviewBatchInFlight > 0 {
+			m.overviewBatchInFlight--
+		}
+		if msg.err != nil {
+			m.lastErr = "Overview batch: " + msg.err.Error()
+			for _, requested := range msg.requested {
+				if repo := m.repoByName(requested.FullName); repo != nil {
+					repo.OverviewPending = false
+					repo.OverviewCountsError = msg.err.Error()
+					repo.RunningWorkflowError = msg.err.Error()
+					repo.QueuedWorkflowError = msg.err.Error()
+					repo.LatestWorkflowRunError = msg.err.Error()
+				}
+			}
+		} else {
+			for _, updated := range msg.repos {
+				if repo := m.repoByName(updated.FullName); repo != nil {
+					*repo = updated
+				}
+			}
+		}
+		m.overviewBatchDone += len(msg.requested)
+		saveCache(m)
+		cmds := m.startOverviewBatches()
+		if len(m.overviewPending) == 0 && m.overviewBatchInFlight == 0 {
+			m.overviewLoading = false
+			m.busyRepos = false
+			m.lastRepos = time.Now()
+			m.clearBackoff("repos")
+			saveCache(m)
+		}
+		if len(cmds) > 0 {
+			return m, tea.Batch(cmds...)
 		}
 	case reposMsg:
 		m.busyRepos = false
