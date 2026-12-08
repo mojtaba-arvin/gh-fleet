@@ -585,10 +585,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	for i, repo := range requested {
 		detail := result.Data[fmt.Sprintf("r%d", i)]
 		if detail == nil {
-			if graphQLError == "" {
-				graphQLError = "GitHub returned no detail for this repository"
-			}
-			return nil, fmt.Errorf("Overview GraphQL detail for %s unavailable: %s", repo.FullName, graphQLError)
+			return nil, fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName)
 		}
 		enriched := applyOverviewDetail(repo, detail, now)
 		now := time.Now()
