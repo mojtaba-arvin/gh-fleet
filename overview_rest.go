@@ -328,23 +328,25 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 	if detail.Default != nil {
 		repo.Default = detail.Default.Name
 	}
+	var suites []overviewCheckSuite
+	totalSuites := 0
+	if detail.Default == nil {
+		repo.OverviewLatestCheckKnown = false
+		repo.OverviewLatestCheckError = "default branch unavailable"
+		return repo
+	}
+	if detail.Default.Target == nil {
+		if !repo.OverviewLatestCheckKnown {
+			repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet"
+		}
+		return repo
+	}
 	repo.OverviewLatestCheck = run{}
 	repo.OverviewLatestCheckKnown = true
 	repo.OverviewLatestCheckFetchedAt = now
 	repo.OverviewLatestCheckError = ""
-
-	var suites []overviewCheckSuite
-	totalSuites := 0
-	if detail.Default != nil && detail.Default.Target != nil {
-		suites = detail.Default.Target.CheckSuites.Nodes
-		totalSuites = detail.Default.Target.CheckSuites.Total
-	} else if detail.Default == nil {
-		repo.OverviewLatestCheckKnown = false
-		repo.OverviewLatestCheckError = "default branch unavailable"
-		return repo
-	} else if !repo.OverviewLatestCheckKnown {
-		repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet"
-	}
+	suites = detail.Default.Target.CheckSuites.Nodes
+	totalSuites = detail.Default.Target.CheckSuites.Total
 	headRuns := make([]run, 0, len(suites))
 	for _, suite := range suites {
 		if suite.WorkflowRun == nil {
