@@ -154,8 +154,12 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 	sort.SliceStable(repos, func(i, j int) bool {
 		ti, tj := parseTime(repos[i].PushedAt), parseTime(repos[j].PushedAt)
 		if !ti.Equal(tj) {
-			if ti.IsZero() { return false }
-			if tj.IsZero() { return true }
+			if ti.IsZero() {
+				return false
+			}
+			if tj.IsZero() {
+				return true
+			}
 			return ti.After(tj)
 		}
 		return repos[i].FullName < repos[j].FullName
