@@ -1212,7 +1212,7 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, p
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 
 	now := time.Now()
-	var candidates []repository
+	var eligible []repository
 	for i := range all {
 		if all[i].CIKnown && !all[i].HasCI {
 			all[i] = applyOverviewNoCI(all[i], now)
@@ -1221,10 +1221,34 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, p
 			all[i].Runs = nil
 			continue
 		}
-		if shouldRefreshOverviewActions(all[i], now) && c.reserveOverviewActionsProbe() {
-			all[i].OverviewActionsProbe = true
-			candidates = append(candidates, all[i])
+		if shouldRefreshOverviewActions(all[i], now) {
+			eligible = append(eligible, all[i])
 		}
+	}
+	sort.SliceStable(eligible, func(i, j int) bool {
+		active := func(repo repository) bool {
+			return (repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0) ||
+				(repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
+				repo.OverviewLatestCheck.Status == "in_progress" ||
+				overviewSuiteStatus(repo.OverviewLatestCheck.Status) == "queued"
+		}
+		ai, aj := active(eligible[i]), active(eligible[j])
+		if ai != aj {
+			return ai
+		}
+		pi, pj := parseTime(eligible[i].PushedAt), parseTime(eligible[j].PushedAt)
+		if !pi.Equal(pj) {
+			return pi.After(pj)
+		}
+		return eligible[i].ActionsLastProbeAt.Before(eligible[j].ActionsLastProbeAt)
+	})
+	var candidates []repository
+	for _, candidate := range eligible {
+		if !c.reserveOverviewActionsProbe() {
+			break
+		}
+		candidate.OverviewActionsProbe = true
+		candidates = append(candidates, candidate)
 	}
 	if len(candidates) > 0 {
 		updated, err := c.fetchRepositoryCISnapshot(ctx, candidates)
