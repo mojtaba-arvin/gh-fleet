@@ -185,7 +185,6 @@ type apiClient struct {
 	apiRequests    int64
 	apiInFlight    int64
 	requestCountPath string
-	requestCountErr  string
 	startedAt      time.Time
 	nextTraceID    int64
 	etags          map[string]string
@@ -381,7 +380,14 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	for attempt := 0; attempt < 3; attempt++ {
 		c.traceMu.Lock()
 		c.apiRequests++
-		if err := persistRequestCount(c.requestCountPath, c.apiRequests); err != nil { c.requestCountErr = err.Error() }
+		if persistErr := persistRequestCount(c.requestCountPath, c.apiRequests); persistErr != nil {
+			c.apiRequests--
+			c.traceMu.Unlock()
+			entry.Err = "persist API request count: " + persistErr.Error()
+			entry.Response = "REQUEST NOT SENT: " + entry.Err
+			c.appendTrace(entry)
+			return nil, fmt.Errorf("%s", entry.Err)
+		}
 		c.apiInFlight++
 		c.traceMu.Unlock()
 		resp, err = c.http.Do(req)
