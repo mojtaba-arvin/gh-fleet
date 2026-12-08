@@ -127,9 +127,9 @@ func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"r0: repository(owner:\"acme\", name:\"api\")",
-		"r1: repository(owner:\"acme\", name:\"web\")",
-		"r2: repository(owner:\"acme\", name:\"worker\")",
+		"r0: node(id:\"gid-api\")",
+		"r1: node(id:\"gid-web\")",
+		"r2: node(id:\"gid-worker\")",
 		"issues(states:OPEN, first:1)",
 		"pullRequests(states:OPEN, first:1)",
 		"refs(refPrefix:\"refs/heads/\", first:1)",
