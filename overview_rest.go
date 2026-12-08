@@ -74,7 +74,7 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 	}
 
 	var repos []repository
-	var login, after string
+	var after string
 	for {
 		payload, _ := json.Marshal(map[string]any{
 			"query":     overviewGraphQLQuery,
@@ -98,7 +98,6 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 		if len(page.Errors) > 0 {
 			return nil, fmt.Errorf("Overview GraphQL: %s", page.Errors[0].Message)
 		}
-		login = page.Data.Viewer.Login
 		fetchedAt := time.Now()
 		for _, item := range page.Data.Viewer.Repositories.Nodes {
 			if item.FullName == "" {
@@ -360,10 +359,7 @@ func fetchOverviewCmd(c *apiClient, login string, previous []repository) tea.Cmd
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 		defer cancel()
-		repos, fetchedLogin, err := c.fetchOverviewRepositories(ctx, previous)
-		if login == "" {
-			login = fetchedLogin
-		}
+		repos, err := c.fetchOverviewRepositories(ctx, previous)
 		return overviewMsg{login: login, repos: repos, err: err}
 	}
 }
