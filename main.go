@@ -3097,6 +3097,42 @@ func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
 	now := time.Now()
 	if w < 94 {
+		if w >= 70 {
+			rows := []string{mutedStyle.Render(fit("REPOSITORY · LAST PUSH · RUNNING · QUEUED · LAST CI · ISSUES · BRANCH · PR", w))}
+			if len(repos) == 0 {
+				message := "Waiting for GitHub snapshot…"
+				if len(m.repos) > 0 {
+					message = "No repositories match the current filter."
+				}
+				rows = append(rows, mutedStyle.Render(fit(message, w)))
+			}
+			room := max(0, h-len(rows))
+			start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
+			for i := start; i < min(len(repos), start+room); i++ {
+				repo := repos[i]
+				running := overviewCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
+				queued := overviewCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
+				issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+				branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+				prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+				push := "—"
+				if !parseTime(repo.PushedAt).IsZero() {
+					push = shortAge(repo.PushedAt) + " ago"
+				}
+				line := overviewRepoNameStyle(repo).Render(m.repoLabel(repo)) + " " + mutedStyle.Render(push) +
+					" " + mutedStyle.Render("│") + " " + runningCountStyle.Render("R:"+running) +
+					" " + queuedCountStyle.Render("Q:"+queued) + " " + latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
+					" " + bodyStyle.Render("I:"+issues) + " " + bodyStyle.Render("B:"+branches) + " " + bodyStyle.Render("PR:"+prs)
+				if i == m.cursor {
+					line = selectedRow(line, w)
+				}
+				rows = append(rows, fit(line, w))
+			}
+			for len(rows) < h {
+				rows = append(rows, "")
+			}
+			return rows[:min(len(rows), h)]
+		}
 		rows := []string{
 			mutedStyle.Render(fit("REPOSITORY · LAST PUSH", w)),
 			mutedStyle.Render(fit("RUNNING  QUEUED  LAST CI  ISSUES  BRANCH  PR", w)),
