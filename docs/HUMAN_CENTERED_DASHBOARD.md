@@ -71,7 +71,7 @@ Failed latest runs appear first, followed by repositories with running CI, queue
 
 ### Summary strip
 
-Show fleet totals for repositories, running Actions, queued Actions, open issues, branches, and open PRs. Each total must distinguish complete data from partial data:
+Show fleet totals for repositories, repositories with at least one currently running workflow, repositories with at least one queued workflow, open issues, branches, and open PRs. Do not sum per-repository workflow counts into a fleet concurrency figure: the Overview summary reports the number of repositories with active work (not a sum of workflow runs), while each repository row shows its exact RUNNING and QUEUED workflow counts. Each total must distinguish complete data from partial data:
 - exact totals are plain numbers;
 - partial totals are prefixed with `≥`;
 - totals with no known values are shown as `?`.
@@ -80,7 +80,7 @@ A missing request, permission failure, or stale cache must never be rendered as 
 
 ### Repository table
 
-At terminal widths of 70 columns and above, show one row per repository with columns for repository, running, queued, last CI, issues, branches, and PRs. At narrower widths, use two compact lines per repository so all seven signals remain visible; do not silently truncate the rightmost columns.
+At terminal widths of 94 columns and above, show one row per repository with columns for repository, last push, running, queued, last CI, issues, branches, and PRs. Render workflow counts as labeled values (for example, `8 RUNNING` and `4 QUEUED`) with vertical separators. Use blue for active runs, amber for queued runs, red only for explicit failures/conflicts, green for success, and neutral text for ordinary counts and metadata. At narrower widths, use two compact lines per repository so all seven signals remain visible; do not silently truncate the rightmost columns.
 
 The latest CI cell shows the latest workflow's actual status or conclusion and its age. Examples include `FAILURE 2h`, `SUCCESS 15m`, `IN_PROGRESS 4m`, `QUEUED 1m`, and `NO RUN`. A stale last-known value carries an explicit `*` marker. A value that was never fetched is shown as `?` or `UNAVAILABLE`, never as zero.
 
@@ -134,7 +134,7 @@ The selected row must be visually obvious. The footer shows only actions relevan
 - A useful one-column layout must work at 80 columns; below that, preserve labels and status while progressively hiding secondary metadata.
 - Use concise plain-language labels, aligned columns, whitespace, and restrained separators.
 - Color reinforces text labels; color is never the only status channel.
-- Red is reserved for explicit failure/conflict, amber for waiting/follow-up, blue/cyan for active work, green for confirmed success.
+- Red is reserved for explicit failure/conflict, amber for queued/waiting work, blue/cyan for running work, green for confirmed success. Repository timestamps and ordinary numeric metadata remain neutral.
 - No large decorative charts or ASCII art on the overview.
 - Animations are not part of the first human-centered redesign. Essential content is static and immediately readable. If transition feedback is added later, it must be brief, visible-only, and disabled by `NO_COLOR` / non-interactive output.
 - Do not run a one-second animation/render timer while idle. Refresh scheduling should follow data-source cadence.
