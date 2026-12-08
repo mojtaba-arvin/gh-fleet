@@ -266,7 +266,7 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
 		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner issues(states:OPEN, first:1) { totalCount } pullRequests(states:OPEN, first:1) { totalCount } refs(refPrefix:\"refs/heads/\", first:1) { totalCount } defaultBranchRef { name", i, strconv.Quote(repo.GraphQLID))
-		includeCI := (!repo.CIKnown || repo.HasCI) && shouldRefreshOverviewActions(repo, now)
+		includeCI := repo.OverviewActionsProbe
 		if includeCI {
 			fmt.Fprintf(&query, " target { ... on Commit { checkSuites(first:%d) { totalCount nodes { status conclusion createdAt updatedAt url branch { name } workflowRun { databaseId displayTitle createdAt updatedAt url workflow { name } } } } } }", overviewChecksPerRepository)
 		}
@@ -504,6 +504,10 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 }
 
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
+	for i := range requested {
+		requested[i].OverviewActionsProbe = shouldRefreshOverviewActions(requested[i], time.Now()) &&
+			c.reserveOverviewActionsProbe()
+	}
 	query, err := buildOverviewBatchQuery(requested)
 	if err != nil {
 		return nil, err
@@ -543,7 +547,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		now := time.Now()
 		if enriched.CIKnown && !enriched.HasCI {
 			enriched = applyOverviewNoCI(enriched, now)
-		} else if shouldRefreshOverviewActions(enriched, now) && c.reserveOverviewActionsProbe() {
+		} else if enriched.OverviewActionsProbe {
 			// GitHub has no cross-repository Actions status endpoint. Poll only
 			// repositories with current/recent CI evidence and obey a fleet budget.
 			running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
