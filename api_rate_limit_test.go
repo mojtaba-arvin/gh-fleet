@@ -74,11 +74,11 @@ func TestPersistentRequestCountSurvivesReloadAndDoesNotDependOnTraceWindow(t *te
 		t.Fatalf("reloaded count = %d, want 41", got)
 	}
 	client := &apiClient{
-		token: "test",
-		http: http.DefaultClient,
-		etags: map[string]string{},
+		token:            "test",
+		http:             http.DefaultClient,
+		etags:            map[string]string{},
 		requestCountPath: path,
-		apiRequests: loadPersistentRequestCount(path),
+		apiRequests:      loadPersistentRequestCount(path),
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
