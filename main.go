@@ -2990,7 +2990,7 @@ func (m model) renderOverviewSummary() string {
 	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
 	line := strings.Join([]string{
 		titleStyle.Render("REPO") + " " + numberStyle.Render(strconv.Itoa(len(m.repos))),
-		runningCountStyle.Render("HEAD R/Q") + " " + runningCountStyle.Render(overviewActiveRepoLabel(runningRepos, runningPartial)+"/"+overviewActiveRepoLabel(queuedRepos, queuedPartial)),
+		runningCountStyle.Render("CI R/Q") + " " + runningCountStyle.Render(overviewActiveRepoLabel(runningRepos, runningPartial)+"/"+overviewActiveRepoLabel(queuedRepos, queuedPartial)),
 		titleStyle.Render("ISS") + " " + overviewTotalLabel(issues, issuesPartial),
 		titleStyle.Render("BR") + " " + overviewTotalLabel(branches, branchesPartial),
 		titleStyle.Render("PR") + " " + overviewTotalLabel(prs, prsPartial),
@@ -3312,7 +3312,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 	now := time.Now()
 	if w < 94 {
 		if w >= 70 {
-			rows := []string{mutedStyle.Render(fit("REPO · PUSH · HEAD R/Q · CI · I/B/PR", w))}
+			rows := []string{mutedStyle.Render(fit("REPO · PUSH · CI R/Q · CI · I/B/PR", w))}
 			if len(repos) == 0 {
 				message := "Waiting for GitHub snapshot…"
 				if len(m.repos) > 0 {
@@ -3345,7 +3345,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		}
 		rows := []string{
 			mutedStyle.Render(fit("REPO · PUSH", w)),
-			mutedStyle.Render(fit("HEAD R/Q · CI · I/B/PR", w)),
+			mutedStyle.Render(fit("CI R/Q · CI · I/B/PR", w)),
 		}
 		if len(repos) == 0 {
 			message := "Waiting for GitHub snapshot…"
