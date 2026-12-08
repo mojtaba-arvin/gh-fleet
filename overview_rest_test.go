@@ -196,8 +196,8 @@ func TestOverviewTruncatedHeadCheckSuiteSampleFallsBackToExactActionsRuns(t *tes
 		t.Fatal(err)
 	}
 	got := repos[0]
-	if actionsRequests.Load() != 1 {
-		t.Fatalf("Actions fallback requests=%d, want exactly one", actionsRequests.Load())
+	if actionsRequests.Load() != 3 {
+		t.Fatalf("Actions requests=%d, want two repository-wide counts plus one HEAD fallback", actionsRequests.Load())
 	}
 	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 ||
 		!got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 3 {
