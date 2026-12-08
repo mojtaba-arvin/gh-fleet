@@ -1388,3 +1388,31 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 		t.Fatalf("stale known zero = %q, want 0*", got)
 	}
 }
+
+
+func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{focus: 0, repos: []repository{
+		{FullName: "acme/healthy", Name: "healthy", PushedAt: now.Format(time.RFC3339),
+			OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+			RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+			LatestWorkflowRun: run{ID: 1, Status: "completed", Conclusion: "success"}},
+		{FullName: "acme/queued", Name: "queued", PushedAt: now.Add(-time.Hour).Format(time.RFC3339),
+			RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now, QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now},
+		{FullName: "acme/running", Name: "running", PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339),
+			RunningWorkflowCount: 1, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now},
+		{FullName: "acme/failed", Name: "failed", PushedAt: now.Add(-24 * time.Hour).Format(time.RFC3339),
+			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+			LatestWorkflowRun: run{ID: 9, Status: "completed", Conclusion: "failure"}},
+		{FullName: "acme/unknown", Name: "unknown", PushedAt: now.Add(-30 * time.Hour).Format(time.RFC3339)},
+	}}
+	rows := m.visibleRepos()
+	want := []string{"failed", "running", "queued", "unknown", "healthy"}
+	for i, name := range want {
+		if rows[i].Name != name {
+			t.Fatalf("Overview row %d = %q, want %q", i, rows[i].Name, name)
+		}
+	}
+}
