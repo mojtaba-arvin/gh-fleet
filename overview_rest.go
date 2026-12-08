@@ -212,7 +212,7 @@ func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []
 			repo.WorkflowCount = 0
 			for _, entry := range item.WorkflowFiles.Entries {
 				name := strings.ToLower(entry.Name)
-				if entry.Type == "blob" && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
+				if strings.EqualFold(entry.Type, "blob") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
 					repo.WorkflowCount++
 				}
 			}
