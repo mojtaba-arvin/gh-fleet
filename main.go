@@ -3012,7 +3012,7 @@ func latestWorkflowCompactLabel(repo repository, now time.Time) string {
 	return label
 }
 
-func latestWorkflowStyle(repo repository) lipgloss.Style {
+func latestWorkflowStyle(repo *repository) lipgloss.Style {
 	if !repo.LatestWorkflowRunKnown || repo.LatestWorkflowRunError != "" {
 		return mutedStyle
 	}
