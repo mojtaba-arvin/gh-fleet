@@ -5135,7 +5135,7 @@ func (m model) helpView() string {
 		"  Overview batches repository totals 100 per GraphQL request; it does not fetch PR, branch, or commit lists.",
 		"  Each repository gets one latest-100 Actions sample; truncated histories use exact in_progress and queued total_count filters.",
 		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",
-		"  Missing data is ?, request failures are ERR, and last-known values carry a * stale marker.",
+		"  Missing data is ?, request failures are ERR, and last-known values are shown without suffix markers.",
 		"  Repositories, CI queue, and In Flight / Waiting load their detailed data separately.",
 		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause requests.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
