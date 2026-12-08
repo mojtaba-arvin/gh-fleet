@@ -388,3 +388,16 @@ func TestPendingOverviewRowsUseStaticOrAnimatedPlaceholdersAsConfigured(t *testi
 		t.Fatalf("animated placeholders = %q/%q/%q; want spinner frame", ar, aq, al)
 	}
 }
+
+
+func TestOverviewActionsFallbackFailureIsMarkedAsAnActualError(t *testing.T) {
+	got := markOverviewActionsFallbackError(repository{}, fmt.Errorf("HTTP 403: Actions access denied"))
+	if got.RunningWorkflowCountKnown || got.QueuedWorkflowCountKnown || got.OverviewLatestCheckKnown {
+		t.Fatalf("failed fallback was marked as known: %+v", got)
+	}
+	if !strings.Contains(got.RunningWorkflowError, "HTTP 403") ||
+		!strings.Contains(got.QueuedWorkflowError, "HTTP 403") ||
+		!strings.Contains(got.OverviewLatestCheckError, "HTTP 403") {
+		t.Fatalf("actual API failure was not exposed as ERR evidence: %+v", got)
+	}
+}

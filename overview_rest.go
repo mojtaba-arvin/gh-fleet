@@ -265,6 +265,7 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 				name
 				target {
 					... on Commit {
+						oid
 						checkSuites(first:%d) {
 							totalCount
 							nodes {
