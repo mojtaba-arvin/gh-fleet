@@ -362,7 +362,7 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 		}
 		item := overviewSuiteRun(suite)
 		repo.Runs = append(repo.Runs, item)
-		if repo.LatestWorkflowRun.ID == 0 || runUpdatedAt(item).After(runUpdatedAt(repo.LatestWorkflowRun)) {
+		if len(repo.Runs) == 1 || runUpdatedAt(item).After(runUpdatedAt(repo.LatestWorkflowRun)) {
 			repo.LatestWorkflowRun = item
 		}
 	}
