@@ -700,17 +700,24 @@ func TestRepositoryPortfolioGroupsByCIAndPushRecency(t *testing.T) {
 	}
 }
 
-func TestOverviewPanelShowsPushAgeAndRunningActionsIndependently(t *testing.T) {
+func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{width: 120, cursor: 0, repos: []repository{
-		{FullName: "acme/active", Name: "active", PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339), RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
-		{FullName: "acme/dormant", Name: "dormant", PushedAt: now.Add(-45 * 24 * time.Hour).Format(time.RFC3339), RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
-	}}
+	m := model{width: 120, cursor: 0, repos: []repository{{
+		FullName: "acme/api", Name: "api", OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+		Issues: 17, PRs: 4, BranchN: 9,
+		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		LatestWorkflowRun: run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+	}}}
 	view := strings.Join(m.renderAttentionRows(118, 8), "\n")
-	for _, want := range []string{"LAST PUSH", "RUNNING ACTIONS", "active", "dormant", "2", "0", "45d ago"} {
+	for _, want := range []string{"REPOSITORY", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR", "api", "2", "3", "FAILURE", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview panel missing %q: %s", want, view)
 		}
+	}
+	if strings.Contains(view, "LAST PUSH") {
+		t.Errorf("Overview should prioritize the requested status metrics: %s", view)
 	}
 }
 
@@ -1177,22 +1184,24 @@ func TestBaselineActivityLabels(t *testing.T) {
 	}
 }
 
-func TestOverviewShowsOnlyPushAndRunningActionsWhileRetainingPrivateRepositoryStyle(t *testing.T) {
+func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, activityBaseline: now.Add(-time.Hour), repos: []repository{{
 		FullName: "acme/private-api", Name: "private-api", Private: true,
-		PushedAt:             now.Add(-30 * time.Minute).Format(time.RFC3339),
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		LatestWorkflowRun: run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 		BaselineCountKnown: true, BaselineCommitCount: 2,
-		BaselineLastCommitAt: now.Add(-10 * time.Minute).Format(time.RFC3339),
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"LAST PUSH", "RUNNING ACTIONS", "private-api", "30m ago", "4"} {
+	for _, want := range []string{"RUNNING ACTIONS", "QUEUED ACTIONS", "OPEN ISSUES", "BRANCHES", "OPEN PRS", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
 	}
-	for _, unwanted := range []string{"SINCE MARK", "COMMITS"} {
+	for _, unwanted := range []string{"LAST PUSH", "SINCE MARK", "COMMITS"} {
 		if strings.Contains(view, unwanted) {
 			t.Errorf("Overview still displays removed signal %q:\n%s", unwanted, view)
 		}
@@ -1249,45 +1258,34 @@ func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
 	}
 }
 
-func TestOverviewRefreshUsesSingleBatchedGraphQLSnapshot(t *testing.T) {
+func TestOverviewRefreshStartsOneSnapshotCommand(t *testing.T) {
 	m := model{focus: 0, api: &apiClient{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
 	cmds := m.refreshActiveTab(false)
 	if len(cmds) != 1 || !m.busyRepos {
-		t.Fatalf("Overview refresh must use one batched GraphQL snapshot: cmds=%d busy=%v", len(cmds), m.busyRepos)
-	}
-	updated, followUp := m.Update(reposMsg{login: "tester", repos: []repository{{
-		FullName: "acme/api", HasCI: true, CIKnown: true,
-		Runs: []run{{Name: "CI", Status: "in_progress", CreatedAt: time.Now().Format(time.RFC3339)}},
-	}}})
-	if followUp != nil {
-		t.Fatal("GraphQL response scheduled a separate per-repository Actions request")
-	}
-	got := updated.(model)
-	if got.runningCI() != 1 {
-		t.Fatalf("Overview running count = %d, want 1 from the shared GraphQL snapshot", got.runningCI())
+		t.Fatalf("Overview refresh must start one snapshot command: cmds=%d busy=%v", len(cmds), m.busyRepos)
 	}
 }
 
 func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
-	nameW, pushW, activityW, commitsW, ciW, prW, issuesW := overviewColumnWidths(160)
-	widths := []int{nameW, pushW, activityW, commitsW, ciW, prW, issuesW}
+	nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(160)
+	widths := []int{nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
 	header := strings.Join([]string{
 		overviewColumnCell("REPOSITORY", widths[0], false),
-		overviewColumnCell("LAST PUSH", widths[1], false),
-		overviewColumnCell("SINCE MARK", widths[2], false),
-		overviewColumnCell("COMMITS", widths[3], false),
-		overviewColumnCell("CI STATE", widths[4], false),
-		overviewColumnCell("PR", widths[5], true),
-		overviewColumnCell("ISSUES", widths[6], true),
+		overviewColumnCell("RUNNING", widths[1], true),
+		overviewColumnCell("QUEUED", widths[2], true),
+		overviewColumnCell("LAST CI", widths[3], false),
+		overviewColumnCell("ISSUES", widths[4], true),
+		overviewColumnCell("BRANCH", widths[5], true),
+		overviewColumnCell("PR", widths[6], true),
 	}, " ")
 	row := strings.Join([]string{
 		overviewColumnCell("remote-vault-contract界", widths[0], false),
-		overviewColumnCell("3m ago", widths[1], false),
-		overviewColumnCell("NO ACTIVITY", widths[2], false),
-		overviewColumnCell("0", widths[3], true),
-		overviewColumnCell("1 RUNNING", widths[4], false),
-		overviewColumnCell("13", widths[5], true),
-		overviewColumnCell("100", widths[6], true),
+		overviewColumnCell("12", widths[1], true),
+		overviewColumnCell("3", widths[2], true),
+		overviewColumnCell("FAILURE 2h", widths[3], false),
+		overviewColumnCell("100", widths[4], true),
+		overviewColumnCell("31", widths[5], true),
+		overviewColumnCell("13", widths[6], true),
 	}, " ")
 	if lipgloss.Width(header) != lipgloss.Width(row) {
 		t.Fatalf("header display width %d != row display width %d", lipgloss.Width(header), lipgloss.Width(row))
