@@ -244,3 +244,56 @@ func TestOverviewSpinnerCyclesAcrossFrames(t *testing.T) {
 		t.Fatalf("spinner frames=%v; want four distinct frames", seen)
 	}
 }
+
+func TestOverviewUpdateStreamsDiscoveryAndSchedulesBoundedBatches(t *testing.T) {
+	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		return overviewResponse(req, http.StatusOK, `{}`, nil), nil
+	})
+	repos := make([]repository, 12)
+	for i := range repos {
+		repos[i] = repository{FullName: fmt.Sprintf("acme/r%02d", i), OverviewPending: true}
+	}
+	m := model{api: client, busyRepos: true}
+	updated, cmd := m.Update(overviewMsg{login: "tester", repos: repos})
+	got := updated.(model)
+	if cmd == nil || !got.overviewLoading || !got.busyRepos {
+		t.Fatalf("discovery update did not keep Overview loading: cmd=%v loading=%v busy=%v", cmd != nil, got.overviewLoading, got.busyRepos)
+	}
+	if got.overviewBatchInFlight != overviewBatchConcurrency || got.overviewBatchTotal != 12 || len(got.overviewPending) != 2 {
+		t.Fatalf("batch scheduler state: in-flight=%d pending=%d total=%d", got.overviewBatchInFlight, len(got.overviewPending), got.overviewBatchTotal)
+	}
+}
+
+func TestOverviewBatchCompletionUpdatesRowsBeforeAllBatchesFinish(t *testing.T) {
+	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		return overviewResponse(req, http.StatusOK, `{}`, nil), nil
+	})
+	requested := make([]repository, 5)
+	for i := range requested {
+		requested[i] = repository{FullName: fmt.Sprintf("acme/r%02d", i), OverviewPending: true}
+	}
+	m := model{
+		api: client, repos: append([]repository(nil), requested...), busyRepos: true,
+		overviewPending: make([]repository, 7), overviewBatchInFlight: 1,
+		overviewBatchSize: 5, overviewBatchTotal: 12, overviewLoading: true,
+	}
+	for i := range m.overviewPending {
+		m.overviewPending[i] = repository{FullName: fmt.Sprintf("acme/p%02d", i), OverviewPending: true}
+	}
+	completed := make([]repository, len(requested))
+	for i, repo := range requested {
+		detail := &overviewRepoDetail{}
+		detail.Default = nil
+		completed[i] = applyOverviewDetail(repo, detail, time.Now())
+	}
+	updated, cmd := m.Update(overviewBatchMsg{requested: requested, repos: completed})
+	got := updated.(model)
+	if cmd == nil || !got.repos[0].OverviewCountsKnown || got.repos[0].OverviewPending {
+		t.Fatalf("first batch was not applied while later repositories remained: cmd=%v repo=%+v", cmd != nil, got.repos[0])
+	}
+	if !got.overviewLoading || !got.busyRepos || got.overviewBatchDone != 5 {
+		t.Fatalf("progress state after first batch: loading=%v busy=%v done=%d", got.overviewLoading, got.busyRepos, got.overviewBatchDone)
+	}
+}
