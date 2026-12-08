@@ -135,6 +135,10 @@ type repository struct {
 	OverviewPending            bool                 `json:"-"`
 	OverviewCountsFetchedAt    time.Time            `json:"overview_counts_fetched_at,omitempty"`
 	OverviewCountsError        string               `json:"overview_counts_error,omitempty"`
+	OverviewLatestCheck         run                  `json:"overview_latest_check"`
+	OverviewLatestCheckKnown    bool                 `json:"overview_latest_check_known"`
+	OverviewLatestCheckFetchedAt time.Time           `json:"overview_latest_check_fetched_at,omitempty"`
+	OverviewLatestCheckError    string               `json:"overview_latest_check_error,omitempty"`
 	QueuedWorkflowCount        int                  `json:"queued_workflow_count"`
 	QueuedWorkflowCountKnown   bool                 `json:"queued_workflow_count_known"`
 	QueuedWorkflowFetchedAt    time.Time            `json:"queued_workflow_fetched_at,omitempty"`
@@ -2912,7 +2916,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "prs":
 			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		}
-		if !known {
+		if !known && !repo.OverviewPending {
 			// Older cache snapshots already contain these GraphQL counts.
 			if metric == "issues" || metric == "branches" || metric == "prs" {
 				known = !repo.Fetched.IsZero()
@@ -3115,7 +3119,8 @@ func overviewIsSpinner(value string) bool {
 func overviewRowMetrics(repo repository, now time.Time, frame int) (running, queued, latest, issues, branches, prs string) {
 	running = overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
 	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
-	latest = latestWorkflowCompactLabel(&repo, now)
+	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
+	latest = latestWorkflowCompactLabel(&latestRepo, now)
 	issues = overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
 	branches = overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
 	prs = overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
@@ -3151,6 +3156,30 @@ func overviewBranchStyle(value int, known bool) lipgloss.Style {
 		return badStyle
 	}
 	return bodyStyle
+}
+
+func overviewLatestCheckStyle(repo repository) lipgloss.Style {
+	if !repo.OverviewLatestCheckKnown {
+		return mutedStyle
+	}
+	item := repo.OverviewLatestCheck
+	if item.Status == "completed" {
+		switch item.Conclusion {
+		case "success":
+			return goodStyle
+		case "failure", "startup_failure", "timed_out", "action_required":
+			return badStyle
+		case "cancelled":
+			return mutedStyle
+		}
+	}
+	if item.Status == "in_progress" {
+		return runningCountStyle
+	}
+	if item.Status == "queued" {
+		return queuedCountStyle
+	}
+	return mutedStyle
 }
 
 func latestWorkflowLabel(repo *repository, now time.Time) string {
@@ -3284,7 +3313,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 				}
 				line := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(push) +
 					" " + mutedStyle.Render("│") + " " + overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) +
-					" " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) + " " + latestWorkflowStyle(repo).Render("CI:"+latest) +
+					" " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) + " " + overviewLatestCheckStyle(repo).Render("CI:"+latest) +
 					" " + overviewIssueStyle(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("PR:"+prs)
 				if i == m.cursor {
 					line = selectedRow(line, w)
@@ -3318,7 +3347,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			}
 			first := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render("  "+push)
 			second := overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) + " " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) +
-				" " + latestWorkflowStyle(repo).Render("CI:"+latest) +
+				" " + overviewLatestCheckStyle(repo).Render("CI:"+latest) +
 				" " + overviewIssueStyle(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("PR:"+prs)
 			if i == m.cursor {
 				first = selectedRow(first, w)
