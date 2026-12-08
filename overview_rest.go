@@ -404,7 +404,6 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 	return repo
 }
 
-
 func overviewCheckSuitesOverflow(detail *overviewRepoDetail) bool {
 	return detail != nil &&
 		detail.Default != nil &&

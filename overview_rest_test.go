@@ -389,7 +389,6 @@ func TestPendingOverviewRowsUseStaticOrAnimatedPlaceholdersAsConfigured(t *testi
 	}
 }
 
-
 func TestOverviewActionsFallbackFailureIsMarkedAsAnActualError(t *testing.T) {
 	got := markOverviewActionsFallbackError(repository{}, fmt.Errorf("HTTP 403: Actions access denied"))
 	if got.RunningWorkflowCountKnown || got.QueuedWorkflowCountKnown || got.OverviewLatestCheckKnown {
