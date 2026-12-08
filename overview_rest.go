@@ -532,10 +532,7 @@ func (c *apiClient) fetchOverviewWorkflowCounts(ctx context.Context, fullName st
 }
 
 func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.Time) repository {
-	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
-	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
-	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
-	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+
 	return repo
 }
 
