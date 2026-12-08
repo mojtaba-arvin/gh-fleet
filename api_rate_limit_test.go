@@ -110,3 +110,43 @@ func TestPersistentRequestCountRejectsCorruptOrNegativeState(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestPausesAfterSecondaryRateLimitWithoutRetryAfter(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("X-RateLimit-Remaining", "4999")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"You have exceeded a secondary rate limit."}`))
+	}))
+	defer server.Close()
+
+	client := &apiClient{token: "test", http: server.Client(), etags: map[string]string{}}
+	resp, err := client.request(context.Background(), http.MethodGet, server.URL, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	_, err = client.request(context.Background(), http.MethodGet, server.URL+"/second", nil, "")
+	if err == nil || !strings.Contains(err.Error(), "rate limit reached") {
+		t.Fatalf("second request error=%v; want secondary-rate-limit cooldown", err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("server received %d requests, want exactly one", calls.Load())
+	}
+}
+
+func TestParseRetryAfterAcceptsSecondsAndHTTPDate(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	if got := parseRetryAfter("45", now); !got.Equal(now.Add(45*time.Second)) {
+		t.Fatalf("seconds Retry-After=%v, want %v", got, now.Add(45*time.Second))
+	}
+	date := now.Add(2 * time.Minute).Format(http.TimeFormat)
+	if got := parseRetryAfter(date, now); !got.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("date Retry-After=%v, want %v", got, now.Add(2*time.Minute))
+	}
+	if got := parseRetryAfter("invalid", now); !got.IsZero() {
+		t.Fatalf("invalid Retry-After=%v, want zero", got)
+	}
+}
