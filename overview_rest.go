@@ -337,8 +337,8 @@ func (c *apiClient) fetchOverviewStatusCount(ctx context.Context, fullName, stat
 			c.deleteETag(key)
 			resp, err = c.request(ctx, http.MethodGet, endpoint, nil, "")
 			if err != nil {
-			return 0, time.Time{}, err
-		}
+				return 0, time.Time{}, err
+			}
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			err = responseError(resp)
