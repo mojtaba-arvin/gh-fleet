@@ -1378,11 +1378,11 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 func TestOverviewWideRowsUseLabeledCountsAndVerticalSeparators(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, cursor: 0, repos: []repository{{
-		FullName: "acme/api", Name: "api", PushedAt: now.Add(-37*time.Minute).Format(time.RFC3339),
+		FullName: "acme/api", Name: "api", PushedAt: now.Add(-37 * time.Minute).Format(time.RFC3339),
 		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 16, BranchN: 37, PRs: 0,
 		RunningWorkflowCount: 8, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		LatestWorkflowRun: run{Status: "queued", UpdatedAt: now.Add(-37*time.Minute).Format(time.RFC3339)},
+		LatestWorkflowRun:      run{Status: "queued", UpdatedAt: now.Add(-37*time.Minute).Format(time.RFC3339)},
 		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 	}}}
 	view := strings.Join(m.renderAttentionRows(120, 4), "\n")
