@@ -8,7 +8,7 @@ gh-fleet must remain useful during slow or partially unavailable GitHub APIs wit
 
 ### Repository discovery and metadata
 
-- Overview discovery returns up to 100 repositories, push timestamps, default branch names, and actual YAML workflow files under `.github/workflows`.
+- Overview discovery returns up to 50 repositories per GraphQL page, push timestamps, default branch names, and actual YAML workflow files under `.github/workflows`.
 - Overview metadata and scalar open issue / PR / branch totals are enriched in GraphQL batches of up to 25 repositories; only one batch is in flight.
 - The Repositories, CI queue, and In Flight / Waiting views use a separate metadata-only GraphQL query with pages of 25 repositories. That query contains no CheckSuite or workflow-run fields.
 - After metadata is loaded, one separate cross-branch CI snapshot query is built only for repositories admitted by the adaptive scheduler. It samples the default branch and at most ten branch refs, with two recent commits and two suites per commit.
