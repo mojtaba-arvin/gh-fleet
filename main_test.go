@@ -1424,8 +1424,14 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	if got := overviewCountLabel(0, false, time.Time{}, "permission denied", now); got != "ERR" {
 		t.Fatalf("unavailable count = %q, want ERR", got)
 	}
-	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "0" {
-		t.Fatalf("stale known zero = %q, want 0", got)
+	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "ERR" {
+		t.Fatalf("failed refresh = %q, want ERR", got)
+	}
+	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "", now); got != "?" {
+		t.Fatalf("stale known zero = %q, want ?", got)
+	}
+	if got := overviewCountLabel(0, true, now, "", now); got != "0" {
+		t.Fatalf("fresh known zero = %q, want 0", got)
 	}
 	if got := overviewWorkflowCountLabel(0, true, now, "", now); got != "-" {
 		t.Fatalf("known zero workflow count = %q, want -", got)
