@@ -2354,11 +2354,14 @@ const staleRunningRunAfter = 2 * time.Hour
 // isCurrentRunning excludes old in_progress records that can linger in a warm cache
 // or remain stuck in GitHub; they must not inflate live running counters.
 func isCurrentRunning(item run, now time.Time) bool {
-	if item.Status != "in_progress" {
+	if item.Status != "in_progress" || item.StartedAt == "" {
 		return false
 	}
-	updated := runUpdatedAt(item)
-	return updated.IsZero() || now.Sub(updated) <= staleRunningRunAfter
+	started := parseTime(item.StartedAt)
+	if started.IsZero() || started.After(now) {
+		return false
+	}
+	return now.Sub(started) <= staleRunningRunAfter
 }
 func runPriority(r run) int {
 	if r.Status == "in_progress" {
@@ -2879,15 +2882,12 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 		case "queued":
 			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
 		}
-		if !known {
+		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 			incomplete++
 			continue
 		}
 		if value > 0 {
 			total++
-		}
-		if errText != "" || fetched.IsZero() || now.Sub(fetched) > allRefreshInterval {
-			incomplete++
 		}
 	}
 	return total, incomplete
@@ -3008,10 +3008,16 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 }
 
 func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
-	if known && value == 0 {
+	if errText != "" {
+		return "ERR"
+	}
+	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+		return "?"
+	}
+	if value == 0 {
 		return "-"
 	}
-	return overviewCountLabel(value, known, fetched, errText, now)
+	return strconv.Itoa(value)
 }
 
 func overviewWorkflowDisplay(value, label string, style lipgloss.Style) string {
