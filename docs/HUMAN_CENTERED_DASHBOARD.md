@@ -88,7 +88,20 @@ The latest CI cell shows the latest workflow's actual status or conclusion and i
 
 The Overview uses one lightweight GraphQL query per page of up to 100 repositories to obtain repository identity and scalar totals for open issues, open PRs, and branches. It does not fetch PR lists, branch lists, commit histories, or CheckSuite samples.
 
-GitHub Actions has no cross-repository workflow-run endpoint. Fetch repository-wide `in_progress` and `queued` status counts independently for each repository using the Actions runs endpoint's exact `total_count` with a one-run sample. Do not infer repository-wide counts from the bounded default-branch check-suite sample. A failure in one status query must not erase a successful result for the other status; display the failed metric as `ERR`, never as zero. Keep Actions request concurrency bounded and preserve exact error context for diagnosis.
+GitHub Actions has no cross-repository workflow-run endpoint, so per-repository status counts are expensive and must be scheduled selectively. The Overview discovery query identifies actual `.yml` / `.yaml` files in `.github/workflows`; repositories without workflow files are resolved to zero without calling the Actions API. For repositories with CI, the scheduler uses the following adaptive policy:
+
+- A changed push is eligible immediately.
+- Repositories with a known running or queued workflow are probed no more than once per minute.
+- A recent completed CI run is rechecked no more than every 15 minutes.
+- A repository pushed within three days is rechecked every five minutes; within 14 days, every hour.
+- A repository with no push for more than 14 days and no recent CI activity is checked at most weekly.
+- The first probe for a repository with known workflows is performed once; subsequent probes follow the activity tiers above.
+
+A single Overview refresh can probe at most ten repositories for Actions counts (two exact `total_count` requests per repository). The default-branch CheckSuite sample is requested only for those same eligible repositories and is capped at five suites. A repository that is dormant or beyond the per-refresh budget retains its last successful CI snapshot and freshness timestamp; it is not represented as a new zero.
+
+GraphQL enrichment batches contain up to 25 repositories and run one at a time. The shared HTTP client allows at most four concurrent requests and spaces request starts by at least 100 ms. It observes GraphQL's remaining quota and stops before the final 100 points. Primary and secondary rate limits honor reset / `Retry-After`; secondary limits without a retry hint use exponential cooldown. Transport failures and upstream 5xx responses open a circuit breaker. Requests are not automatically retried: retries during a quota or upstream incident amplify load.
+
+A failed discovery or batch stops the remaining Overview queue. The last successful cached values remain visible with a source-level error/freshness indicator. There is deliberately no REST fan-out fallback: replacing one failed GraphQL request with several requests per repository makes rate-limit incidents worse.
 
 The main table is an inventory of current delivery state. Detailed PR review context, branch names, full workflow queues, and logs remain in their dedicated views and load only when requested. Optional agent telemetry is shown only when configured; GitHub workflow actors are not treated as coding agents.
 
