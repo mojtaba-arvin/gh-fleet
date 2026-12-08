@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -531,16 +532,26 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		resp.Body.Close()
 		return nil, err
 	}
-	var result overviewBatchResponse
-	err = json.NewDecoder(resp.Body).Decode(&result)
+	responseBody, readErr := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if err != nil {
+	if readErr != nil {
+		return nil, fmt.Errorf("read Overview GraphQL batch: %w", readErr)
+	}
+	var result overviewBatchResponse
+	if err := json.Unmarshal(responseBody, &result); err != nil {
 		return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err)
 	}
-	var graphQLError string
+	var budget struct {
+		Data struct {
+			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(responseBody, &budget); err == nil {
+		c.observeGraphQLRateLimit(budget.Data.RateLimit)
+	}
 	if len(result.Errors) > 0 {
-		graphQLError = result.Errors[0].Message
-		return nil, fmt.Errorf("Overview GraphQL batch: %s", graphQLError)
+		c.pauseForGraphQLFailure(result.Errors[0].Message)
+		return nil, fmt.Errorf("Overview GraphQL batch: %s", result.Errors[0].Message)
 	}
 	now := time.Now()
 	updated := make([]repository, 0, len(requested))
