@@ -1347,10 +1347,10 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 	}}}
 	rows := m.renderAttentionRows(38, 6)
-	view := strings.Join(rows, "\\n")
+	view := strings.Join(rows, "\n")
 	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "R:2", "Q:3", "CI:FAIL", "I:17", "B:9", "PR:4"} {
 		if !strings.Contains(view, want) {
-			t.Errorf("compact Overview missing %q:\\n%s", want, view)
+			t.Errorf("compact Overview missing %q:\n%s", want, view)
 		}
 	}
 	for i, row := range rows {
