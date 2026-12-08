@@ -866,7 +866,11 @@ type repoResponse struct {
 	Errors []graphQLError `json:"errors"`
 }
 
-func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (string, []repository, error) {
+func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, previous []repository) (string, []repository, error) {
+	old := make(map[string]repository, len(previous))
+	for _, repo := range previous {
+		old[repo.FullName] = repo
+	}
 	var all []repository
 	var login, after string
 	for {
@@ -877,18 +881,18 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 		payload, _ := json.Marshal(map[string]any{"query": repoQuery, "variables": map[string]any{"after": nullable(after), "baseline": baselineValue, "hasBaseline": !baseline.IsZero()}})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 		if err != nil {
-			return login, nil, err
+			return login, all, err
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			err = responseError(resp)
 			resp.Body.Close()
-			return login, nil, err
+			return login, all, err
 		}
 		var result repoResponse
 		err = json.NewDecoder(resp.Body).Decode(&result)
 		resp.Body.Close()
 		if err != nil {
-			return login, nil, fmt.Errorf("decode repository snapshot: %w", err)
+			return login, all, fmt.Errorf("decode repository snapshot: %w", err)
 		}
 		c.observeGraphQLRateLimit(result.Data.RateLimit)
 		for _, graphErr := range result.Errors {
@@ -896,12 +900,17 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 		}
 		historyErrors, historyErr := repositoryHistoryErrors(result.Errors)
 		if historyErr != nil {
-			return login, nil, historyErr
+			return login, all, historyErr
 		}
 		login = result.Data.Viewer.Login
 		for nodeIndex, n := range result.Data.Viewer.Repositories.Nodes {
-			ciFetchedAt := time.Now()
-			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: ciFetchedAt, CIKnown: true, CIFetchedAt: ciFetchedAt}
+			now := time.Now()
+			r := repository{
+				FullName: n.NameWithOwner, GraphQLID: n.ID, Name: n.Name, URL: n.URL,
+				Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks,
+				PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total,
+				BranchN: n.Refs.Total, BranchesFetched: now, CIKnown: true,
+			}
 			for _, entry := range n.WorkflowFiles.Entries {
 				name := strings.ToLower(entry.Name)
 				if entry.Type == "blob" && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
@@ -917,8 +926,6 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 					r.BaselineError = "no default branch"
 				default:
 					if len(n.Refs.Nodes) == 0 && n.Default.Target.History != nil {
-						// Compatibility fallback for a repository whose branch-ref
-						// connection is empty in a partial GraphQL response.
 						r.BaselineCountKnown = true
 						r.BaselineCommitCount = n.Default.Target.History.Total
 						if len(n.Default.Target.History.Nodes) > 0 {
@@ -954,62 +961,6 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 			if n.Default != nil {
 				r.Default = n.Default.Name
 			}
-			seenRunIDs := make(map[int64]bool)
-			appendSuite := func(branchName string, suite graphQLCheckSuite) {
-				if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 || seenRunIDs[suite.WorkflowRun.DatabaseID] {
-					return
-				}
-				seenRunIDs[suite.WorkflowRun.DatabaseID] = true
-				r.HasCI = true
-				status := strings.ToLower(suite.Status)
-				if status == "queued" || status == "requested" || status == "pending" {
-					status = "queued"
-				}
-				createdAt := suite.WorkflowRun.CreatedAt
-				if createdAt == "" {
-					createdAt = suite.CreatedAt
-				}
-				updatedAt := suite.WorkflowRun.UpdatedAt
-				if updatedAt == "" {
-					updatedAt = suite.UpdatedAt
-				}
-				title := suite.WorkflowRun.DisplayTitle
-				if title == "" {
-					title = suite.App.Name
-				}
-				r.Runs = append(r.Runs, run{
-					ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title, Branch: branchName,
-					Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
-					Status: status, Conclusion: strings.ToLower(suite.Conclusion),
-					CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
-					URL: suite.WorkflowRun.URL,
-					Actor: struct {
-						Login string `json:"login"`
-					}{Login: suite.Creator.Login},
-				})
-			}
-			if n.Default != nil {
-				if n.Default.Target.CheckSuites.Total > len(n.Default.Target.CheckSuites.Nodes) {
-					r.CIRunsTruncated = true
-				}
-				for _, suite := range n.Default.Target.CheckSuites.Nodes {
-					appendSuite(n.Default.Name, suite)
-				}
-			}
-			for _, ref := range n.Refs.Nodes {
-				for _, commit := range ref.Target.RecentHistory.Nodes {
-					if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
-						r.CIRunsTruncated = true
-					}
-					for _, suite := range commit.CheckSuites.Nodes {
-						appendSuite(ref.Name, suite)
-					}
-				}
-			}
-			r.CIRunsTruncated = r.CIRunsTruncated || n.Refs.Page.HasNext
-			if len(r.Runs) > 0 {
-				r.Fetched = ciFetchedAt
-			}
 			r.PRsTruncated = n.PRs.Page.HasNext
 			for _, p := range n.PRs.Nodes {
 				pr := pullRequestSummary{
@@ -1036,18 +987,56 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 				r.PullRequests = append(r.PullRequests, pr)
 			}
 			for _, b := range n.Refs.Nodes {
-				br := branch{Name: b.Name, SHA: b.Target.OID, Date: b.Target.Date, Msg: b.Target.Message}
-				r.Branches = append(r.Branches, br)
+				r.Branches = append(r.Branches, branch{Name: b.Name, SHA: b.Target.OID, Date: b.Target.Date, Msg: b.Target.Message})
+			}
+			if previousRepo, ok := old[r.FullName]; ok {
+				r = mergeRepositorySnapshot(r, previousRepo)
 			}
 			all = append(all, r)
 		}
 		page := result.Data.Viewer.Repositories.Page
+		if c.requestPaused() {
+			return login, all, fmt.Errorf("repository snapshot stopped at GraphQL quota reserve or API cooldown")
+		}
 		if !page.HasNext {
 			break
+		}
+		if page.End == "" || page.End == after {
+			return login, all, fmt.Errorf("repository pagination did not advance")
 		}
 		after = page.End
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
+
+	now := time.Now()
+	var candidates []repository
+	for i := range all {
+		if all[i].CIKnown && !all[i].HasCI {
+			all[i] = applyOverviewNoCI(all[i], now)
+			all[i].CIFetchedAt = now
+			all[i].Fetched = now
+			all[i].Runs = nil
+			continue
+		}
+		if shouldRefreshOverviewActions(all[i], now) && c.reserveOverviewActionsProbe() {
+			all[i].OverviewActionsProbe = true
+			candidates = append(candidates, all[i])
+		}
+	}
+	if len(candidates) > 0 {
+		updated, err := c.fetchRepositoryCISnapshot(ctx, candidates)
+		for _, item := range updated {
+			for i := range all {
+				if all[i].FullName == item.FullName {
+					all[i] = item
+					break
+				}
+			}
+		}
+		if err != nil {
+			return login, all, err
+		}
+	}
 	return login, all, nil
 }
 
