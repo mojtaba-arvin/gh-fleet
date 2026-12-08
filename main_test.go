@@ -1415,7 +1415,6 @@ func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
 	}
 }
 
-
 func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
 	now := time.Now().UTC()
 	repos := make([]repository, 3)
@@ -1425,7 +1424,7 @@ func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
 			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: i + 1, PRs: i + 2, BranchN: i + 3,
 			RunningWorkflowCount: i, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 			QueuedWorkflowCount: i + 1, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-			LatestWorkflowRun: run{ID: int64(i + 1), Status: "completed", Conclusion: "success", UpdatedAt: now.Format(time.RFC3339)},
+			LatestWorkflowRun:      run{ID: int64(i + 1), Status: "completed", Conclusion: "success", UpdatedAt: now.Format(time.RFC3339)},
 			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 		}
 	}
