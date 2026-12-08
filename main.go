@@ -1827,7 +1827,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.repos[i].OverviewCountsError = msg.err.Error()
 				m.repos[i].RunningWorkflowError = msg.err.Error()
 				m.repos[i].QueuedWorkflowError = msg.err.Error()
-				m.repos[i].LatestWorkflowRunError = msg.err.Error()
+				m.repos[i].OverviewLatestCheckError = msg.err.Error()
 			}
 			saveCache(m)
 		} else {
@@ -1862,7 +1862,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					repo.OverviewCountsError = msg.err.Error()
 					repo.RunningWorkflowError = msg.err.Error()
 					repo.QueuedWorkflowError = msg.err.Error()
-					repo.LatestWorkflowRunError = msg.err.Error()
+					repo.OverviewLatestCheckError = msg.err.Error()
 				}
 			}
 		} else {
