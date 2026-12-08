@@ -2985,7 +2985,7 @@ func (m model) renderOverviewSummary() string {
 	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
 	line := strings.Join([]string{
 		titleStyle.Render("REPO") + " " + numberStyle.Render(strconv.Itoa(len(m.repos))),
-		runningCountStyle.Render("HEAD") + " " + runningCountStyle.Render(overviewActiveRepoLabel(runningRepos, runningPartial)+"/"+overviewActiveRepoLabel(queuedRepos, queuedPartial)),
+		runningCountStyle.Render("HEAD R/Q") + " " + runningCountStyle.Render(overviewActiveRepoLabel(runningRepos, runningPartial)+"/"+overviewActiveRepoLabel(queuedRepos, queuedPartial)),
 		titleStyle.Render("ISS") + " " + overviewTotalLabel(issues, issuesPartial),
 		titleStyle.Render("BR") + " " + overviewTotalLabel(branches, branchesPartial),
 		titleStyle.Render("PR") + " " + overviewTotalLabel(prs, prsPartial),
@@ -3045,7 +3045,7 @@ func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) st
 }
 
 func overviewColumnWidths(w int) (nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW int) {
-	pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW = 10, 10, 10, 16, 6, 6, 5
+	pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW = 7, 4, 4, 9, 4, 4, 4
 	fixed := pushW + runningW + queuedW + latestW + issuesW + branchesW + prsW + 21
 	nameW = max(10, w-fixed)
 	return
@@ -3092,7 +3092,7 @@ func overviewWorkflowDisplay(value, label string, style lipgloss.Style) string {
 	if value == "-" {
 		return mutedStyle.Render("-")
 	}
-	return style.Render(value + " " + label)
+	return style.Render(value)
 }
 
 func overviewWorkflowCompactDisplay(value, prefix string, style lipgloss.Style) string {
