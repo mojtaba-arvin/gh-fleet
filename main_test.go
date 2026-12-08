@@ -1369,7 +1369,7 @@ func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) 
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
 	}}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"RUNNING ACTIONS 3", "QUEUED ACTIONS ≥0", "OPEN ISSUES 5", "BRANCHES 7", "OPEN PRS 2"} {
+	for _, want := range []string{"RUNNING ACTIONS 3", "QUEUED ACTIONS ?", "OPEN ISSUES 5", "BRANCHES 7", "OPEN PRS 2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
