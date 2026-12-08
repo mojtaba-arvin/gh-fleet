@@ -1115,7 +1115,6 @@ type model struct {
 	templateDraft             string
 	configPath                string
 	attentionCursor           int
-	overviewPane              int // 0: repository health, 1: in flight / waiting
 	inFlightCursor            int
 	prCursor                  int
 	commitScroll              int
@@ -1514,7 +1513,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Code == tea.KeyRightShift && !msg.IsRepeat {
-			if m.focus == 0 && m.overviewPane == 0 && m.rightShiftSupported {
+			if m.focus == 0 && m.rightShiftSupported {
 				m.copySelectedRepository()
 			}
 			return m, nil
@@ -1544,7 +1543,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastErr = "No request sent. Press Space in the active tab to refresh."
 			return m, nil
 		}
-		if msg.String() == "c" && m.focus == 0 && m.overviewPane == 0 {
+		if msg.String() == "c" && m.focus == 0 {
 			m.copySelectedRepository()
 			return m, nil
 		}
@@ -1620,7 +1619,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.String() == "t" {
-			if m.focus == 0 && m.overviewPane == 0 {
+			if m.focus == 0 {
 				m.templateEditing = true
 				m.templateDraft = ""
 				m.lastErr = ""
@@ -1660,11 +1659,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 			switch m.focus {
 			case 0:
-				if m.overviewPane == 1 {
-					if item := m.selectedInFlight(); item != nil && item.URL != "" {
-						_ = openURL(item.URL)
-					}
-				} else if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
+				if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
 					_ = openURL(repo.URL)
 				}
 			case 1:
@@ -1695,11 +1690,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "o":
 			switch m.focus {
 			case 0:
-				if m.overviewPane == 1 {
-					if item := m.selectedInFlight(); item != nil && item.URL != "" {
-						_ = openURL(item.URL)
-					}
-				} else if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
+				if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
 					_ = openURL(repo.URL)
 				}
 			case 1:
@@ -1737,12 +1728,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "home", "g":
 			switch m.focus {
 			case 0:
-				switch m.overviewPane {
-				case 1:
-					m.inFlightCursor = 0
-				default:
-					m.cursor = 0
-				}
+				m.cursor = 0
 			case 1:
 				if m.detail {
 					m.prCursor = 0
@@ -1757,12 +1743,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "end", "G":
 			switch m.focus {
 			case 0:
-				switch m.overviewPane {
-				case 1:
-					m.inFlightCursor = max(0, len(m.inFlightItems())-1)
-				default:
-					m.cursor = max(0, len(m.visibleRepos())-1)
-				}
+				m.cursor = max(0, len(m.visibleRepos())-1)
 			case 1:
 				if m.detail {
 					if r := m.selectedRepo(); r != nil {
@@ -3075,7 +3056,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 				" " + numberStyle.Render("I:"+issues) +
 				" " + branchDataStyle.Render("B:"+branches) +
 				" " + numberStyle.Render("PR:"+prs)
-			if i == m.cursor && m.overviewPane == 0 {
+			if i == m.cursor {
 				first = selectedRow(first, w)
 				second = selectedRow(second, w)
 			}
@@ -3123,7 +3104,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			numberStyle.Render(lineCells[4]) + " " +
 			branchDataStyle.Render(lineCells[5]) + " " +
 			numberStyle.Render(lineCells[6])
-		if i == m.cursor && m.overviewPane == 0 {
+		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
 		rows = append(rows, fit(line, w))
