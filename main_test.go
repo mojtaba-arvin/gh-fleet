@@ -905,8 +905,8 @@ func TestOverviewInventoryShowsRepositoriesRegardlessOfPushAge(t *testing.T) {
 			t.Errorf("repository health omitted %s:\n%s", repos[i].FullName, view)
 		}
 	}
-	if !strings.Contains(view, activeStyle.Render("acme/repo-0")) {
-		t.Fatalf("CI-idle repository name was not highlighted yellow:\n%s", view)
+	if !strings.Contains(view, titleStyle.Render("acme/repo-0")) {
+		t.Fatalf("Overview repository name should not imply an unrequested push-age state:\n%s", view)
 	}
 }
 
