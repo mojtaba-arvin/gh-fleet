@@ -1299,14 +1299,16 @@ func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
 func TestOverviewRowsSortByLastPushNotCISeverity(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{focus: 0, repos: []repository{
-		{FullName: "acme/older", PushedAt: now.Add(-48*time.Hour).Format(time.RFC3339), LatestWorkflowRunKnown: true, LatestWorkflowRun: run{Status: "completed", Conclusion: "failure"}},
+		{FullName: "acme/older", PushedAt: now.Add(-48 * time.Hour).Format(time.RFC3339), LatestWorkflowRunKnown: true, LatestWorkflowRun: run{Status: "completed", Conclusion: "failure"}},
 		{FullName: "acme/newest", PushedAt: now.Add(-time.Hour).Format(time.RFC3339), LatestWorkflowRunKnown: true, LatestWorkflowRun: run{Status: "completed", Conclusion: "success"}},
 		{FullName: "acme/unknown"},
 	}}
 	got := m.visibleRepos()
 	if len(got) != 3 || got[0].FullName != "acme/newest" || got[1].FullName != "acme/older" || got[2].FullName != "acme/unknown" {
 		gotNames := make([]string, 0, len(got))
-		for _, repo := range got { gotNames = append(gotNames, repo.FullName) }
+		for _, repo := range got {
+			gotNames = append(gotNames, repo.FullName)
+		}
 		t.Fatalf("Overview sort order = %v, want newest push, older push, missing timestamp", gotNames)
 	}
 }
