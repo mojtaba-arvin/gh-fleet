@@ -33,7 +33,7 @@ func TestDefaultDashboardRendersRepositoryHealthAndCIState(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · HEAD CI", "R 0", "Q 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "REPOS · ALL-BRANCH RUNS · HEAD CI", "R-REPOS 0", "Q-REPOS ?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -60,7 +60,7 @@ func TestNarrowDashboardShowsOperatorAttentionAndReviewQueue(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOS · HEAD CI"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting", "REPOS · ALL-BRANCH RUNS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("narrow operator dashboard does not contain %q:\n%s", want, view)
 		}
@@ -508,7 +508,7 @@ func TestOverviewDefaultsToRepositoryAndWorkflowQueues(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOS · HEAD CI", "R 0", "Q 0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOS · ALL-BRANCH RUNS · HEAD CI", "R-REPOS ?", "Q-REPOS ?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -561,7 +561,7 @@ func TestOverviewResponsiveLayoutAtEightyColumns(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 80, height: 24, lastRepos: now, repos: []repository{{FullName: "acme/api", Name: "api"}}}
 	view := m.viewContent()
-	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOS · HEAD CI"} {
+	for _, want := range []string{"Overview", "Repositories", "CI queue", "REPOS · ALL-BRANCH RUNS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("80-column overview missing %q:\n%s", want, view)
 		}
@@ -622,7 +622,7 @@ func TestRepositoryDetailShowsSelectablePullRequests(t *testing.T) {
 func TestCompactOverviewKeepsGitHubStateWithoutExternalSourceNag(t *testing.T) {
 	m := model{width: 40, height: 14, focus: 0}
 	view := m.viewContent()
-	for _, want := range []string{"R0", "REPOS · HEAD CI"} {
+	for _, want := range []string{"R0", "REPOS · ALL-BRANCH RUNS · HEAD CI"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("40-column overview missing %q:\n%s", want, view)
 		}
@@ -1200,7 +1200,7 @@ func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle
 		BaselineCountKnown: true, BaselineCommitCount: 2,
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"REPO", "R 1", "Q 1", "ISS", "BR", "PR", "private-api", "OK", "17", "9", "4"} {
+	for _, want := range []string{"REPO", "R-REPOS 1", "Q-REPOS 1", "R", "Q", "ISS", "BR", "PR", "private-api", "OK", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
@@ -1400,22 +1400,57 @@ func TestOverviewWideRowsUseLabeledCountsAndVerticalSeparators(t *testing.T) {
 	}
 }
 
-func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) {
+func TestOverviewSummaryDistinguishesActiveRepositoriesFromRunCounts(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{width: 120, repos: []repository{{
-		FullName:            "acme/api",
-		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
-		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
-		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
-	}}}
+	m := model{width: 160, repos: []repository{
+		{
+			FullName:            "acme/agent-native",
+			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
+			RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName:             "acme/marketplace",
+			RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName:             "acme/ios",
+			RunningWorkflowCount: 1, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName:             "acme/gateway",
+			RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		},
+		{
+			FullName:             "acme/remote-vault",
+			RunningWorkflowError: "HTTP 403", QueuedWorkflowError: "HTTP 403",
+		},
+	}}
 	summary := m.renderOverviewSummary()
-	for _, want := range []string{"REPO 1", "R 1", "Q 0", "ISS 5", "BR 7", "PR 2"} {
+	for _, want := range []string{"REPO 5", "R-REPOS ≥4", "Q-REPOS ≥2", "ISS ≥5", "BR ≥7", "PR ≥2"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("Overview summary missing %q: %s", want, summary)
 		}
 	}
 }
 
+func TestOverviewActiveRepoTotalCountsRepositoriesNotRuns(t *testing.T) {
+	now := time.Now().UTC()
+	repos := []repository{
+		{RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowCount: 1, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
+		{RunningWorkflowError: "HTTP 403"},
+	}
+	total, incomplete := overviewActiveRepoTotal(repos, "running", now)
+	if total != 4 || incomplete != 1 {
+		t.Fatalf("active repo total = %d, incomplete repos = %d; want 4 and 1", total, incomplete)
+	}
+}
 func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	now := time.Now().UTC()
 	if got := overviewCountLabel(0, false, time.Time{}, "", now); got != "?" {
@@ -1446,6 +1481,12 @@ func TestOverviewSemanticColors(t *testing.T) {
 	}
 	if got := colorOf(queuedCountStyle); got != fmt.Sprint(purple) {
 		t.Errorf("QUEUED color = %q, want purple %q", got, purple)
+	}
+	if got := colorOf(overviewWorkflowValueStyle("ERR", runningCountStyle)); got != fmt.Sprint(red) {
+		t.Errorf("workflow error color = %q, want red %q", got, red)
+	}
+	if got := colorOf(overviewWorkflowValueStyle("?", runningCountStyle)); got != fmt.Sprint(muted) {
+		t.Errorf("unknown workflow count color = %q, want muted %q", got, muted)
 	}
 	for _, tc := range []struct {
 		age  time.Duration
@@ -1552,7 +1593,7 @@ func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
 	}
 	m := model{width: 80, height: 14, repos: repos}
 	view := m.viewContent()
-	for _, want := range []string{"REPOS · HEAD CI", "REPO", "CI R/Q", "ISS", "BR", "PR", "api-0", "api-1", "api-2"} {
+	for _, want := range []string{"REPOS · ALL-BRANCH RUNS · HEAD CI", "REPO", "CI R/Q", "ISS", "BR", "PR", "api-0", "api-1", "api-2"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("short Overview omitted %q:\\n%s", want, view)
 		}

@@ -522,6 +522,29 @@ func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.
 	return repo
 }
 
+func applyOverviewWorkflowStatusCount(repo repository, metric string, value int, now time.Time) repository {
+	switch metric {
+	case "running":
+		repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = value, true
+		repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
+	case "queued":
+		repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = value, true
+		repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+	}
+	return repo
+}
+
+func markOverviewWorkflowStatusCountError(repo repository, metric string, err error) repository {
+	message := "repository-wide Actions " + metric + " count lookup failed: " + err.Error()
+	switch metric {
+	case "running":
+		repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
+	case "queued":
+		repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, message
+	}
+	return repo
+}
+
 func markOverviewWorkflowCountsError(repo repository, err error) repository {
 	message := "repository-wide Actions status lookup failed: " + err.Error()
 	repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
@@ -603,10 +626,19 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			continue
 		}
 		enriched := applyOverviewDetail(repo, detail, now)
-		if running, queued, countErr := c.fetchOverviewWorkflowCounts(ctx, repo.FullName); countErr != nil {
-			enriched = markOverviewWorkflowCountsError(enriched, countErr)
+		// Running and queued counts are independent GitHub API queries. Preserve a
+		// successful result when the other status endpoint is unavailable.
+		running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
+		if runningErr != nil {
+			enriched = markOverviewWorkflowStatusCountError(enriched, "running", runningErr)
 		} else {
-			enriched = applyOverviewWorkflowCounts(enriched, running, queued, time.Now())
+			enriched = applyOverviewWorkflowStatusCount(enriched, "running", running, time.Now())
+		}
+		queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
+		if queuedErr != nil {
+			enriched = markOverviewWorkflowStatusCountError(enriched, "queued", queuedErr)
+		} else {
+			enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
 		}
 		if overviewCheckSuitesOverflow(detail) {
 			runs, fallbackErr := c.fetchOverviewHeadActions(ctx, repo.FullName, detail.Default.Target.OID)
