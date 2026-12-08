@@ -1448,7 +1448,7 @@ func TestOverviewSemanticColors(t *testing.T) {
 		}
 	}
 	publicIdle := repository{
-		PushedAt: now.Add(-time.Hour).Format(time.RFC3339),
+		PushedAt:                  now.Add(-time.Hour).Format(time.RFC3339),
 		RunningWorkflowCountKnown: true, QueuedWorkflowCountKnown: true,
 	}
 	if got := colorOf(overviewRepoNameStyle(&publicIdle, now)); got != fmt.Sprint(orange) {
