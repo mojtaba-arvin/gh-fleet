@@ -144,6 +144,7 @@ type repository struct {
 	RunningWorkflowError      string               `json:"running_workflow_error,omitempty"`
 	LatestWorkflowRun         run                  `json:"latest_workflow_run"`
 	LatestWorkflowRunKnown    bool                 `json:"latest_workflow_run_known"`
+	ActionsSampleComplete     bool                 `json:"actions_sample_complete"`
 	LatestWorkflowRunFetchedAt time.Time            `json:"latest_workflow_run_fetched_at,omitempty"`
 	LatestWorkflowRunError    string               `json:"latest_workflow_run_error,omitempty"`
 	BranchesFetched           time.Time            `json:"branches_fetched"`
