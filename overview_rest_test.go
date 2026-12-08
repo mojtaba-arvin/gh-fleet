@@ -195,8 +195,8 @@ func TestOverviewGraphQLPaginationUsesOneHundredRepositoriesPerRequest(t *testin
 				var nodes strings.Builder
 				for i := 0; i < 100; i++ {
 					if i > 0 {
-					nodes.WriteByte(',')
-				}
+						nodes.WriteByte(',')
+					}
 					fmt.Fprintf(&nodes, `{"nameWithOwner":"acme/r%03d","name":"r%03d","issues":{"totalCount":0},"pullRequests":{"totalCount":0},"refs":{"totalCount":0}}`, i, i)
 				}
 				return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(nodes.String(), true, "cursor-100"), nil), nil
