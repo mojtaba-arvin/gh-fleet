@@ -249,12 +249,18 @@ func (c *apiClient) fetchOverviewActions(ctx context.Context, fullName string, p
 	// A 304 on a complete sample validates the counters derived from that same
 	// sample, so refresh their validation timestamps without extra requests.
 	if latestNotModified {
-		now := time.Now()
-		if repo.RunningWorkflowCountKnown {
-			repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
+		// The cached run sample may be unchanged while an in_progress run
+		// crosses the live-running age threshold. Recount the filtered live
+		// status on every 304 instead of refreshing an aging cached count.
+		count, fetched, countErr := c.fetchOverviewStatusCount(ctx, fullName, "in_progress", repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown)
+		if countErr != nil {
+			repo.RunningWorkflowError = countErr.Error()
+		} else {
+			repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = count, true
+			repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = fetched, ""
 		}
 		if repo.QueuedWorkflowCountKnown {
-			repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+			repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = time.Now(), ""
 		}
 	}
 	return repo
