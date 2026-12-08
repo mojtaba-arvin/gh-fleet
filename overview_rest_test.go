@@ -279,8 +279,12 @@ func TestOverviewExactRunningCountExcludesRunsOlderThanTwoHours(t *testing.T) {
 		]}`, nil), nil
 	})
 	got, _, err := client.fetchOverviewStatusCount(context.Background(), "acme/api", "in_progress", 0, false)
-	if err != nil { t.Fatalf("fetchOverviewStatusCount: %v", err) }
-	if got != 1 { t.Fatalf("live running count = %d, want 1 (exclude 15-hour stale run)", got) }
+	if err != nil {
+		t.Fatalf("fetchOverviewStatusCount: %v", err)
+	}
+	if got != 1 {
+		t.Fatalf("live running count = %d, want 1 (exclude 15-hour stale run)", got)
+	}
 }
 
 func TestAPIRequestStatsTrackSentRequestsAndInflightRequests(t *testing.T) {
@@ -294,7 +298,9 @@ func TestAPIRequestStatsTrackSentRequestsAndInflightRequests(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/test", nil, "")
-		if err == nil { resp.Body.Close() }
+		if err == nil {
+			resp.Body.Close()
+		}
 		done <- err
 	}()
 	<-started
@@ -303,7 +309,9 @@ func TestAPIRequestStatsTrackSentRequestsAndInflightRequests(t *testing.T) {
 		t.Fatalf("during request: total=%d in-flight=%d; want 1 and 1", total, inFlight)
 	}
 	close(release)
-	if err := <-done; err != nil { t.Fatalf("request: %v", err) }
+	if err := <-done; err != nil {
+		t.Fatalf("request: %v", err)
+	}
 	total, inFlight = client.apiRequestStats()
 	if total != 1 || inFlight != 0 {
 		t.Fatalf("after request: total=%d in-flight=%d; want 1 and 0", total, inFlight)
