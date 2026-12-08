@@ -3254,16 +3254,24 @@ func (m model) renderInFlightRows(w, h int) []string {
 func (m model) overviewView() string {
 	w, h := m.width, m.height
 	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
-	traceHeight := min(8, max(4, h/3))
-	trace := m.renderTracePanel(w, traceHeight)
+	trace := ""
+	if h >= 18 {
+		trace = m.renderTracePanel(w, min(6, max(2, h/6)))
+	}
 	summary := ""
 	if h >= 14 {
 		summary = m.renderOverviewSummary()
 	}
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	health := box("REPOSITORY OVERVIEW · RUNNING / QUEUED CI · LAST CI · ISSUES · BRANCHES · PRS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	if summary == "" && trace == "" {
+		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, footer)
+	}
 	if summary == "" {
 		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
+	}
+	if trace == "" {
+		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, footer)
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, trace, footer)
 }
