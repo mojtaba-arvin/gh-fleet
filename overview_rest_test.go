@@ -540,7 +540,6 @@ func TestRepositoryWithoutWorkflowFilesSkipsActionsEndpoints(t *testing.T) {
 	}
 }
 
-
 func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 	now := time.Now()
 	oldPush := now.Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
