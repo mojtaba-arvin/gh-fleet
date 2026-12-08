@@ -750,10 +750,12 @@ func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
 
 type repoResponse struct {
 	Data struct {
+		RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
 		Viewer struct {
 			Login        string `json:"login"`
 			Repositories struct {
 				Nodes []struct {
+					ID            string `json:"id"`
 					NameWithOwner string `json:"nameWithOwner"`
 					Name          string `json:"name"`
 					URL           string `json:"url"`
@@ -887,6 +889,10 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 		resp.Body.Close()
 		if err != nil {
 			return login, nil, fmt.Errorf("decode repository snapshot: %w", err)
+		}
+		c.observeGraphQLRateLimit(result.Data.RateLimit)
+		for _, graphErr := range result.Errors {
+			c.pauseForGraphQLFailure(graphErr.Message)
 		}
 		historyErrors, historyErr := repositoryHistoryErrors(result.Errors)
 		if historyErr != nil {
