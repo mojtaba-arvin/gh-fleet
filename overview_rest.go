@@ -304,6 +304,7 @@ func overviewSuiteRun(suite overviewCheckSuite) run {
 		Status:     overviewSuiteStatus(suite.Status),
 		Conclusion: strings.ToLower(suite.Conclusion),
 		CreatedAt:  suite.CreatedAt,
+		StartedAt:  suite.CreatedAt,
 		UpdatedAt:  suite.UpdatedAt,
 		URL:        suite.URL,
 		Branch:     suite.Branch.Name,
@@ -356,6 +357,9 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 		repo.ActionsSampleComplete = true
 	}
 	for _, suite := range suites {
+		if suite.WorkflowRun == nil {
+			continue
+		}
 		item := overviewSuiteRun(suite)
 		repo.Runs = append(repo.Runs, item)
 		if repo.LatestWorkflowRun.ID == 0 || runUpdatedAt(item).After(runUpdatedAt(repo.LatestWorkflowRun)) {
@@ -368,7 +372,9 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 		for _, item := range repo.Runs {
 			switch item.Status {
 			case "in_progress":
-				running++
+				if isCurrentRunning(item, now) {
+					running++
+				}
 			case "queued":
 				queued++
 			}
