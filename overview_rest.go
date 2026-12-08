@@ -71,12 +71,7 @@ type overviewRepoRecord struct {
 	URL      string `json:"url"`
 	Private  bool   `json:"isPrivate"`
 	PushedAt string `json:"pushedAt"`
-	WorkflowFiles struct {
-		Entries []struct {
-			Name string `json:"name"`
-			Type string `json:"type"`
-		} `json:"entries"`
-	} `json:"object"`
+	WorkflowFiles json.RawMessage `json:"object"`
 	Default  struct {
 		Name string `json:"name"`
 	} `json:"defaultBranchRef"`
@@ -209,9 +204,22 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.GraphQLID = item.ID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
-			repo.CIKnown = true
-			repo.WorkflowCount = len(item.WorkflowFiles.Entries)
-			repo.HasCI = repo.WorkflowCount > 0
+			if len(item.WorkflowFiles) > 0 {
+				repo.CIKnown = true
+				var workflowTree struct {
+					Entries []struct {
+						Name string `json:"name"`
+						Type string `json:"type"`
+					} `json:"entries"`
+				}
+				if string(item.WorkflowFiles) != "null" {
+					if err := json.Unmarshal(item.WorkflowFiles, &workflowTree); err != nil {
+						return "", nil, fmt.Errorf("decode workflow metadata for %s: %w", item.FullName, err)
+					}
+				}
+				repo.WorkflowCount = len(workflowTree.Entries)
+				repo.HasCI = repo.WorkflowCount > 0
+			}
 			// Preserve the last successful snapshot while this refresh is in flight.
 			repo.OverviewPending = true
 			repos = append(repos, repo)
