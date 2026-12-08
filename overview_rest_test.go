@@ -454,7 +454,7 @@ func TestOverviewDiscoveryTimeoutDoesNotFallbackToREST(t *testing.T) {
 		t.Fatalf("unexpected REST discovery fallback: %s", req.URL)
 		return nil, fmt.Errorf("unexpected request")
 	})
-	_, err := client.fetchOverviewRepositoryList(context.Background(), nil)
+	_, _, err := client.fetchOverviewRepositoryList(context.Background(), nil)
 	if err == nil {
 		t.Fatal("GraphQL discovery timeout should be returned")
 	}
