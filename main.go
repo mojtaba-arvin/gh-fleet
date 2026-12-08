@@ -3126,8 +3126,8 @@ func overviewRowMetrics(repo repository, now time.Time, frame int) (running, que
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
 	latest = latestWorkflowCompactLabel(&latestRepo, now)
 	issues = overviewCountLabel(repo.Issues, overviewCountsAvailable(repo), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
-	branches = overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
-	prs = overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
+	branches = overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
+	prs = overviewCountLabel(repo.PRs, overviewCountsAvailable(repo), overviewCountsFetchedAt(&repo), repo.OverviewCountsError, now)
 	if repo.OverviewPending {
 		loading := overviewSpinner(frame)
 		return loading, loading, loading, loading, loading, loading
@@ -3318,7 +3318,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 				line := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(push) +
 					" " + mutedStyle.Render("│") + " " + overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) +
 					" " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) + " " + overviewLatestCheckStyle(repo).Render("CI:"+latest) +
-					" " + overviewIssueStyle(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("PR:"+prs)
+					" " + overviewIssueStyle(repo.Issues, overviewCountsAvailable(repo)).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo)).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, overviewCountsAvailable(repo)).Render("PR:"+prs)
 				if i == m.cursor {
 					line = selectedRow(line, w)
 				}
@@ -3352,7 +3352,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			first := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render("  "+push)
 			second := overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) + " " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) +
 				" " + overviewLatestCheckStyle(repo).Render("CI:"+latest) +
-				" " + overviewIssueStyle(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render("PR:"+prs)
+				" " + overviewIssueStyle(repo.Issues, overviewCountsAvailable(repo)).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo)).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, overviewCountsAvailable(repo)).Render("PR:"+prs)
 			if i == m.cursor {
 				first = selectedRow(first, w)
 				second = selectedRow(second, w)
@@ -3399,9 +3399,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 			mutedStyle.Render("│") + " " + runningCountStyle.Render(lineCells[2]) + " " +
 			mutedStyle.Render("│") + " " + queuedCountStyle.Render(lineCells[3]) + " " +
 			mutedStyle.Render("│") + " " + latestWorkflowStyle(repo).Render(lineCells[4]) + " " +
-			mutedStyle.Render("│") + " " + overviewIssueStyle(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render(lineCells[5]) + " " +
-			mutedStyle.Render("│") + " " + overviewBranchStyle(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render(lineCells[6]) + " " +
-			mutedStyle.Render("│") + " " + overviewPRStyle(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero()).Render(lineCells[7])
+			mutedStyle.Render("│") + " " + overviewIssueStyle(repo.Issues, overviewCountsAvailable(repo)).Render(lineCells[5]) + " " +
+			mutedStyle.Render("│") + " " + overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo)).Render(lineCells[6]) + " " +
+			mutedStyle.Render("│") + " " + overviewPRStyle(repo.PRs, overviewCountsAvailable(repo)).Render(lineCells[7])
 		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
