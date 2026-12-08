@@ -297,3 +297,17 @@ func TestOverviewBatchCompletionUpdatesRowsBeforeAllBatchesFinish(t *testing.T) 
 		t.Fatalf("progress state after first batch: loading=%v busy=%v done=%d", got.overviewLoading, got.busyRepos, got.overviewBatchDone)
 	}
 }
+
+func TestPendingOverviewRowsUseStaticOrAnimatedPlaceholdersAsConfigured(t *testing.T) {
+	repo := &repository{OverviewPending: true}
+	static := overviewRowMetrics(repo, time.Now(), 0, false)
+	for _, value := range []string{static.running, static.queued, static.latest, static.issues, static.branches, static.prs} {
+		if value != "..." {
+			t.Fatalf("motion-disabled placeholder=%q, want ...", value)
+		}
+	}
+	animated := overviewRowMetrics(repo, time.Now(), 0, true)
+	if animated.running != "|" || animated.queued != "|" || animated.latest != "|" {
+		t.Fatalf("animated placeholders did not use spinner frame: %+v", animated)
+	}
+}
