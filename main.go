@@ -2038,6 +2038,13 @@ func repoNameStyle(repo *repository, now time.Time) lipgloss.Style {
 	return titleStyle
 }
 
+func overviewRepoNameStyle(repo *repository) lipgloss.Style {
+	if repo != nil && repo.Private {
+		return lipgloss.NewStyle().Foreground(cyan).Background(lipgloss.Color("#3b3155")).Bold(true)
+	}
+	return titleStyle
+}
+
 func idleRepositories(repos []repository, now time.Time) []*repository {
 	var idle []*repository
 	for i := range repos {
@@ -3050,7 +3057,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 			prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 			nameW := max(8, w-16)
-			first := repoNameStyle(repo, now).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
+			first := overviewRepoNameStyle(repo).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
 				" " + numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued)
 			second := latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
 				" " + numberStyle.Render("I:"+issues) +
@@ -3097,7 +3104,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		for j := range values {
 			lineCells[j] = overviewColumnCell(values[j], widths[j], j > 0)
 		}
-		line := repoNameStyle(repo, now).Render(lineCells[0]) + " " +
+		line := overviewRepoNameStyle(repo).Render(lineCells[0]) + " " +
 			numberStyle.Render(lineCells[1]) + " " +
 			branchDataStyle.Render(lineCells[2]) + " " +
 			latestWorkflowStyle(repo).Render(lineCells[3]) + " " +
