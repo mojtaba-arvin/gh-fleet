@@ -1428,8 +1428,8 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 func TestOverviewSemanticColors(t *testing.T) {
 	now := time.Now().UTC()
 	colorOf := func(style lipgloss.Style) string { return fmt.Sprint(style.GetForeground()) }
-	if got := colorOf(runningCountStyle); got != fmt.Sprint(yellow) {
-		t.Errorf("RUNNING color = %q, want orange %q", got, yellow)
+	if got := colorOf(runningCountStyle); got != fmt.Sprint(orange) {
+		t.Errorf("RUNNING color = %q, want orange %q", got, orange)
 	}
 	if got := colorOf(queuedCountStyle); got != fmt.Sprint(purple) {
 		t.Errorf("QUEUED color = %q, want purple %q", got, purple)
@@ -1451,8 +1451,8 @@ func TestOverviewSemanticColors(t *testing.T) {
 		PushedAt: now.Add(-time.Hour).Format(time.RFC3339),
 		RunningWorkflowCountKnown: true, QueuedWorkflowCountKnown: true,
 	}
-	if got := colorOf(overviewRepoNameStyle(&publicIdle, now)); got != fmt.Sprint(yellow) {
-		t.Errorf("stale idle public repository color = %q, want orange %q", got, yellow)
+	if got := colorOf(overviewRepoNameStyle(&publicIdle, now)); got != fmt.Sprint(orange) {
+		t.Errorf("stale idle public repository color = %q, want orange %q", got, orange)
 	}
 	privateIdle := publicIdle
 	privateIdle.Private = true
@@ -1468,7 +1468,7 @@ func TestOverviewSemanticColors(t *testing.T) {
 		colorOf(overviewPRStyle(0, true)) != fmt.Sprint(red) {
 		t.Error("zero ISSUES and PR must be red")
 	}
-	if colorOf(overviewPRStyle(2, true)) != fmt.Sprint(yellow) {
+	if colorOf(overviewPRStyle(2, true)) != fmt.Sprint(orange) {
 		t.Error("positive PR count must be orange")
 	}
 	if colorOf(overviewBranchStyle(1, true)) != fmt.Sprint(green) ||
