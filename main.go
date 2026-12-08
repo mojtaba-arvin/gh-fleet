@@ -1573,11 +1573,13 @@ func (m *model) startOverviewBatches() []tea.Cmd {
 	return cmds
 }
 
-func fetchReposCmd(c *apiClient, baseline time.Time) tea.Cmd {
+func fetchReposCmd(c *apiClient, baseline time.Time, previous []repository) tea.Cmd {
+	snapshot := append([]repository(nil), previous...)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		login, repos, err := c.fetchRepositories(ctx, baseline)
+		c.resetOverviewActionsBudget(10)
+		login, repos, err := c.fetchRepositories(ctx, baseline, snapshot)
 		return reposMsg{login, repos, err}
 	}
 }
@@ -2401,7 +2403,7 @@ func (m *model) refreshActiveTab(_ bool) []tea.Cmd {
 			m.api.resetOverviewActionsBudget(10)
 			return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 		}
-		return []tea.Cmd{fetchReposCmd(m.api, time.Time{})}
+		return []tea.Cmd{fetchReposCmd(m.api, time.Time{}, append([]repository(nil), m.repos...))}
 	}
 	return nil
 }
