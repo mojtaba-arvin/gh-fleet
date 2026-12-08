@@ -269,6 +269,13 @@ func (c *apiClient) resetOverviewActionsBudget(limit int) {
 	c.overviewActionsBudget = max(0, limit)
 }
 
+func (c *apiClient) requestPaused() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	return c.rateLimitUntil.After(now) || c.transientCooldownUntil.After(now)
+}
+
 func (c *apiClient) reserveOverviewActionsProbe() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -496,6 +503,9 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	if resp.StatusCode >= 500 && resp.StatusCode <= 599 {
 		c.transientCooldownUntil = now.Add(20 * time.Second)
 		c.transientCooldownReason = "GitHub API circuit breaker after upstream server error"
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+		c.secondaryLimitFailures = 0
 	}
 	c.mu.Unlock()
 	if readErr != nil {
