@@ -80,7 +80,7 @@ Private repository names use a distinct purple-tinted background so visibility i
 
 Every primary dashboard tab includes a persistent bottom trace panel. It records each GitHub HTTP exchange with the exact method, URL, non-secret request headers, raw request body, response status, response headers, and complete raw response body. Background GitHub CLI operations such as `gh run view ... --log` are recorded with their command line, stdout, stderr, and exit error. The local `gh auth token` command is shown with its token output redacted.
 
-The left side lists recent executions; the right side displays the selected full exchange. Use `,` / `.` to select older / newer entries and `[` / `]` to scroll the request and response independently of the dashboard list. The trace is kept in process memory (latest 40 operations) and is not written to the cache or sent anywhere. The `API TOTAL` counter is separate: it is durably stored in a private `<cache path>.requests` sidecar, survives app restarts and the `C` cache-clear action, and counts each HTTP attempt (including retries); if the counter cannot be persisted, the request is not sent. Authorization, proxy-authorization, cookie, and set-cookie header values are redacted; request and response bodies are not truncated or summarized.
+The left side lists recent executions; the right side displays the selected full exchange. Use `,` / `.` to select older / newer entries and `[` / `]` to scroll the request and response independently of the dashboard list. The trace is kept in process memory (latest 40 operations) and is not written to the cache or sent anywhere. The `API TOTAL` counter is separate: it is durably stored in a private `<cache path>.requests` sidecar, survives app restarts and the `C` cache-clear action, and counts each HTTP request actually sent (automatic retries are disabled); if the counter cannot be persisted, the request is not sent. The shared client limits concurrency to four requests, spaces request starts by at least 100 ms, honors primary/secondary rate-limit cooldowns, reserves GraphQL quota, and stops queued work after transient upstream failures. Authorization, proxy-authorization, cookie, and set-cookie header values are redacted; request and response bodies are not truncated or summarized.
 
 ## Repository copy template
 
@@ -129,6 +129,8 @@ For Python-based runners, the repository includes a dependency-free producer SDK
 ## Data and privacy
 
 gh-fleet calls the GitHub API directly. It obtains the active github.com token by running gh auth token; it does not write or print that token. The token is not included in the cache.
+
+All fleet views use adaptive, activity-aware CI polling and one shared per-refresh Actions budget. Dormant repositories are not polled like active ones, repositories without workflow YAML files do not call Actions, and API failures stop queued work instead of triggering REST fan-out. See [GitHub API budget and adaptive refresh](docs/API_BUDGET_AND_ADAPTIVE_REFRESH.md) for the exact policy.
 
 The cache contains repository names and metadata, branch names and commit summaries, Actions run metadata, and ETags. It may therefore contain information about private repositories. The cache is stored under the operating system's user cache directory with owner-only file permissions. On macOS this is typically ~/Library/Caches/gh-fleet/cache.json.
 

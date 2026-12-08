@@ -29,23 +29,25 @@ import (
 )
 
 const (
-	idleCIInactivityThreshold = 10 * time.Minute
-	recentPushWindow          = 3 * 24 * time.Hour
-	idlePanelMaxHeight        = 8
-	apiRoot                   = "https://api.github.com"
-	graphQLURL                = "https://api.github.com/graphql"
-	allRefreshInterval        = 5 * time.Minute
-	staleRepoRefreshInterval  = 15 * time.Minute
-	refsRefreshInterval       = 180 * time.Second
-	activityRefreshInterval   = 5 * time.Minute
-	selectedInterval          = 60 * time.Second
-	logRefreshInterval        = 15 * time.Second
-	maxLogBytes               = 2 << 20
-	activityHistoryDays       = 30
-	attentionFailureWindow    = 24 * time.Hour
-	queuedFollowUpAfter       = 15 * time.Minute
-	runningFollowUpAfter      = 45 * time.Minute
-	reviewFollowUpAfter       = 72 * time.Hour
+	idleCIInactivityThreshold   = 10 * time.Minute
+	recentPushWindow            = 3 * 24 * time.Hour
+	idlePanelMaxHeight          = 8
+	apiRoot                     = "https://api.github.com"
+	graphQLURL                  = "https://api.github.com/graphql"
+	allRefreshInterval          = 5 * time.Minute
+	staleRepoRefreshInterval    = 15 * time.Minute
+	refsRefreshInterval         = 180 * time.Second
+	activityRefreshInterval     = 5 * time.Minute
+	selectedInterval            = 60 * time.Second
+	logRefreshInterval          = 15 * time.Second
+	maxConcurrentGitHubRequests = 4
+	minGitHubRequestSpacing     = 100 * time.Millisecond
+	maxLogBytes                 = 2 << 20
+	activityHistoryDays         = 30
+	attentionFailureWindow      = 24 * time.Hour
+	queuedFollowUpAfter         = 15 * time.Minute
+	runningFollowUpAfter        = 45 * time.Minute
+	reviewFollowUpAfter         = 72 * time.Hour
 )
 
 var version = "dev"
@@ -134,12 +136,15 @@ type repository struct {
 	CIFetchedAt                  time.Time            `json:"ci_fetched_at,omitempty"`
 	OverviewCountsKnown          bool                 `json:"overview_counts_known"`
 	OverviewPending              bool                 `json:"-"`
+	OverviewActionsProbe         bool                 `json:"-"`
 	OverviewCountsFetchedAt      time.Time            `json:"overview_counts_fetched_at,omitempty"`
 	OverviewCountsError          string               `json:"overview_counts_error,omitempty"`
 	OverviewLatestCheck          run                  `json:"overview_latest_check"`
 	OverviewLatestCheckKnown     bool                 `json:"overview_latest_check_known"`
 	OverviewLatestCheckFetchedAt time.Time            `json:"overview_latest_check_fetched_at,omitempty"`
 	OverviewLatestCheckError     string               `json:"overview_latest_check_error,omitempty"`
+	ActionsLastProbeAt           time.Time            `json:"actions_last_probe_at,omitempty"`
+	ActionsLastProbePushAt       string               `json:"actions_last_probe_push_at,omitempty"`
 	QueuedWorkflowCount          int                  `json:"queued_workflow_count"`
 	QueuedWorkflowCountKnown     bool                 `json:"queued_workflow_count_known"`
 	QueuedWorkflowFetchedAt      time.Time            `json:"queued_workflow_fetched_at,omitempty"`
@@ -177,18 +182,24 @@ type exchangeLog struct {
 }
 
 type apiClient struct {
-	token            string
-	http             *http.Client
-	mu               sync.Mutex
-	traceMu          sync.RWMutex
-	trace            []exchangeLog
-	apiRequests      int64
-	apiInFlight      int64
-	requestCountPath string
-	startedAt        time.Time
-	nextTraceID      int64
-	etags            map[string]string
-	rateLimitUntil   time.Time
+	token                   string
+	http                    *http.Client
+	mu                      sync.Mutex
+	traceMu                 sync.RWMutex
+	trace                   []exchangeLog
+	apiRequests             int64
+	apiInFlight             int64
+	requestCountPath        string
+	startedAt               time.Time
+	nextTraceID             int64
+	etags                   map[string]string
+	rateLimitUntil          time.Time
+	transientCooldownUntil  time.Time
+	transientCooldownReason string
+	secondaryLimitFailures  int
+	overviewActionsBudget   int
+	requestSlots            chan struct{}
+	nextRequestAt           time.Time
 }
 
 func (c *apiClient) nextTraceSequence() int64 {
@@ -255,6 +266,62 @@ func persistRequestCount(path string, value int64) error {
 		return err
 	}
 	return nil
+}
+
+func (c *apiClient) resetOverviewActionsBudget(limit int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.overviewActionsBudget = max(0, limit)
+}
+
+func (c *apiClient) observeGraphQLRateLimit(limit overviewGraphQLRateLimit) {
+	if limit.Cost == 0 && limit.Remaining == 0 && limit.ResetAt == "" {
+		return
+	}
+	if limit.Remaining > 100 {
+		return
+	}
+	until := parseTime(limit.ResetAt)
+	if until.IsZero() || !until.After(time.Now()) {
+		until = time.Now().Add(time.Minute)
+	}
+	c.mu.Lock()
+	if until.After(c.rateLimitUntil) {
+		c.rateLimitUntil = until
+	}
+	c.mu.Unlock()
+}
+
+func (c *apiClient) pauseForGraphQLFailure(message string) {
+	lower := strings.ToLower(message)
+	if !strings.Contains(lower, "rate limit") && !strings.Contains(lower, "rate_limited") &&
+		!strings.Contains(lower, "abuse detection") {
+		return
+	}
+	c.mu.Lock()
+	until := time.Now().Add(time.Minute)
+	if until.After(c.rateLimitUntil) {
+		c.rateLimitUntil = until
+	}
+	c.secondaryLimitFailures++
+	c.mu.Unlock()
+}
+
+func (c *apiClient) requestPaused() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	return c.rateLimitUntil.After(now) || c.transientCooldownUntil.After(now)
+}
+
+func (c *apiClient) reserveOverviewActionsProbe() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.overviewActionsBudget <= 0 {
+		return false
+	}
+	c.overviewActionsBudget--
+	return true
 }
 
 func (c *apiClient) apiRequestStats() (total, inFlight int64) {
@@ -336,9 +403,32 @@ func newAPIClient() (*apiClient, error) {
 	if token == "" {
 		return nil, errors.New("GitHub CLI returned an empty login token")
 	}
-	client := &apiClient{token: token, http: &http.Client{Timeout: 15 * time.Second}, etags: map[string]string{}, startedAt: time.Now()}
+	client := &apiClient{
+		token: token,
+		http: &http.Client{
+			Timeout: 15 * time.Second,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		etags: map[string]string{}, startedAt: time.Now(),
+	}
 	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "", nil)
 	return client, nil
+}
+
+func parseRetryAfter(value string, now time.Time) time.Time {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}
+	}
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
+		return now.Add(time.Duration(seconds) * time.Second)
+	}
+	if at, err := http.ParseTime(value); err == nil && at.After(now) {
+		return at
+	}
+	return time.Time{}
 }
 
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
@@ -360,72 +450,105 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
 	}
+
 	c.mu.Lock()
-	pauseUntil := c.rateLimitUntil
+	if c.requestSlots == nil {
+		c.requestSlots = make(chan struct{}, maxConcurrentGitHubRequests)
+	}
+	slots := c.requestSlots
+	c.mu.Unlock()
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	c.mu.Lock()
+	now := time.Now()
+	scheduledAt := c.nextRequestAt
+	if scheduledAt.Before(now) {
+		scheduledAt = now
+	}
+	c.nextRequestAt = scheduledAt.Add(minGitHubRequestSpacing)
+	pauseUntil, pauseReason := c.rateLimitUntil, "GitHub rate limit reached"
+	if c.transientCooldownUntil.After(pauseUntil) {
+		pauseUntil, pauseReason = c.transientCooldownUntil, c.transientCooldownReason
+	}
 	if etagKey != "" {
 		if etag := c.etags[etagKey]; etag != "" {
 			req.Header.Set("If-None-Match", etag)
 		}
 	}
 	c.mu.Unlock()
+
 	requestDump := fmt.Sprintf("%s %s\n%s\n\n%s", method, rawURL, formatTraceHeaders(req.Header), formatTraceBody(requestBody))
 	entry := exchangeLog{Sequence: c.nextTraceSequence(), At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
 	if time.Now().Before(pauseUntil) {
-		err = fmt.Errorf("GitHub API rate limit reached; requests paused until %s", pauseUntil.Local().Format("15:04:05"))
+		err = fmt.Errorf("%s; requests paused until %s", pauseReason, pauseUntil.Local().Format("15:04:05"))
 		entry.Err = err.Error()
 		c.appendTrace(entry)
 		return nil, err
 	}
-	var resp *http.Response
-	for attempt := 0; attempt < 3; attempt++ {
-		c.traceMu.Lock()
-		c.apiRequests++
-		if persistErr := persistRequestCount(c.requestCountPath, c.apiRequests); persistErr != nil {
-			c.apiRequests--
-			c.traceMu.Unlock()
-			entry.Err = "persist API request count: " + persistErr.Error()
-			entry.Response = "REQUEST NOT SENT: " + entry.Err
-			c.appendTrace(entry)
-			return nil, fmt.Errorf("%s", entry.Err)
-		}
-		c.apiInFlight++
-		c.traceMu.Unlock()
-		resp, err = c.http.Do(req)
-		c.traceMu.Lock()
-		c.apiInFlight--
-		c.traceMu.Unlock()
-		if err == nil && method == http.MethodGet && attempt < 2 &&
-			(resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout) {
-			_ = resp.Body.Close()
-			timer := time.NewTimer(time.Duration(1<<attempt) * 300 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				err = ctx.Err()
-			case <-timer.C:
-				continue
-			}
-		}
-		if err == nil {
-			break
-		}
-		if method != http.MethodGet || attempt == 2 || ctx.Err() != nil {
-			entry.Err = err.Error()
-			entry.Response = "TRANSPORT ERROR: " + err.Error()
-			c.appendTrace(entry)
-			return nil, err
-		}
-		timer := time.NewTimer(time.Duration(1<<attempt) * 300 * time.Millisecond)
+	if wait := time.Until(scheduledAt); wait > 0 {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			entry.Err = ctx.Err().Error()
-			entry.Response = "TRANSPORT ERROR: " + entry.Err
+			entry.Response = "REQUEST NOT SENT: " + entry.Err
 			c.appendTrace(entry)
 			return nil, ctx.Err()
 		case <-timer.C:
 		}
 	}
+	// Recheck after pacing: another in-flight request may have exhausted the
+	// quota while this request was waiting for its turn.
+	c.mu.Lock()
+	pauseUntil, pauseReason = c.rateLimitUntil, "GitHub rate limit reached"
+	if c.transientCooldownUntil.After(pauseUntil) {
+		pauseUntil, pauseReason = c.transientCooldownUntil, c.transientCooldownReason
+	}
+	c.mu.Unlock()
+	if time.Now().Before(pauseUntil) {
+		err = fmt.Errorf("%s; requests paused until %s", pauseReason, pauseUntil.Local().Format("15:04:05"))
+		entry.Err = err.Error()
+		c.appendTrace(entry)
+		return nil, err
+	}
+
+	c.traceMu.Lock()
+	c.apiRequests++
+	if persistErr := persistRequestCount(c.requestCountPath, c.apiRequests); persistErr != nil {
+		c.apiRequests--
+		c.traceMu.Unlock()
+		entry.Err = "persist API request count: " + persistErr.Error()
+		entry.Response = "REQUEST NOT SENT: " + entry.Err
+		c.appendTrace(entry)
+		return nil, fmt.Errorf("%s", entry.Err)
+	}
+	c.apiInFlight++
+	c.traceMu.Unlock()
+
+	resp, err := c.http.Do(req)
+	c.traceMu.Lock()
+	c.apiInFlight--
+	c.traceMu.Unlock()
+	if err != nil {
+		entry.Err = err.Error()
+		entry.Response = "TRANSPORT ERROR: " + err.Error()
+		c.appendTrace(entry)
+		c.mu.Lock()
+		delay := 15 * time.Second
+		if errors.Is(err, context.DeadlineExceeded) {
+			delay = 30 * time.Second
+		}
+		c.transientCooldownUntil = time.Now().Add(delay)
+		c.transientCooldownReason = "GitHub API circuit breaker after transport failure"
+		c.mu.Unlock()
+		return nil, err
+	}
+
 	responseBody, readErr := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(responseBody))
@@ -435,29 +558,53 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 		entry.Err = "read response body: " + readErr.Error()
 	}
 	c.appendTrace(entry)
+
+	now = time.Now()
+	var detail struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(responseBody, &detail)
+	message := strings.ToLower(detail.Message)
+
 	c.mu.Lock()
-	if etagKey != "" && resp.Header.Get("ETag") != "" {
+	if etagKey != "" && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified) && resp.Header.Get("ETag") != "" {
 		c.etags[etagKey] = resp.Header.Get("ETag")
 	}
-	// Stop the whole client before another queued request burns the exhausted
-	// primary/GraphQL budget. GitHub sends reset as Unix seconds.
-	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
-		if reset, parseErr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); parseErr == nil {
+	if remaining, parseErr := strconv.Atoi(resp.Header.Get("X-RateLimit-Remaining")); parseErr == nil && remaining <= 100 {
+		if reset, resetErr := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); resetErr == nil {
 			until := time.Unix(reset, 0)
 			if until.After(c.rateLimitUntil) {
 				c.rateLimitUntil = until
 			}
+		} else if until := now.Add(time.Minute); until.After(c.rateLimitUntil) {
+			c.rateLimitUntil = until
 		}
 	}
-	if retry := resp.Header.Get("Retry-After"); retry != "" && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden) {
-		if seconds, parseErr := strconv.Atoi(retry); parseErr == nil {
-			until := time.Now().Add(time.Duration(seconds) * time.Second)
-			if until.After(c.rateLimitUntil) {
-				c.rateLimitUntil = until
-			}
+	retryUntil := parseRetryAfter(resp.Header.Get("Retry-After"), now)
+	secondary := strings.Contains(message, "secondary rate limit") ||
+		strings.Contains(message, "abuse detection") ||
+		strings.Contains(message, "rate limit") && resp.Header.Get("X-RateLimit-Remaining") != "0"
+	if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && secondary) {
+		if !retryUntil.After(now) {
+			power := min(6, c.secondaryLimitFailures)
+			retryUntil = now.Add(time.Minute * time.Duration(1<<power))
 		}
+		c.secondaryLimitFailures++
+		if retryUntil.After(c.rateLimitUntil) {
+			c.rateLimitUntil = retryUntil
+		}
+	}
+	if resp.StatusCode >= 500 && resp.StatusCode <= 599 {
+		c.transientCooldownUntil = now.Add(20 * time.Second)
+		c.transientCooldownReason = "GitHub API circuit breaker after upstream server error"
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+		c.secondaryLimitFailures = 0
 	}
 	c.mu.Unlock()
+	if readErr != nil {
+		return nil, fmt.Errorf("read GitHub API response: %w", readErr)
+	}
 	return resp, nil
 }
 
@@ -487,10 +634,12 @@ func responseError(resp *http.Response) error {
 }
 
 const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boolean!) {
+  rateLimit { cost remaining resetAt }
   viewer {
     login
-    repositories(first:10, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
+    repositories(first:25, after:$after, affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER]) {
       nodes {
+        id
         nameWithOwner name url isPrivate isFork stargazerCount forkCount pushedAt
         object(expression:"HEAD:.github/workflows") {
           ... on Tree { entries { name type } }
@@ -499,14 +648,11 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           name
           target {
             ... on Commit {
-              checkSuites(last:10) { totalCount
-                nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
-              }
               history(first:1,since:$baseline) @include(if:$hasBaseline) {
                 totalCount
                 nodes { committedDate }
               }
-}
+            }
           }
         }
         pullRequests(states:OPEN, first:10, orderBy:{field:UPDATED_AT,direction:DESC}) {
@@ -531,22 +677,14 @@ const repoQuery = `query($after:String,$baseline:GitTimestamp,$hasBaseline:Boole
           pageInfo { hasNextPage }
         }
         issues(states:OPEN) { totalCount }
-        refs(refPrefix:"refs/heads/", first:20) {
+        refs(refPrefix:"refs/heads/", first:10) {
           totalCount
           nodes {
             name
             target {
               ... on Commit {
                 oid committedDate messageHeadline
-                recentHistory: history(first:2) {
-                  nodes {
-                    oid committedDate
-                    checkSuites(last:5) { totalCount
-                      nodes { status conclusion createdAt updatedAt app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } }
-                    }
-                  }
-                }
-                history(first:50,since:$baseline) @include(if:$hasBaseline) {
+                history(first:10,since:$baseline) @include(if:$hasBaseline) {
                   nodes { oid committedDate }
                   pageInfo { hasNextPage }
                 }
@@ -571,6 +709,7 @@ type graphQLCheckSuite struct {
 	Conclusion string `json:"conclusion"`
 	CreatedAt  string `json:"createdAt"`
 	UpdatedAt  string `json:"updatedAt"`
+	URL        string `json:"url"`
 	App        struct {
 		Name string `json:"name"`
 		Slug string `json:"slug"`
@@ -624,10 +763,12 @@ func repositoryHistoryErrors(items []graphQLError) (map[int]string, error) {
 
 type repoResponse struct {
 	Data struct {
-		Viewer struct {
+		RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+		Viewer    struct {
 			Login        string `json:"login"`
 			Repositories struct {
 				Nodes []struct {
+					ID            string `json:"id"`
 					NameWithOwner string `json:"nameWithOwner"`
 					Name          string `json:"name"`
 					URL           string `json:"url"`
@@ -738,7 +879,212 @@ type repoResponse struct {
 	Errors []graphQLError `json:"errors"`
 }
 
-func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (string, []repository, error) {
+type repositoryCISnapshot struct {
+	NameWithOwner string `json:"nameWithOwner"`
+	Default       *struct {
+		Name   string `json:"name"`
+		Target *struct {
+			CheckSuites struct {
+				Total int                 `json:"totalCount"`
+				Nodes []graphQLCheckSuite `json:"nodes"`
+			} `json:"checkSuites"`
+		} `json:"target"`
+	} `json:"defaultBranchRef"`
+	Refs struct {
+		Nodes []struct {
+			Name   string `json:"name"`
+			Target struct {
+				RecentHistory struct {
+					Nodes []struct {
+						CheckSuites struct {
+							Total int                 `json:"totalCount"`
+							Nodes []graphQLCheckSuite `json:"nodes"`
+						} `json:"checkSuites"`
+					} `json:"nodes"`
+				} `json:"recentHistory"`
+			} `json:"target"`
+		} `json:"nodes"`
+		Page struct {
+			HasNext bool `json:"hasNextPage"`
+		} `json:"pageInfo"`
+	} `json:"refs"`
+}
+
+type repositoryCISnapshotResponse struct {
+	Data   map[string]*repositoryCISnapshot `json:"data"`
+	Errors []graphQLError                   `json:"errors"`
+}
+
+func buildRepositoryCISnapshotQuery(repos []repository) (string, error) {
+	if len(repos) == 0 || len(repos) > 10 {
+		return "", fmt.Errorf("repository CI snapshot batch must contain 1..10 repositories")
+	}
+	var query strings.Builder
+	query.WriteString("query { rateLimit { cost remaining resetAt }")
+	for i, repo := range repos {
+		if repo.GraphQLID == "" {
+			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
+		}
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.GraphQLID))
+	}
+	query.WriteString("}")
+	return query.String(), nil
+}
+
+func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, now time.Time) repository {
+	repo.Runs = nil
+	repo.CIRunsTruncated = false
+	seen := make(map[int64]struct{})
+	var latestDefault run
+	latestDefaultFound := false
+	appendSuite := func(branchName string, suite graphQLCheckSuite, isDefault bool) {
+		if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 {
+			return
+		}
+		if _, ok := seen[suite.WorkflowRun.DatabaseID]; ok {
+			return
+		}
+		seen[suite.WorkflowRun.DatabaseID] = struct{}{}
+		status := strings.ToLower(suite.Status)
+		if status == "queued" || status == "requested" || status == "pending" || status == "waiting" {
+			status = "queued"
+		}
+		createdAt := suite.WorkflowRun.CreatedAt
+		if createdAt == "" {
+			createdAt = suite.CreatedAt
+		}
+		updatedAt := suite.WorkflowRun.UpdatedAt
+		if updatedAt == "" {
+			updatedAt = suite.UpdatedAt
+		}
+		title := suite.WorkflowRun.DisplayTitle
+		if title == "" {
+			title = suite.App.Name
+		}
+		runItem := run{
+			ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title,
+			Branch: branchName, Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
+			Status: status, Conclusion: strings.ToLower(suite.Conclusion),
+			CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
+			URL: suite.WorkflowRun.URL, Actor: struct {
+				Login string `json:"login"`
+			}{Login: suite.Creator.Login},
+		}
+		if runItem.URL == "" {
+			runItem.URL = suite.URL
+		}
+		repo.Runs = append(repo.Runs, runItem)
+		if isDefault && (!latestDefaultFound || runUpdatedAt(runItem).After(runUpdatedAt(latestDefault))) {
+			latestDefault, latestDefaultFound = runItem, true
+		}
+	}
+	if snapshot.Default != nil && snapshot.Default.Target != nil {
+		for _, suite := range snapshot.Default.Target.CheckSuites.Nodes {
+			appendSuite(snapshot.Default.Name, suite, true)
+		}
+		if snapshot.Default.Target.CheckSuites.Total > len(snapshot.Default.Target.CheckSuites.Nodes) {
+			repo.CIRunsTruncated = true
+		}
+		repo.OverviewLatestCheck = latestDefault
+		repo.OverviewLatestCheckKnown = true
+		repo.OverviewLatestCheckFetchedAt = now
+		repo.OverviewLatestCheckError = ""
+	} else {
+		repo.OverviewLatestCheckKnown = false
+		repo.OverviewLatestCheckError = "default-branch CI snapshot unavailable"
+	}
+	for _, ref := range snapshot.Refs.Nodes {
+		for _, commit := range ref.Target.RecentHistory.Nodes {
+			for _, suite := range commit.CheckSuites.Nodes {
+				appendSuite(ref.Name, suite, false)
+			}
+			if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
+				repo.CIRunsTruncated = true
+			}
+		}
+	}
+	repo.CIRunsTruncated = repo.CIRunsTruncated || snapshot.Refs.Page.HasNext
+	repo.CIFetchedAt = now
+	repo.CIKnown = true
+	repo.Fetched = now
+	return repo
+}
+
+func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []repository) ([]repository, error) {
+	query, err := buildRepositoryCISnapshotQuery(requested)
+	if err != nil {
+		return nil, err
+	}
+	payload, _ := json.Marshal(map[string]string{"query": query})
+	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return nil, err
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("read repository CI snapshot: %w", readErr)
+	}
+	var result repositoryCISnapshotResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("decode repository CI snapshot: %w", err)
+	}
+	var budget struct {
+		Data struct {
+			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &budget); err == nil {
+		c.observeGraphQLRateLimit(budget.Data.RateLimit)
+	}
+	if len(result.Errors) > 0 {
+		c.pauseForGraphQLFailure(result.Errors[0].Message)
+		return nil, fmt.Errorf("repository CI GraphQL: %s", result.Errors[0].Message)
+	}
+	updated := make([]repository, 0, len(requested))
+	for i, repo := range requested {
+		snapshot := result.Data[fmt.Sprintf("r%d", i)]
+		if snapshot == nil {
+			return updated, fmt.Errorf("repository CI snapshot missing %s", repo.FullName)
+		}
+		enriched := applyRepositoryCISnapshot(repo, snapshot, time.Now())
+		running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
+		if runningErr != nil {
+			if c.requestPaused() {
+				updated = append(updated, enriched)
+				return updated, runningErr
+			}
+			enriched = markOverviewWorkflowStatusCountError(enriched, "running", runningErr)
+		} else {
+			enriched = applyOverviewWorkflowStatusCount(enriched, "running", running, time.Now())
+		}
+		queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
+		if queuedErr != nil {
+			if c.requestPaused() {
+				updated = append(updated, enriched)
+				return updated, queuedErr
+			}
+			enriched = markOverviewWorkflowStatusCountError(enriched, "queued", queuedErr)
+		} else {
+			enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
+		}
+		enriched.ActionsLastProbeAt = time.Now()
+		enriched.ActionsLastProbePushAt = enriched.PushedAt
+		updated = append(updated, enriched)
+	}
+	return updated, nil
+}
+
+func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, previous []repository) (string, []repository, error) {
+	old := make(map[string]repository, len(previous))
+	for _, repo := range previous {
+		old[repo.FullName] = repo
+	}
 	var all []repository
 	var login, after string
 	for {
@@ -749,27 +1095,37 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 		payload, _ := json.Marshal(map[string]any{"query": repoQuery, "variables": map[string]any{"after": nullable(after), "baseline": baselineValue, "hasBaseline": !baseline.IsZero()}})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 		if err != nil {
-			return login, nil, err
+			return login, all, err
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			err = responseError(resp)
 			resp.Body.Close()
-			return login, nil, err
+			return login, all, err
 		}
 		var result repoResponse
 		err = json.NewDecoder(resp.Body).Decode(&result)
 		resp.Body.Close()
 		if err != nil {
-			return login, nil, fmt.Errorf("decode repository snapshot: %w", err)
+			return login, all, fmt.Errorf("decode repository snapshot: %w", err)
+		}
+		c.observeGraphQLRateLimit(result.Data.RateLimit)
+		for _, graphErr := range result.Errors {
+			c.pauseForGraphQLFailure(graphErr.Message)
 		}
 		historyErrors, historyErr := repositoryHistoryErrors(result.Errors)
 		if historyErr != nil {
-			return login, nil, historyErr
+			return login, all, historyErr
 		}
 		login = result.Data.Viewer.Login
 		for nodeIndex, n := range result.Data.Viewer.Repositories.Nodes {
-			ciFetchedAt := time.Now()
-			r := repository{FullName: n.NameWithOwner, Name: n.Name, URL: n.URL, Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks, PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total, BranchN: n.Refs.Total, BranchesFetched: ciFetchedAt, CIKnown: true, CIFetchedAt: ciFetchedAt}
+			now := time.Now()
+			r := repository{
+				FullName: n.NameWithOwner, GraphQLID: n.ID, Name: n.Name, URL: n.URL,
+				Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks,
+				PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total,
+				BranchN: n.Refs.Total, BranchesFetched: now, CIKnown: true,
+				OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+			}
 			for _, entry := range n.WorkflowFiles.Entries {
 				name := strings.ToLower(entry.Name)
 				if entry.Type == "blob" && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
@@ -785,8 +1141,6 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 					r.BaselineError = "no default branch"
 				default:
 					if len(n.Refs.Nodes) == 0 && n.Default.Target.History != nil {
-						// Compatibility fallback for a repository whose branch-ref
-						// connection is empty in a partial GraphQL response.
 						r.BaselineCountKnown = true
 						r.BaselineCommitCount = n.Default.Target.History.Total
 						if len(n.Default.Target.History.Nodes) > 0 {
@@ -822,62 +1176,6 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 			if n.Default != nil {
 				r.Default = n.Default.Name
 			}
-			seenRunIDs := make(map[int64]bool)
-			appendSuite := func(branchName string, suite graphQLCheckSuite) {
-				if suite.App.Slug != "github-actions" || suite.WorkflowRun.DatabaseID == 0 || seenRunIDs[suite.WorkflowRun.DatabaseID] {
-					return
-				}
-				seenRunIDs[suite.WorkflowRun.DatabaseID] = true
-				r.HasCI = true
-				status := strings.ToLower(suite.Status)
-				if status == "queued" || status == "requested" || status == "pending" {
-					status = "queued"
-				}
-				createdAt := suite.WorkflowRun.CreatedAt
-				if createdAt == "" {
-					createdAt = suite.CreatedAt
-				}
-				updatedAt := suite.WorkflowRun.UpdatedAt
-				if updatedAt == "" {
-					updatedAt = suite.UpdatedAt
-				}
-				title := suite.WorkflowRun.DisplayTitle
-				if title == "" {
-					title = suite.App.Name
-				}
-				r.Runs = append(r.Runs, run{
-					ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title, Branch: branchName,
-					Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
-					Status: status, Conclusion: strings.ToLower(suite.Conclusion),
-					CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
-					URL: suite.WorkflowRun.URL,
-					Actor: struct {
-						Login string `json:"login"`
-					}{Login: suite.Creator.Login},
-				})
-			}
-			if n.Default != nil {
-				if n.Default.Target.CheckSuites.Total > len(n.Default.Target.CheckSuites.Nodes) {
-					r.CIRunsTruncated = true
-				}
-				for _, suite := range n.Default.Target.CheckSuites.Nodes {
-					appendSuite(n.Default.Name, suite)
-				}
-			}
-			for _, ref := range n.Refs.Nodes {
-				for _, commit := range ref.Target.RecentHistory.Nodes {
-					if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
-						r.CIRunsTruncated = true
-					}
-					for _, suite := range commit.CheckSuites.Nodes {
-						appendSuite(ref.Name, suite)
-					}
-				}
-			}
-			r.CIRunsTruncated = r.CIRunsTruncated || n.Refs.Page.HasNext
-			if len(r.Runs) > 0 {
-				r.Fetched = ciFetchedAt
-			}
 			r.PRsTruncated = n.PRs.Page.HasNext
 			for _, p := range n.PRs.Nodes {
 				pr := pullRequestSummary{
@@ -904,18 +1202,87 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time) (
 				r.PullRequests = append(r.PullRequests, pr)
 			}
 			for _, b := range n.Refs.Nodes {
-				br := branch{Name: b.Name, SHA: b.Target.OID, Date: b.Target.Date, Msg: b.Target.Message}
-				r.Branches = append(r.Branches, br)
+				r.Branches = append(r.Branches, branch{Name: b.Name, SHA: b.Target.OID, Date: b.Target.Date, Msg: b.Target.Message})
+			}
+			if previousRepo, ok := old[r.FullName]; ok {
+				r = mergeRepositorySnapshot(r, previousRepo)
 			}
 			all = append(all, r)
 		}
 		page := result.Data.Viewer.Repositories.Page
+		if c.requestPaused() {
+			return login, all, fmt.Errorf("repository snapshot stopped at GraphQL quota reserve or API cooldown")
+		}
 		if !page.HasNext {
 			break
+		}
+		if page.End == "" || page.End == after {
+			return login, all, fmt.Errorf("repository pagination did not advance")
 		}
 		after = page.End
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
+
+	now := time.Now()
+	var eligible []repository
+	for i := range all {
+		if all[i].CIKnown && !all[i].HasCI {
+			all[i] = applyOverviewNoCI(all[i], now)
+			all[i].CIFetchedAt = now
+			all[i].Fetched = now
+			all[i].Runs = nil
+			continue
+		}
+		if shouldRefreshOverviewActions(all[i], now) {
+			eligible = append(eligible, all[i])
+		}
+	}
+	sort.SliceStable(eligible, func(i, j int) bool {
+		active := func(repo repository) bool {
+			return (repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0) ||
+				(repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
+				repo.OverviewLatestCheck.Status == "in_progress" ||
+				overviewSuiteStatus(repo.OverviewLatestCheck.Status) == "queued"
+		}
+		ai, aj := active(eligible[i]), active(eligible[j])
+		if ai != aj {
+			return ai
+		}
+		li, lj := eligible[i].ActionsLastProbeAt, eligible[j].ActionsLastProbeAt
+		if !li.Equal(lj) {
+			if li.IsZero() {
+				return true
+			}
+			if lj.IsZero() {
+				return false
+			}
+			return li.Before(lj)
+		}
+		pi, pj := parseTime(eligible[i].PushedAt), parseTime(eligible[j].PushedAt)
+		return pi.After(pj)
+	})
+	var candidates []repository
+	for _, candidate := range eligible {
+		if !c.reserveOverviewActionsProbe() {
+			break
+		}
+		candidate.OverviewActionsProbe = true
+		candidates = append(candidates, candidate)
+	}
+	if len(candidates) > 0 {
+		updated, err := c.fetchRepositoryCISnapshot(ctx, candidates)
+		for _, item := range updated {
+			for i := range all {
+				if all[i].FullName == item.FullName {
+					all[i] = item
+					break
+				}
+			}
+		}
+		if err != nil {
+			return login, all, err
+		}
+	}
 	return login, all, nil
 }
 
@@ -1250,11 +1617,13 @@ func (m *model) startOverviewBatches() []tea.Cmd {
 	return cmds
 }
 
-func fetchReposCmd(c *apiClient, baseline time.Time) tea.Cmd {
+func fetchReposCmd(c *apiClient, baseline time.Time, previous []repository) tea.Cmd {
+	snapshot := append([]repository(nil), previous...)
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		login, repos, err := c.fetchRepositories(ctx, baseline)
+		c.resetOverviewActionsBudget(10)
+		login, repos, err := c.fetchRepositories(ctx, baseline, snapshot)
 		return reposMsg{login, repos, err}
 	}
 }
@@ -1866,6 +2235,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case overviewMsg:
 		if msg.err != nil {
+			// A failed refresh is not evidence that cached GitHub facts are false.
+			// Keep the last good snapshot intact and expose one source-level error.
 			m.busyRepos = false
 			m.overviewLoading = false
 			m.overviewPending = nil
@@ -1874,12 +2245,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.backoff("repos")
 			for i := range m.repos {
 				m.repos[i].OverviewPending = false
-				m.repos[i].OverviewCountsError = msg.err.Error()
-				m.repos[i].RunningWorkflowError = msg.err.Error()
-				m.repos[i].QueuedWorkflowError = msg.err.Error()
-				m.repos[i].OverviewLatestCheckError = msg.err.Error()
 			}
-			saveCache(m)
 		} else {
 			m.clearBackoff("repos")
 			m.repos = msg.repos
@@ -1904,23 +2270,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.overviewBatchInFlight > 0 {
 			m.overviewBatchInFlight--
 		}
+		for _, updated := range msg.repos {
+			if repo := m.repoByName(updated.FullName); repo != nil {
+				*repo = updated
+			}
+		}
 		if msg.err != nil {
-			m.lastErr = "Overview batch: " + msg.err.Error()
-			for _, requested := range msg.requested {
-				if repo := m.repoByName(requested.FullName); repo != nil {
-					repo.OverviewPending = false
-					repo.OverviewCountsError = msg.err.Error()
-					repo.RunningWorkflowError = msg.err.Error()
-					repo.QueuedWorkflowError = msg.err.Error()
-					repo.OverviewLatestCheckError = msg.err.Error()
-				}
+			m.lastErr = "Overview refresh paused; last good values retained: " + msg.err.Error()
+			m.overviewPending = nil
+			m.overviewLoading = false
+			m.busyRepos = false
+			m.backoff("repos")
+			for i := range m.repos {
+				m.repos[i].OverviewPending = false
 			}
-		} else {
-			for _, updated := range msg.repos {
-				if repo := m.repoByName(updated.FullName); repo != nil {
-					*repo = updated
-				}
-			}
+			saveCache(m)
+			break
 		}
 		m.overviewBatchDone += len(msg.requested)
 		cmds := m.startOverviewBatches()
@@ -1937,6 +2302,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reposMsg:
 		m.busyRepos = false
 		if msg.err != nil {
+			// A later-page or CI enrichment failure must not discard repositories
+			// and details already retrieved in this refresh.
+			if len(msg.repos) > 0 {
+				merged := make(map[string]repository, len(m.repos)+len(msg.repos))
+				for _, old := range m.repos {
+					merged[old.FullName] = old
+				}
+				for _, partial := range msg.repos {
+					if old, ok := merged[partial.FullName]; ok {
+						partial = mergeRepositorySnapshot(partial, old)
+					}
+					merged[partial.FullName] = partial
+				}
+				m.repos = m.repos[:0]
+				for _, repo := range merged {
+					m.repos = append(m.repos, repo)
+				}
+				sort.Slice(m.repos, func(i, j int) bool { return m.repos[i].Name < m.repos[j].Name })
+				if msg.login != "" {
+					m.login = msg.login
+				}
+				saveCache(m)
+			}
 			m.lastErr = msg.err.Error()
 			m.busyBaseline = false
 			m.backoff("repos")
@@ -2065,14 +2453,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// refreshAll bypasses the normal refresh schedule. A forced refresh clears ETags
-// so GitHub returns fresh representations instead of responding with HTTP 304.
-func (m *model) refreshActiveTab(force bool) []tea.Cmd {
-	if force {
-		m.api.mu.Lock()
-		m.api.etags = make(map[string]string)
-		m.api.mu.Unlock()
-	}
+// refreshActiveTab bypasses view-level freshness schedules without discarding
+// HTTP validators. Conditional GETs remain useful during explicit refreshes.
+func (m *model) refreshActiveTab(_ bool) []tea.Cmd {
 	if m.focus == 0 || m.focus == 1 || m.focus == 2 || m.focus == 3 {
 		if m.busyRepos {
 			m.lastErr = "Refresh already in progress"
@@ -2082,9 +2465,12 @@ func (m *model) refreshActiveTab(force bool) []tea.Cmd {
 		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
 		m.lastErr = "Refreshing " + labels[m.focus] + "…"
 		if m.focus == 0 {
+			// A single refresh may spend Actions status requests on at most ten
+			// repositories; changed/active repositories are considered first.
+			m.api.resetOverviewActionsBudget(10)
 			return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 		}
-		return []tea.Cmd{fetchReposCmd(m.api, time.Time{})}
+		return []tea.Cmd{fetchReposCmd(m.api, time.Time{}, append([]repository(nil), m.repos...))}
 	}
 	return nil
 }
@@ -2289,13 +2675,44 @@ func (m *model) backoff(key string) {
 func (m *model) clearBackoff(key string) { delete(m.failures, key); delete(m.retryAt, key) }
 
 func mergeRepositorySnapshot(next, previous repository) repository {
-	next.RunningWorkflowCount = previous.RunningWorkflowCount
-	next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
-	next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
-	next.RunningWorkflowError = previous.RunningWorkflowError
-	next.Branches = previous.Branches
-	next.BranchesFetched = previous.BranchesFetched
-	next.BranchHistoryDays = previous.BranchHistoryDays
+	if next.RunningWorkflowFetchedAt.IsZero() {
+		next.RunningWorkflowCount = previous.RunningWorkflowCount
+		next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
+		next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
+		next.RunningWorkflowError = previous.RunningWorkflowError
+	}
+	if next.QueuedWorkflowFetchedAt.IsZero() {
+		next.QueuedWorkflowCount = previous.QueuedWorkflowCount
+		next.QueuedWorkflowCountKnown = previous.QueuedWorkflowCountKnown
+		next.QueuedWorkflowFetchedAt = previous.QueuedWorkflowFetchedAt
+		next.QueuedWorkflowError = previous.QueuedWorkflowError
+	}
+	if next.ActionsLastProbeAt.IsZero() {
+		next.ActionsLastProbeAt = previous.ActionsLastProbeAt
+		next.ActionsLastProbePushAt = previous.ActionsLastProbePushAt
+	}
+	if next.CIFetchedAt.IsZero() {
+		next.Runs = previous.Runs
+		next.CIRunsTruncated = previous.CIRunsTruncated
+		next.CIFetchedAt = previous.CIFetchedAt
+		next.Fetched = previous.Fetched
+	}
+	if next.OverviewLatestCheckFetchedAt.IsZero() {
+		next.OverviewLatestCheck = previous.OverviewLatestCheck
+		next.OverviewLatestCheckKnown = previous.OverviewLatestCheckKnown
+		next.OverviewLatestCheckFetchedAt = previous.OverviewLatestCheckFetchedAt
+		next.OverviewLatestCheckError = previous.OverviewLatestCheckError
+	}
+	if next.OverviewCountsFetchedAt.IsZero() {
+		next.OverviewCountsKnown = previous.OverviewCountsKnown
+		next.OverviewCountsFetchedAt = previous.OverviewCountsFetchedAt
+		next.OverviewCountsError = previous.OverviewCountsError
+	}
+	if previous.BranchesFetched.After(next.BranchesFetched) || len(previous.Branches) > len(next.Branches) {
+		next.Branches = previous.Branches
+		next.BranchesFetched = previous.BranchesFetched
+		next.BranchHistoryDays = previous.BranchHistoryDays
+	}
 	next.Commits = previous.Commits
 	next.CommitHistoryDays = previous.CommitHistoryDays
 	next.CommitsFetched = previous.CommitsFetched
