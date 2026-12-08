@@ -418,3 +418,25 @@ func TestOverviewActionsFallbackFailureIsMarkedAsAnActualError(t *testing.T) {
 		t.Fatalf("actual API failure was not exposed as ERR evidence: %+v", got)
 	}
 }
+
+
+func TestOverviewWorkflowStatusErrorsDoNotEraseOtherStatusCounts(t *testing.T) {
+	now := time.Now().UTC()
+	repo := repository{}
+	repo = applyOverviewWorkflowStatusCount(repo, "queued", 3, now)
+	repo = markOverviewWorkflowStatusCountError(repo, "running", fmt.Errorf("HTTP 403: Actions access denied"))
+	if repo.RunningWorkflowCountKnown || !strings.Contains(repo.RunningWorkflowError, "HTTP 403") {
+		t.Fatalf("running status error was not retained: %+v", repo)
+	}
+	if !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 3 || repo.QueuedWorkflowError != "" {
+		t.Fatalf("queued count was erased by unrelated running error: %+v", repo)
+	}
+
+	repo = applyOverviewWorkflowStatusCount(repo, "running", 5, now)
+	if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 5 || repo.RunningWorkflowError != "" {
+		t.Fatalf("successful running refresh did not clear its own error: %+v", repo)
+	}
+	if !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 3 {
+		t.Fatalf("running refresh changed queued count: %+v", repo)
+	}
+}
