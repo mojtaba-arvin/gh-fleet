@@ -1375,7 +1375,6 @@ func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) 
 	}
 }
 
-
 func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	now := time.Now().UTC()
 	if got := overviewCountLabel(0, false, time.Time{}, "", now); got != "?" {
@@ -1388,7 +1387,6 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 		t.Fatalf("stale known zero = %q, want 0*", got)
 	}
 }
-
 
 func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
 	now := time.Now().UTC()
