@@ -2900,6 +2900,9 @@ func overviewColumnCell(value string, width int, rightAlign bool) string {
 
 func overviewCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
 	if !known {
+		if errText != "" {
+			return "ERR"
+		}
 		return "?"
 	}
 	label := strconv.Itoa(value)
@@ -3000,6 +3003,7 @@ func latestWorkflowCompactLabel(repo repository, now time.Time) string {
 	if at := parseTime(stamp); !at.IsZero() {
 		age = ageLabel(now.Sub(at))
 	}
+	state = fit(state, 8)
 	label := state + " " + age
 	if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
 		label += "*"
