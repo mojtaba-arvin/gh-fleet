@@ -3005,8 +3005,17 @@ func (m model) renderOverviewSummary() string {
 		line += "   " + mutedStyle.Render("FETCH "+strconv.Itoa(m.overviewBatchDone)+"/"+strconv.Itoa(m.overviewBatchTotal))
 	}
 	if m.agentEventsPath != "" {
-		count, _ := countAgentTasks(m.agentTasks, now)
-		line += "   ·   " + fmt.Sprintf("AG %d", count)
+		agentLabel := "AGENTS ?"
+		switch {
+		case m.busyAgentPoll:
+			agentLabel = "AGENTS …"
+		case m.agentLastErr != "":
+			agentLabel = "AGENTS ?"
+		case !m.lastAgentPoll.IsZero():
+			count, _ := countAgentTasks(m.agentTasks, now)
+			agentLabel = fmt.Sprintf("AGENTS %d", count)
+		}
+		line += "   ·   " + agentLabel
 	}
 	return fit(line, m.width)
 }
