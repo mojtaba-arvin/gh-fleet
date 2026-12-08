@@ -274,6 +274,36 @@ func (c *apiClient) resetOverviewActionsBudget(limit int) {
 	c.overviewActionsBudget = max(0, limit)
 }
 
+func (c *apiClient) observeGraphQLRateLimit(limit overviewGraphQLRateLimit) {
+	if limit.Remaining > 100 {
+		return
+	}
+	until := parseTime(limit.ResetAt)
+	if until.IsZero() || !until.After(time.Now()) {
+		until = time.Now().Add(time.Minute)
+	}
+	c.mu.Lock()
+	if until.After(c.rateLimitUntil) {
+		c.rateLimitUntil = until
+	}
+	c.mu.Unlock()
+}
+
+func (c *apiClient) pauseForGraphQLFailure(message string) {
+	lower := strings.ToLower(message)
+	if !strings.Contains(lower, "rate limit") && !strings.Contains(lower, "rate_limited") &&
+		!strings.Contains(lower, "abuse detection") {
+		return
+	}
+	c.mu.Lock()
+	until := time.Now().Add(time.Minute)
+	if until.After(c.rateLimitUntil) {
+		c.rateLimitUntil = until
+	}
+	c.secondaryLimitFailures++
+	c.mu.Unlock()
+}
+
 func (c *apiClient) requestPaused() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
