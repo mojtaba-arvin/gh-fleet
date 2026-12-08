@@ -228,7 +228,12 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 						return "", nil, fmt.Errorf("decode workflow metadata for %s: %w", item.FullName, err)
 					}
 				}
-				repo.WorkflowCount = len(workflowTree.Entries)
+				for _, entry := range workflowTree.Entries {
+					name := strings.ToLower(entry.Name)
+					if entry.Type == "blob" && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
+						repo.WorkflowCount++
+					}
+				}
 				repo.HasCI = repo.WorkflowCount > 0
 			}
 			// Preserve the last successful snapshot while this refresh is in flight.
