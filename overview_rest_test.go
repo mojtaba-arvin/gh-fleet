@@ -76,7 +76,7 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 				if i > 0 {
 					nodes.WriteByte(',')
 				}
-				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`, i, i, i)
+				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`, i, i, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
