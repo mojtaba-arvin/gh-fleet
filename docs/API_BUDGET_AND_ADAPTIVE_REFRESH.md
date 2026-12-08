@@ -8,10 +8,10 @@ gh-fleet must remain useful during slow or partially unavailable GitHub APIs wit
 
 ### Repository discovery and metadata
 
-- One GraphQL discovery page returns up to 100 repositories, push timestamps, default branch names, and the actual YAML workflow files under `.github/workflows`.
-- Repository metadata and scalar open issue / PR / branch totals are enriched in GraphQL batches of up to 25 repositories.
-- Only one enrichment batch is in flight.
-- The batch query includes CheckSuite fields only for repositories admitted by the adaptive Actions scheduler and the per-refresh budget.
+- Overview discovery returns up to 100 repositories, push timestamps, default branch names, and actual YAML workflow files under `.github/workflows`.
+- Overview metadata and scalar open issue / PR / branch totals are enriched in GraphQL batches of up to 25 repositories; only one batch is in flight.
+- The Repositories, CI queue, and In Flight / Waiting views use a separate metadata-only GraphQL query with pages of 25 repositories. That query contains no CheckSuite or workflow-run fields.
+- After metadata is loaded, one separate cross-branch CI snapshot query is built only for repositories admitted by the adaptive scheduler. It samples the default branch and at most ten branch refs, with two recent commits and two suites per commit.
 
 ### Actions eligibility
 
@@ -32,13 +32,13 @@ A known-workflow repository receives one initial probe. The successful or attemp
 
 ### Hard fleet budget
 
-- At most 10 repositories receive Actions status probes during one Overview refresh.
+- At most 10 repositories receive CI probes during any fleet refresh (Overview, Repositories, CI queue, or In Flight / Waiting).
 - Each admitted repository uses two exact Actions REST count requests: `in_progress` and `queued`.
 - Therefore one Overview refresh makes at most 20 Actions status-count requests, regardless of fleet size.
 - CheckSuite samples are capped at five per admitted repository.
 - Repositories not admitted retain the last successful counts and timestamps; unknown or stale data is never rewritten as a fresh zero.
 
-The cap is deliberately conservative. Repeated manual refreshes cannot multiply the number of repositories probed faster than the per-repository interval and fleet cap permit.
+The cap is deliberately conservative. Repeated manual refreshes cannot multiply the number of repositories probed faster than the per-repository interval and fleet cap permit. The same scheduler and budget are shared by all tabs, rather than each tab maintaining its own independent Actions poller.
 
 ## Shared HTTP safety controls
 
