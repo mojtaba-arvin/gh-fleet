@@ -109,29 +109,30 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithoutRESTFanout(
 	}
 }
 
-func TestRequestRetriesTransientGETGatewayFailures(t *testing.T) {
+func TestRequestDoesNotRetryTransientGatewayFailuresAndOpensCircuitBreaker(t *testing.T) {
 	var attempts atomic.Int32
 	client := &apiClient{
 		token: "test",
 		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			n := attempts.Add(1)
-			status := http.StatusOK
-			body := "ok"
-			if n == 1 {
-				status = http.StatusBadGateway
-				body = "temporary gateway failure"
-			}
-			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+			attempts.Add(1)
+			return &http.Response{StatusCode: http.StatusBadGateway, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("temporary gateway failure")), Request: req}, nil
 		})},
 		etags: map[string]string{},
 	}
 	resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/demo", nil, "")
 	if err != nil {
-		t.Fatalf("request after transient gateway failure: %v", err)
+		t.Fatalf("first request should return the upstream response: %v", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || attempts.Load() != 2 {
-		t.Fatalf("request result = status %d after %d attempts, want 200 after one retry", resp.StatusCode, attempts.Load())
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway || attempts.Load() != 1 {
+		t.Fatalf("first request status=%d attempts=%d; want 502 and exactly one attempt", resp.StatusCode, attempts.Load())
+	}
+	_, err = client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/demo", nil, "")
+	if err == nil || !strings.Contains(err.Error(), "circuit breaker") {
+		t.Fatalf("second request error=%v; want circuit-breaker pause", err)
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("circuit breaker allowed %d HTTP attempts; want exactly one", attempts.Load())
 	}
 }
 
