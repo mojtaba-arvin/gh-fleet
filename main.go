@@ -2909,14 +2909,11 @@ func latestWorkflowLabel(repo repository, now time.Time) string {
 		}
 		return "?"
 	}
-	if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
-		if repo.LatestWorkflowRun.ID > 0 {
-			return "STALE"
-		}
-		return "STALE"
-	}
 	item := repo.LatestWorkflowRun
 	if item.ID == 0 {
+		if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
+			return "NO RUN*"
+		}
 		return "NO RUN"
 	}
 	state := strings.ToUpper(item.Status)
@@ -2937,7 +2934,11 @@ func latestWorkflowLabel(repo repository, now time.Time) string {
 	if at := parseTime(stamp); !at.IsZero() {
 		age = ageLabel(now.Sub(at))
 	}
-	return fit(state+" "+age, 18)
+	label := state + " " + age
+	if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
+		label += "*"
+	}
+	return fit(label, 18)
 }
 
 func latestWorkflowStyle(repo repository) lipgloss.Style {
