@@ -1897,7 +1897,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for i := range m.repos {
 				m.repos[i].OverviewPending = false
 			}
-else {
+		} else {
 			m.clearBackoff("repos")
 			m.repos = msg.repos
 			m.login = msg.login
