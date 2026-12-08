@@ -1886,6 +1886,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case overviewMsg:
 		if msg.err != nil {
+			// A failed refresh is not evidence that cached GitHub facts are false.
+			// Keep the last good snapshot intact and expose one source-level error.
 			m.busyRepos = false
 			m.overviewLoading = false
 			m.overviewPending = nil
@@ -1894,13 +1896,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.backoff("repos")
 			for i := range m.repos {
 				m.repos[i].OverviewPending = false
-				m.repos[i].OverviewCountsError = msg.err.Error()
-				m.repos[i].RunningWorkflowError = msg.err.Error()
-				m.repos[i].QueuedWorkflowError = msg.err.Error()
-				m.repos[i].OverviewLatestCheckError = msg.err.Error()
 			}
-			saveCache(m)
-		} else {
+else {
 			m.clearBackoff("repos")
 			m.repos = msg.repos
 			m.login = msg.login
