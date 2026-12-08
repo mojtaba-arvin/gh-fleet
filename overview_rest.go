@@ -20,7 +20,7 @@ const (
 	overviewGraphQLBatchSizeDefault = 25
 	overviewGraphQLBatchSizeMax     = 25
 	overviewBatchConcurrency        = 1
-	overviewChecksPerRepository     = 20
+	overviewChecksPerRepository     = 5
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
@@ -682,12 +682,20 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			// repositories with current/recent CI evidence and obey a fleet budget.
 			running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
 			if runningErr != nil {
+				if c.requestPaused() {
+					updated = append(updated, enriched)
+					return updated, runningErr
+				}
 				enriched = markOverviewWorkflowStatusCountError(enriched, "running", runningErr)
 			} else {
 				enriched = applyOverviewWorkflowStatusCount(enriched, "running", running, time.Now())
 			}
 			queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
 			if queuedErr != nil {
+				if c.requestPaused() {
+					updated = append(updated, enriched)
+					return updated, queuedErr
+				}
 				enriched = markOverviewWorkflowStatusCountError(enriched, "queued", queuedErr)
 			} else {
 				enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
