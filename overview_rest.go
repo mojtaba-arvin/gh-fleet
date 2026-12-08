@@ -251,6 +251,16 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 	}
 
 	sort.SliceStable(repos, func(i, j int) bool {
+		active := func(repo repository) bool {
+			return (repo.RunningWorkflowCountKnown && repo.RunningWorkflowCount > 0) ||
+				(repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowCount > 0) ||
+				repo.OverviewLatestCheck.Status == "in_progress" ||
+				overviewSuiteStatus(repo.OverviewLatestCheck.Status) == "queued"
+		}
+		ai, aj := active(repos[i]), active(repos[j])
+		if ai != aj {
+			return ai
+		}
 		ti, tj := parseTime(repos[i].PushedAt), parseTime(repos[j].PushedAt)
 		if !ti.Equal(tj) {
 			if ti.IsZero() {
