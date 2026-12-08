@@ -100,7 +100,7 @@ func TestOverviewUsesExactStatusEndpointsOnlyWhenRunSampleIsTruncated(t *testing
 		case "":
 			return overviewResponse(req, http.StatusOK, `{"total_count":101,"workflow_runs":[{"id":101,"status":"completed","conclusion":"success","created_at":"2026-12-08T05:00:00Z"}]}`, nil), nil
 		case "in_progress":
-			return overviewResponse(req, http.StatusOK, `{"total_count":12}`, nil), nil
+			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":12,"status":"in_progress","updated_at":"2026-12-08T00:00:00Z"},{"id":13,"status":"in_progress","updated_at":"2026-12-08T06:45:00Z"}]}`, nil), nil
 		case "queued":
 			return overviewResponse(req, http.StatusOK, `{"total_count":7}`, nil), nil
 		default:
@@ -115,9 +115,9 @@ func TestOverviewUsesExactStatusEndpointsOnlyWhenRunSampleIsTruncated(t *testing
 	if actionsRequests.Load() != 3 {
 		t.Fatalf("Actions requests=%d, want sample + two exact status counts", actionsRequests.Load())
 	}
-	if repos[0].RunningWorkflowCount != 12 || repos[0].QueuedWorkflowCount != 7 ||
+	if repos[0].RunningWorkflowCount != 1 || repos[0].QueuedWorkflowCount != 7 ||
 		!repos[0].RunningWorkflowCountKnown || !repos[0].QueuedWorkflowCountKnown {
-		t.Fatalf("truncated sample was used as exact totals: running=%d queued=%d", repos[0].RunningWorkflowCount, repos[0].QueuedWorkflowCount)
+		t.Fatalf("live running filter was not applied to exact totals: running=%d queued=%d", repos[0].RunningWorkflowCount, repos[0].QueuedWorkflowCount)
 	}
 }
 
@@ -263,4 +263,19 @@ func TestOverviewSpaceRefreshUsesBatchedMetricsSnapshot(t *testing.T) {
 	if got.Issues != 2 || got.PRs != 3 || got.BranchN != 4 || !got.RunningWorkflowCountKnown || !got.QueuedWorkflowCountKnown {
 		t.Fatalf("Overview refresh omitted dashboard metrics: %+v", got)
 	}
+}
+
+func TestOverviewExactRunningCountExcludesRunsOlderThanTwoHours(t *testing.T) {
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("status") != "in_progress" || req.URL.Query().Get("per_page") != "100" {
+			t.Fatalf("running count request = %s", req.URL)
+		}
+		return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[
+			{"id":1,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Hour).UTC().Format(time.RFC3339)+`"},
+			{"id":2,"status":"in_progress","updated_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`"}
+		]}`, nil), nil
+	})
+	got, _, err := client.fetchOverviewStatusCount(context.Background(), "acme/api", "in_progress", 0, false)
+	if err != nil { t.Fatalf("fetchOverviewStatusCount: %v", err) }
+	if got != 1 { t.Fatalf("live running count = %d, want 1 (exclude 15-hour stale run)", got) }
 }
