@@ -549,6 +549,8 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
 			if runningErr != nil {
 				if c.requestPaused() {
+					enriched.ActionsLastProbeAt = time.Now()
+					enriched.ActionsLastProbePushAt = enriched.PushedAt
 					updated = append(updated, enriched)
 					return updated, runningErr
 				}
@@ -559,6 +561,8 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
 			if queuedErr != nil {
 				if c.requestPaused() {
+					enriched.ActionsLastProbeAt = time.Now()
+					enriched.ActionsLastProbePushAt = enriched.PushedAt
 					updated = append(updated, enriched)
 					return updated, queuedErr
 				}
@@ -566,10 +570,8 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			} else {
 				enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
 			}
-			if runningErr == nil && queuedErr == nil {
-				enriched.ActionsLastProbeAt = time.Now()
-				enriched.ActionsLastProbePushAt = enriched.PushedAt
-			}
+			enriched.ActionsLastProbeAt = time.Now()
+			enriched.ActionsLastProbePushAt = enriched.PushedAt
 		}
 		updated = append(updated, enriched)
 	}
