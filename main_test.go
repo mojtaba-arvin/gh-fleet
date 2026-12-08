@@ -1363,7 +1363,7 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 	}}}
 	rows := m.renderAttentionRows(38, 6)
 	view := strings.Join(rows, "\n")
-	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "2 RUNNING", "3 QUEUED", "FAIL", "17", "9", "4"} {
+	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "R:2", "Q:3", "CI:FAIL", "I:17", "B:9", "PR:4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("compact Overview missing %q:\n%s", want, view)
 		}
@@ -1371,6 +1371,24 @@ func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
 	for i, row := range rows {
 		if lipgloss.Width(row) > 38 {
 			t.Errorf("compact Overview row %d has width %d, want <=38: %q", i, lipgloss.Width(row), row)
+		}
+	}
+}
+
+func TestOverviewWideRowsUseLabeledCountsAndVerticalSeparators(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{width: 120, cursor: 0, repos: []repository{{
+		FullName: "acme/api", Name: "api", PushedAt: now.Add(-37*time.Minute).Format(time.RFC3339),
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 16, BranchN: 37, PRs: 0,
+		RunningWorkflowCount: 8, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		LatestWorkflowRun: run{Status: "queued", UpdatedAt: now.Add(-37*time.Minute).Format(time.RFC3339)},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+	}}}
+	view := strings.Join(m.renderAttentionRows(120, 4), "\n")
+	for _, want := range []string{"api", "37m ago", "8 RUNNING", "4 QUEUED", "QUEUED", "16", "37", "0", "│"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("wide Overview row missing %q:\n%s", want, view)
 		}
 	}
 }
