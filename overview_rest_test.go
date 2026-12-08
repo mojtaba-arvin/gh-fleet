@@ -162,7 +162,7 @@ func TestOverviewTruncatedHeadCheckSuiteSampleFallsBackToExactActionsRuns(t *tes
 				t.Fatalf("enrichment query did not request the exact HEAD oid: %s", body)
 			}
 			return overviewResponse(req, http.StatusOK,
-				`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"oid":"` + headSHA + `","checkSuites":{"totalCount":21,"nodes":[]}}}}}}`, nil), nil
+				`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"oid":"`+headSHA+`","checkSuites":{"totalCount":21,"nodes":[]}}}}}}`, nil), nil
 		}
 		actionsRequests.Add(1)
 		if req.URL.Query().Get("head_sha") != headSHA || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
