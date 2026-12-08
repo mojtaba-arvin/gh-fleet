@@ -486,7 +486,7 @@ func TestDormantRepositorySkipsCheckSuiteAndActionsPolling(t *testing.T) {
 				t.Fatalf("dormant repository query unexpectedly requested CheckSuites: %s", body)
 			}
 			return overviewResponse(req, http.StatusOK,
-				\`{"data":{"r0":{"issues":{"totalCount":2},"pullRequests":{"totalCount":1},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main"}}}}\`, nil), nil
+				`{"data":{"r0":{"issues":{"totalCount":2},"pullRequests":{"totalCount":1},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main"}}}}`, nil), nil
 		}
 		actionsRequests.Add(1)
 		t.Fatalf("dormant repository unexpectedly triggered Actions request: %s", req.URL)
@@ -515,14 +515,14 @@ func TestRepositoryWithoutWorkflowFilesSkipsActionsEndpoints(t *testing.T) {
 		if req.Method == http.MethodPost {
 			body, _ := io.ReadAll(req.Body)
 			if strings.Contains(string(body), "repositories(first:100") {
-				node := strings.Replace(overviewDiscoveryNode("api"), \`"object":{"entries":[{"name":"ci.yml","type":"blob"}]}\`, \`"object":null\`, 1)
+				node := strings.Replace(overviewDiscoveryNode("api"), `"object":{"entries":[{"name":"ci.yml","type":"blob"}]}`, `"object":null`, 1)
 				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(node, false, ""), nil), nil
 			}
 			if strings.Contains(string(body), "checkSuites") {
 				t.Fatalf("repository without workflows requested CheckSuites: %s", body)
 			}
 			return overviewResponse(req, http.StatusOK,
-				\`{"data":{"r0":{"issues":{"totalCount":0},"pullRequests":{"totalCount":0},"refs":{"totalCount":1},"defaultBranchRef":{"name":"main"}}}}\`, nil), nil
+				`{"data":{"r0":{"issues":{"totalCount":0},"pullRequests":{"totalCount":0},"refs":{"totalCount":1},"defaultBranchRef":{"name":"main"}}}}`, nil), nil
 		}
 		actionsRequests.Add(1)
 		t.Fatalf("repository without workflows called Actions API: %s", req.URL)
