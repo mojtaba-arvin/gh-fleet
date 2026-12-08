@@ -3051,7 +3051,6 @@ func (m model) renderAttentionRows(w, h int) []string {
 			nameW := max(8, w-16)
 			first := repoNameStyle(repo, now).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
 				" " + numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued)
-			lastCI := latestWorkflowLabel(repo, now)
 			second := latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
 				" " + numberStyle.Render("I:"+issues) +
 				" " + branchDataStyle.Render("B:"+branches) +
