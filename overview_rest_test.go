@@ -136,10 +136,10 @@ func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 	client.etags["overview-actions-all:acme/api"] = `"actions-v1"`
 	oldTime := time.Now().Add(-time.Hour)
 	previous := []repository{{
-		FullName: "acme/api",
+		FullName:             "acme/api",
 		RunningWorkflowCount: 9, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: oldTime,
 		QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: oldTime,
-		LatestWorkflowRun: run{ID: 77, Status: "completed", Conclusion: "success"},
+		LatestWorkflowRun:      run{ID: 77, Status: "completed", Conclusion: "success"},
 		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: oldTime,
 	}}
 	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
@@ -194,7 +194,9 @@ func TestOverviewGraphQLPaginationUsesOneHundredRepositoriesPerRequest(t *testin
 			if page == 1 {
 				var nodes strings.Builder
 				for i := 0; i < 100; i++ {
-					if i > 0 { nodes.WriteByte(',') }
+					if i > 0 {
+					nodes.WriteByte(',')
+				}
 					fmt.Fprintf(&nodes, `{"nameWithOwner":"acme/r%03d","name":"r%03d","issues":{"totalCount":0},"pullRequests":{"totalCount":0},"refs":{"totalCount":0}}`, i, i)
 				}
 				return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(nodes.String(), true, "cursor-100"), nil), nil
@@ -225,7 +227,8 @@ func TestOverviewBoundsConcurrentActionsRequests(t *testing.T) {
 			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(nodes.String(), false, ""), nil), nil
 		}
 		now := active.Add(1)
-		for seen := maximum.Load(); now > seen && !maximum.CompareAndSwap(seen, now); seen = maximum.Load() {}
+		for seen := maximum.Load(); now > seen && !maximum.CompareAndSwap(seen, now); seen = maximum.Load() {
+		}
 		time.Sleep(10 * time.Millisecond)
 		active.Add(-1)
 		return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
