@@ -1241,11 +1241,18 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, p
 		if ai != aj {
 			return ai
 		}
-		pi, pj := parseTime(eligible[i].PushedAt), parseTime(eligible[j].PushedAt)
-		if !pi.Equal(pj) {
-			return pi.After(pj)
+		li, lj := eligible[i].ActionsLastProbeAt, eligible[j].ActionsLastProbeAt
+		if !li.Equal(lj) {
+			if li.IsZero() {
+				return true
+			}
+			if lj.IsZero() {
+				return false
+			}
+			return li.Before(lj)
 		}
-		return eligible[i].ActionsLastProbeAt.Before(eligible[j].ActionsLastProbeAt)
+		pi, pj := parseTime(eligible[i].PushedAt), parseTime(eligible[j].PushedAt)
+		return pi.After(pj)
 	})
 	var candidates []repository
 	for _, candidate := range eligible {
