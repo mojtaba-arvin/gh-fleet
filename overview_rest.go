@@ -260,7 +260,6 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 	}
 	var query strings.Builder
 	query.WriteString("query {")
-	now := time.Now()
 	for i, repo := range repos {
 		if repo.GraphQLID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
