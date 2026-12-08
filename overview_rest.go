@@ -560,10 +560,7 @@ func applyOverviewActionsRuns(repo repository, runs []run, now time.Time) reposi
 			latest, latestFound = item, true
 		}
 	}
-	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
-	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
-	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
-	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+
 	repo.OverviewLatestCheck = latest
 	repo.OverviewLatestCheckKnown = true
 	repo.OverviewLatestCheckFetchedAt, repo.OverviewLatestCheckError = now, ""
