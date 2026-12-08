@@ -31,7 +31,7 @@ func overviewDiscoveryPayload(nodes string, hasNext bool, cursor string) string 
 }
 
 func overviewDiscoveryNode(name string) string {
-	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`,
+	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`,
 		"node-"+name, "acme/"+name, name, "https://github.com/acme/"+name)
 }
 
@@ -58,8 +58,15 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
 	var discoveryRequests, enrichmentRequests, totalGraphQL atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			status := req.URL.Query().Get("status")
+			if status != "in_progress" && status != "queued" {
+				t.Fatalf("unexpected Actions status query: %s", req.URL)
+			}
+			return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":1,"status":%q}]}`, status), nil), nil
+		}
 		if req.URL.String() != graphQLURL {
-			t.Fatalf("unexpected non-GraphQL request: %s %s", req.Method, req.URL)
+			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
 		}
 		body, _ := io.ReadAll(req.Body)
 		query := string(body)
@@ -76,7 +83,7 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 				if i > 0 {
 					nodes.WriteByte(',')
 				}
-				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","defaultBranchRef":{"name":"main"}}`, i, i, i, i)
+				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
@@ -109,10 +116,10 @@ func TestOverviewDiscoveryIsLightweightAndEnrichmentUsesFiveRepoBatches(t *testi
 			t.Fatalf("repo %s remained pending after all batches", repo.FullName)
 		}
 		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 1 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 1 {
-			t.Fatalf("repo %s HEAD check counts = %d/%d; want 1/1", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
+			t.Fatalf("repo %s repository-wide Actions counts = %d/%d; want 1/1", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
 		}
 		if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheck.Name != "CI" || repo.OverviewLatestCheck.Branch != "main" {
-			t.Fatalf("repo %s latest HEAD check = %+v", repo.FullName, repo.OverviewLatestCheck)
+			t.Fatalf("repo %s latest default-branch check = %+v", repo.FullName, repo.OverviewLatestCheck)
 		}
 		if i > 0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) {
 			t.Fatal("repositories are not sorted by most recent push")
@@ -165,8 +172,14 @@ func TestOverviewTruncatedHeadCheckSuiteSampleFallsBackToExactActionsRuns(t *tes
 				`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"oid":"`+headSHA+`","checkSuites":{"totalCount":21,"nodes":[]}}}}}}`, nil), nil
 		}
 		actionsRequests.Add(1)
+		if req.URL.Query().Get("status") != "" {
+			status := req.URL.Query().Get("status")
+			count := 2
+			if status == "queued" { count = 3 }
+			return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"total_count":%d,"workflow_runs":[{"id":99,"status":%q}]}`, count, status), nil), nil
+		}
 		if req.URL.Query().Get("head_sha") != headSHA || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
-			t.Fatalf("Actions fallback did not filter the exact HEAD: %s", req.URL.String())
+			t.Fatalf("latest HEAD Actions fallback did not filter the exact HEAD: %s", req.URL.String())
 		}
 		payload := `{"total_count":4,"workflow_runs":[
 			{"id":4,"name":"PR branch sync","head_branch":"main","head_sha":"` + headSHA + `","status":"completed","conclusion":"skipped","event":"issue_comment","created_at":"` + skippedAt + `","updated_at":"` + skippedAt + `","html_url":"https://example.test/4"},
@@ -184,9 +197,9 @@ func TestOverviewTruncatedHeadCheckSuiteSampleFallsBackToExactActionsRuns(t *tes
 	if actionsRequests.Load() != 1 {
 		t.Fatalf("Actions fallback requests=%d, want exactly one", actionsRequests.Load())
 	}
-	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 1 ||
-		!got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 1 {
-		t.Fatalf("exact HEAD Actions counts = %d/%d (known %v/%v), want 1/1",
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 ||
+		!got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 3 {
+		t.Fatalf("repository-wide Actions counts = %d/%d (known %v/%v), want 2/3",
 			got.RunningWorkflowCount, got.QueuedWorkflowCount, got.RunningWorkflowCountKnown, got.QueuedWorkflowCountKnown)
 	}
 	if !got.OverviewLatestCheckKnown || got.OverviewLatestCheck.ID != 3 ||
@@ -244,6 +257,9 @@ func TestOverviewSummaryKeepsKnownZeroAsLowerBoundWhenSomeRepositoriesAreUnknown
 
 func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
+		}
 		body, _ := io.ReadAll(req.Body)
 		if strings.Contains(string(body), "repositories(first:100") {
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
