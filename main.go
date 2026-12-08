@@ -2070,7 +2070,7 @@ func overviewRepoNameStyle(repo *repository, now time.Time) lipgloss.Style {
 		if age > 30*time.Minute && age <= 7*24*time.Hour &&
 			repo.RunningWorkflowCountKnown && repo.RunningWorkflowError == "" && repo.RunningWorkflowCount == 0 &&
 			repo.QueuedWorkflowCountKnown && repo.QueuedWorkflowError == "" && repo.QueuedWorkflowCount == 0 {
-			return activeStyle
+			return lipgloss.NewStyle().Foreground(orange).Bold(true)
 		}
 	}
 	return titleStyle
@@ -2457,6 +2457,7 @@ var (
 	green             = lipgloss.Color("#4ade80")
 	red               = lipgloss.Color("#fb7185")
 	yellow            = lipgloss.Color("#fbbf24")
+	orange            = lipgloss.Color("#fb923c")
 	purple            = lipgloss.Color("#c4b5fd")
 	blue              = lipgloss.Color("#60a5fa")
 	magenta           = lipgloss.Color("#f472b6")
@@ -2470,7 +2471,7 @@ var (
 	activeStyle       = lipgloss.NewStyle().Foreground(yellow).Bold(true)
 	branchStyle       = lipgloss.NewStyle().Foreground(purple)
 	numberStyle       = lipgloss.NewStyle().Foreground(blue)
-	runningCountStyle = lipgloss.NewStyle().Foreground(yellow).Bold(true)
+	runningCountStyle = lipgloss.NewStyle().Foreground(orange).Bold(true)
 	queuedCountStyle  = lipgloss.NewStyle().Foreground(purple).Bold(true)
 	trendStyle        = lipgloss.NewStyle().Foreground(purple)
 	peopleStyle       = lipgloss.NewStyle().Foreground(magenta)
@@ -3004,7 +3005,7 @@ func overviewPRStyle(value int, known bool) lipgloss.Style {
 		return badStyle
 	}
 	if known && value > 0 {
-		return activeStyle
+		return lipgloss.NewStyle().Foreground(orange).Bold(true)
 	}
 	return bodyStyle
 }
