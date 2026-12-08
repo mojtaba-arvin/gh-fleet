@@ -35,7 +35,7 @@ A known-workflow repository receives one initial probe. The successful or attemp
 - At most 10 repositories receive CI probes during any fleet refresh (Overview, Repositories, CI queue, or In Flight / Waiting).
 - Each admitted repository uses two exact Actions REST count requests: `in_progress` and `queued`.
 - Therefore one Overview refresh makes at most 20 Actions status-count requests, regardless of fleet size.
-- CheckSuite samples are capped at five per admitted repository.
+- Overview HEAD CheckSuite samples are capped at five per admitted repository. The Repositories / CI queue / In Flight snapshot uses five default-branch suites plus at most ten branch refs, two recent commits per branch, and two suites per commit.
 - Repositories not admitted retain the last successful counts and timestamps; unknown or stale data is never rewritten as a fresh zero.
 
 The cap is deliberately conservative. Repeated manual refreshes cannot multiply the number of repositories probed faster than the per-repository interval and fleet cap permit. The same scheduler and budget are shared by all tabs, rather than each tab maintaining its own independent Actions poller.
