@@ -261,6 +261,16 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 		if ai != aj {
 			return ai
 		}
+		li, lj := repos[i].ActionsLastProbeAt, repos[j].ActionsLastProbeAt
+		if !li.Equal(lj) {
+			if li.IsZero() {
+				return true
+			}
+			if lj.IsZero() {
+				return false
+			}
+			return li.Before(lj)
+		}
 		ti, tj := parseTime(repos[i].PushedAt), parseTime(repos[j].PushedAt)
 		if !ti.Equal(tj) {
 			if ti.IsZero() {
