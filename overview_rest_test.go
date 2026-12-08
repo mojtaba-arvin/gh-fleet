@@ -59,7 +59,7 @@ func TestOverviewGraphQLAndActionsPopulateEveryDashboardMetric(t *testing.T) {
 			}
 			return overviewResponse(req, http.StatusOK, `{"total_count":3,"workflow_runs":[
 				{"id":30,"name":"CI","display_title":"latest build","head_branch":"main","status":"completed","conclusion":"failure","created_at":"2026-12-08T05:00:00Z","updated_at":"2026-12-08T05:03:00Z","html_url":"https://github.com/acme/api/actions/runs/30"},
-				{"id":29,"name":"CI","status":"in_progress","run_started_at":""+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+","created_at":"2026-12-08T04:00:00Z"},
+				{"id":29,"name":"CI","status":"in_progress","run_started_at":"`+time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339)+`","created_at":"2026-12-08T04:00:00Z"},
 				{"id":28,"name":"CI","status":"queued","created_at":"2026-12-08T03:00:00Z"}
 			]}`, nil), nil
 		default:
@@ -128,7 +128,7 @@ func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 8, 2, 5), false, ""), nil), nil
 		}
 		if req.URL.Query().Get("status") == "in_progress" {
-			return overviewResponse(req, http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":88,"status":"in_progress","updated_at":"`+time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
+			return overviewResponse(req, http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":88,"status":"in_progress","run_started_at":"`+time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)+`"}]}`, nil), nil
 		}
 		if req.Header.Get("If-None-Match") != `"actions-v1"` {
 			t.Fatalf("Actions request omitted cached ETag: %q", req.Header.Get("If-None-Match"))
