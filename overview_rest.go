@@ -77,7 +77,7 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 	var login, after string
 	for {
 		payload, _ := json.Marshal(map[string]any{
-			"query": overviewGraphQLQuery,
+			"query":     overviewGraphQLQuery,
 			"variables": map[string]any{"after": nullable(after)},
 		})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
