@@ -584,6 +584,39 @@ func markOverviewActionsFallbackError(repo repository, err error) repository {
 	return repo
 }
 
+// fetchOverviewBatchFallback keeps the Overview useful when GitHub GraphQL is
+// unavailable. Repository-wide Actions counts are independent REST facts and
+// must not be discarded just because enrichment (issues/PRs/branches/HEAD CI)
+// timed out. Metrics that require GraphQL remain explicitly unknown.
+func (c *apiClient) fetchOverviewBatchFallback(ctx context.Context, requested []repository, cause error) []repository {
+	updated := make([]repository, 0, len(requested))
+	for _, repo := range requested {
+		repo.OverviewPending = false
+		repo.OverviewCountsKnown = false
+		repo.OverviewCountsFetchedAt = time.Time{}
+		repo.OverviewCountsError = "GraphQL repository enrichment unavailable: " + cause.Error()
+		repo.OverviewLatestCheck = run{}
+		repo.OverviewLatestCheckKnown = false
+		repo.OverviewLatestCheckFetchedAt = time.Time{}
+		repo.OverviewLatestCheckError = "GraphQL default-branch HEAD check unavailable: " + cause.Error()
+
+		running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
+		if runningErr != nil {
+			repo = markOverviewWorkflowStatusCountError(repo, "running", runningErr)
+		} else {
+			repo = applyOverviewWorkflowStatusCount(repo, "running", running, time.Now())
+		}
+		queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
+		if queuedErr != nil {
+			repo = markOverviewWorkflowStatusCountError(repo, "queued", queuedErr)
+		} else {
+			repo = applyOverviewWorkflowStatusCount(repo, "queued", queued, time.Now())
+		}
+		updated = append(updated, repo)
+	}
+	return updated
+}
+
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	query, err := buildOverviewBatchQuery(requested)
 	if err != nil {
@@ -592,18 +625,19 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	payload, _ := json.Marshal(map[string]string{"query": query})
 	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 	if err != nil {
-		return nil, err
+		return c.fetchOverviewBatchFallback(ctx, requested, err), nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		err = responseError(resp)
 		resp.Body.Close()
-		return nil, err
+		return c.fetchOverviewBatchFallback(ctx, requested, err), nil
 	}
 	var result overviewBatchResponse
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	resp.Body.Close()
 	if err != nil {
-		return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err)
+		decodeErr := fmt.Errorf("decode Overview GraphQL batch: %w", err)
+		return c.fetchOverviewBatchFallback(ctx, requested, decodeErr), nil
 	}
 	var graphQLError string
 	if len(result.Errors) > 0 {
@@ -617,12 +651,8 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			if graphQLError == "" {
 				graphQLError = "GitHub returned no detail for this repository"
 			}
-			repo.OverviewPending = false
-			repo.OverviewCountsError = graphQLError
-			repo.RunningWorkflowError = graphQLError
-			repo.QueuedWorkflowError = graphQLError
-			repo.OverviewLatestCheckError = graphQLError
-			updated = append(updated, repo)
+			fallback := c.fetchOverviewBatchFallback(ctx, []repository{repo}, fmt.Errorf("%s", graphQLError))
+			updated = append(updated, fallback[0])
 			continue
 		}
 		enriched := applyOverviewDetail(repo, detail, now)
