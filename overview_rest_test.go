@@ -442,3 +442,55 @@ func TestOverviewWorkflowStatusErrorsDoNotEraseOtherStatusCounts(t *testing.T) {
 		t.Fatalf("running refresh changed queued count: %+v", repo)
 	}
 }
+
+func TestOverviewGraphQLBatchTimeoutFallsBackToIndependentActionsRESTCounts(t *testing.T) {
+	var discovery, actions atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			body, _ := io.ReadAll(req.Body)
+			if strings.Contains(string(body), "repositories(first:100") {
+				discovery.Add(1)
+				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
+			}
+			return nil, fmt.Errorf("Post %s: context deadline exceeded", graphQLURL)
+		}
+		actions.Add(1)
+		status := req.URL.Query().Get("status")
+		switch status {
+		case "in_progress":
+			return overviewResponse(req, http.StatusOK, `{"total_count":4,"workflow_runs":[{"id":10,"status":"in_progress"}]}`, nil), nil
+		case "queued":
+			return overviewResponse(req, http.StatusOK, `{"total_count":2,"workflow_runs":[{"id":11,"status":"queued"}]}`, nil), nil
+		default:
+			t.Fatalf("unexpected REST request after GraphQL timeout: %s", req.URL)
+			return nil, fmt.Errorf("unexpected request")
+		}
+	})
+
+	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("fetchOverviewRepositories: %v", err)
+	}
+	if discovery.Load() != 1 || actions.Load() != 2 {
+		t.Fatalf("requests: discovery=%d Actions=%d; want 1 and 2", discovery.Load(), actions.Load())
+	}
+	if len(repos) != 1 {
+		t.Fatalf("repositories=%d, want 1", len(repos))
+	}
+	got := repos[0]
+	if got.OverviewPending {
+		t.Fatal("repository remained pending after REST fallback")
+	}
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 4 {
+		t.Fatalf("running count = %d known=%v; want 4 and known", got.RunningWorkflowCount, got.RunningWorkflowCountKnown)
+	}
+	if !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 2 {
+		t.Fatalf("queued count = %d known=%v; want 2 and known", got.QueuedWorkflowCount, got.QueuedWorkflowCountKnown)
+	}
+	if got.OverviewCountsKnown || got.OverviewCountsError == "" {
+		t.Fatalf("GraphQL-only issue/PR/branch metrics must remain explicitly unavailable: %+v", got)
+	}
+	if got.OverviewLatestCheckKnown || got.OverviewLatestCheckError == "" {
+		t.Fatalf("HEAD CI must remain explicitly unavailable after GraphQL timeout: %+v", got)
+	}
+}
