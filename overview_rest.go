@@ -36,9 +36,6 @@ const overviewGraphQLQuery = `query($after:String) {
 				url
 				isPrivate
 				pushedAt
-				object(expression:"HEAD:.github/workflows") {
-				... on Tree { entries { name type } }
-			}
 			defaultBranchRef { name }
 			}
 			pageInfo { hasNextPage endCursor }
@@ -71,12 +68,6 @@ type overviewRepoRecord struct {
 	URL           string `json:"url"`
 	Private       bool   `json:"isPrivate"`
 	PushedAt      string `json:"pushedAt"`
-	WorkflowFiles struct {
-		Entries []struct {
-			Name string `json:"name"`
-			Type string `json:"type"`
-		} `json:"entries"`
-	} `json:"object"`
 	Default struct {
 		Name string `json:"name"`
 	} `json:"defaultBranchRef"`
@@ -209,14 +200,6 @@ func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.GraphQLID = item.ID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
-			repo.WorkflowCount = 0
-			for _, entry := range item.WorkflowFiles.Entries {
-				name := strings.ToLower(entry.Name)
-				if strings.EqualFold(entry.Type, "blob") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
-					repo.WorkflowCount++
-				}
-			}
-			repo.HasCI, repo.CIKnown = repo.WorkflowCount > 0, true
 			// Keep unrelated local/history data, but do not display old Overview values
 			// as if they belonged to this refresh.
 			repo.OverviewPending = true
@@ -617,9 +600,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			continue
 		}
 		enriched := applyOverviewDetail(repo, detail, now)
-		if !repo.HasCI {
-			enriched = applyOverviewWorkflowCounts(enriched, 0, 0, now)
-		} else if running, queued, countErr := c.fetchOverviewWorkflowCounts(ctx, repo.FullName); countErr != nil {
+		if running, queued, countErr := c.fetchOverviewWorkflowCounts(ctx, repo.FullName); countErr != nil {
 			enriched = markOverviewWorkflowCountsError(enriched, countErr)
 		} else {
 			enriched = applyOverviewWorkflowCounts(enriched, running, queued, time.Now())
