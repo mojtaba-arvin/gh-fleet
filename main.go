@@ -40,6 +40,8 @@ const (
 	activityRefreshInterval   = 5 * time.Minute
 	selectedInterval          = 60 * time.Second
 	logRefreshInterval        = 15 * time.Second
+	maxConcurrentGitHubRequests = 4
+	minGitHubRequestSpacing     = 100 * time.Millisecond
 	maxLogBytes               = 2 << 20
 	activityHistoryDays       = 30
 	attentionFailureWindow    = 24 * time.Hour
@@ -195,6 +197,8 @@ type apiClient struct {
 	transientCooldownReason string
 	secondaryLimitFailures  int
 	overviewActionsBudget  int
+	requestSlots           chan struct{}
+	nextRequestAt          time.Time
 }
 
 func (c *apiClient) nextTraceSequence() int64 {
@@ -405,6 +409,25 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	}
 
 	c.mu.Lock()
+	if c.requestSlots == nil {
+		c.requestSlots = make(chan struct{}, maxConcurrentGitHubRequests)
+	}
+	slots := c.requestSlots
+	c.mu.Unlock()
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	c.mu.Lock()
+	now := time.Now()
+	scheduledAt := c.nextRequestAt
+	if scheduledAt.Before(now) {
+		scheduledAt = now
+	}
+	c.nextRequestAt = scheduledAt.Add(minGitHubRequestSpacing)
 	pauseUntil, pauseReason := c.rateLimitUntil, "GitHub rate limit reached"
 	if c.transientCooldownUntil.After(pauseUntil) {
 		pauseUntil, pauseReason = c.transientCooldownUntil, c.transientCooldownReason
@@ -418,6 +441,32 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 
 	requestDump := fmt.Sprintf("%s %s\n%s\n\n%s", method, rawURL, formatTraceHeaders(req.Header), formatTraceBody(requestBody))
 	entry := exchangeLog{Sequence: c.nextTraceSequence(), At: time.Now(), Kind: "HTTP", Title: method + " " + rawURL, Request: requestDump}
+	if time.Now().Before(pauseUntil) {
+		err = fmt.Errorf("%s; requests paused until %s", pauseReason, pauseUntil.Local().Format("15:04:05"))
+		entry.Err = err.Error()
+		c.appendTrace(entry)
+		return nil, err
+	}
+	if wait := time.Until(scheduledAt); wait > 0 {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			entry.Err = ctx.Err().Error()
+			entry.Response = "REQUEST NOT SENT: " + entry.Err
+			c.appendTrace(entry)
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	// Recheck after pacing: another in-flight request may have exhausted the
+	// quota while this request was waiting for its turn.
+	c.mu.Lock()
+	pauseUntil, pauseReason = c.rateLimitUntil, "GitHub rate limit reached"
+	if c.transientCooldownUntil.After(pauseUntil) {
+		pauseUntil, pauseReason = c.transientCooldownUntil, c.transientCooldownReason
+	}
+	c.mu.Unlock()
 	if time.Now().Before(pauseUntil) {
 		err = fmt.Errorf("%s; requests paused until %s", pauseReason, pauseUntil.Local().Format("15:04:05"))
 		entry.Err = err.Error()
