@@ -36,7 +36,7 @@ const overviewGraphQLQuery = `query($after:String) {
 				url
 				isPrivate
 				pushedAt
-				defaultBranchRef { name }
+			defaultBranchRef { name }
 			}
 			pageInfo { hasNextPage endCursor }
 		}
@@ -378,28 +378,15 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 		}
 	}
 
-	if totalSuites <= len(suites) {
-		running, queued := 0, 0
-		for _, item := range headRuns {
-			switch item.Status {
-			case "in_progress":
-				if isCurrentRunning(item, now) {
-					running++
-				}
-			case "queued":
-				queued++
-			}
-		}
-		repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
-		repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
-		repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
-		repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
-	} else {
-		errText := fmt.Sprintf("default-branch HEAD has more than %d check suites; exact counts unavailable", overviewChecksPerRepository)
+	// Repository-wide running/queued counts are populated from Actions REST status
+	// filters. CheckSuite data is scoped to the default-branch HEAD and is used
+	// only for the latest-check indicator, never as an all-branches count.
+	repo.RunningWorkflowCountKnown = false
+	repo.QueuedWorkflowCountKnown = false
+	if totalSuites > len(suites) {
+		errText := fmt.Sprintf("default-branch HEAD has more than %d check suites; latest check unavailable", overviewChecksPerRepository)
 		repo.OverviewLatestCheckKnown = false
 		repo.OverviewLatestCheckError = errText
-		repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, errText
-		repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, errText
 	}
 	return repo
 }
@@ -480,6 +467,68 @@ func (c *apiClient) fetchOverviewHeadActions(ctx context.Context, fullName, head
 	return runs, nil
 }
 
+func (c *apiClient) fetchOverviewWorkflowStatusCount(ctx context.Context, fullName, status string) (int, error) {
+	parts := strings.SplitN(fullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return 0, fmt.Errorf("invalid repository name %q for Actions status lookup", fullName)
+	}
+	if status != "in_progress" && status != "queued" {
+		return 0, fmt.Errorf("unsupported Actions status %q", status)
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/runs?status=%s&per_page=1&page=1",
+		apiRoot, url.PathEscape(parts[0]), url.PathEscape(parts[1]), url.QueryEscape(status))
+	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+	if err != nil {
+		return 0, fmt.Errorf("request %s Actions runs for %s: %w", status, fullName, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return 0, fmt.Errorf("request %s Actions runs for %s: %w", status, fullName, err)
+	}
+	var payload overviewActionsRunsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		resp.Body.Close()
+		return 0, fmt.Errorf("decode %s Actions runs for %s: %w", status, fullName, err)
+	}
+	resp.Body.Close()
+	if payload.TotalCount < 0 || len(payload.WorkflowRuns) > 1 {
+		return 0, fmt.Errorf("GitHub returned an invalid %s Actions count for %s", status, fullName)
+	}
+	if payload.TotalCount > 0 &&
+		(len(payload.WorkflowRuns) != 1 || overviewSuiteStatus(payload.WorkflowRuns[0].Status) != status) {
+		return 0, fmt.Errorf("GitHub returned an inconsistent %s Actions count for %s", status, fullName)
+	}
+	return payload.TotalCount, nil
+}
+
+func (c *apiClient) fetchOverviewWorkflowCounts(ctx context.Context, fullName string) (int, int, error) {
+	running, err := c.fetchOverviewWorkflowStatusCount(ctx, fullName, "in_progress")
+	if err != nil {
+		return 0, 0, err
+	}
+	queued, err := c.fetchOverviewWorkflowStatusCount(ctx, fullName, "queued")
+	if err != nil {
+		return 0, 0, err
+	}
+	return running, queued, nil
+}
+
+func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.Time) repository {
+	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
+	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
+	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
+	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+	return repo
+}
+
+func markOverviewWorkflowCountsError(repo repository, err error) repository {
+	message := "repository-wide Actions status lookup failed: " + err.Error()
+	repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
+	repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, message
+	return repo
+}
+
 func overviewLatestCIEligible(item run) bool {
 	switch strings.ToLower(item.Event) {
 	case "issue_comment", "pull_request_review", "pull_request_review_comment":
@@ -489,27 +538,15 @@ func overviewLatestCIEligible(item run) bool {
 }
 
 func applyOverviewActionsRuns(repo repository, runs []run, now time.Time) repository {
-	running, queued := 0, 0
 	latestFound := false
 	var latest run
 	for _, item := range runs {
-		switch item.Status {
-		case "in_progress":
-			if isCurrentRunning(item, now) {
-				running++
-			}
-		case "queued":
-			queued++
-		}
 		if overviewLatestCIEligible(item) &&
 			(!latestFound || runUpdatedAt(item).After(runUpdatedAt(latest))) {
 			latest, latestFound = item, true
 		}
 	}
-	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
-	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
-	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = queued, true
-	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+
 	repo.OverviewLatestCheck = latest
 	repo.OverviewLatestCheckKnown = true
 	repo.OverviewLatestCheckFetchedAt, repo.OverviewLatestCheckError = now, ""
@@ -566,6 +603,11 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			continue
 		}
 		enriched := applyOverviewDetail(repo, detail, now)
+		if running, queued, countErr := c.fetchOverviewWorkflowCounts(ctx, repo.FullName); countErr != nil {
+			enriched = markOverviewWorkflowCountsError(enriched, countErr)
+		} else {
+			enriched = applyOverviewWorkflowCounts(enriched, running, queued, time.Now())
+		}
 		if overviewCheckSuitesOverflow(detail) {
 			runs, fallbackErr := c.fetchOverviewHeadActions(ctx, repo.FullName, detail.Default.Target.OID)
 			if fallbackErr != nil {
