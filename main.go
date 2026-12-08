@@ -1921,23 +1921,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.overviewBatchInFlight > 0 {
 			m.overviewBatchInFlight--
 		}
+		for _, updated := range msg.repos {
+			if repo := m.repoByName(updated.FullName); repo != nil {
+				*repo = updated
+			}
+		}
 		if msg.err != nil {
-			m.lastErr = "Overview batch: " + msg.err.Error()
-			for _, requested := range msg.requested {
-				if repo := m.repoByName(requested.FullName); repo != nil {
-					repo.OverviewPending = false
-					repo.OverviewCountsError = msg.err.Error()
-					repo.RunningWorkflowError = msg.err.Error()
-					repo.QueuedWorkflowError = msg.err.Error()
-					repo.OverviewLatestCheckError = msg.err.Error()
-				}
+			m.lastErr = "Overview refresh paused; last good values retained: " + msg.err.Error()
+			m.overviewPending = nil
+			m.overviewLoading = false
+			m.busyRepos = false
+			m.backoff("repos")
+			for i := range m.repos {
+				m.repos[i].OverviewPending = false
 			}
-		} else {
-			for _, updated := range msg.repos {
-				if repo := m.repoByName(updated.FullName); repo != nil {
-					*repo = updated
-				}
-			}
+			saveCache(m)
+			break
 		}
 		m.overviewBatchDone += len(msg.requested)
 		cmds := m.startOverviewBatches()
