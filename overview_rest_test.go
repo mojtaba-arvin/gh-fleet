@@ -164,10 +164,10 @@ func TestOverviewPreservesLastGoodActionsMetricsWhenLatestRequestFails(t *testin
 	})
 	oldTime := time.Now().Add(-time.Hour)
 	previous := []repository{{
-		FullName: "acme/api",
+		FullName:             "acme/api",
 		RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: oldTime,
 		QueuedWorkflowCount: 6, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: oldTime,
-		LatestWorkflowRun: run{ID: 7, Status: "completed", Conclusion: "failure"},
+		LatestWorkflowRun:      run{ID: 7, Status: "completed", Conclusion: "failure"},
 		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: oldTime,
 	}}
 	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
@@ -221,7 +221,9 @@ func TestOverviewBoundsConcurrentActionsRequests(t *testing.T) {
 		if req.URL.String() == graphQLURL {
 			var nodes strings.Builder
 			for i := 0; i < 20; i++ {
-				if i > 0 { nodes.WriteByte(',') }
+				if i > 0 {
+					nodes.WriteByte(',')
+				}
 				fmt.Fprintf(&nodes, `{"nameWithOwner":"acme/r%02d","name":"r%02d","issues":{"totalCount":0},"pullRequests":{"totalCount":0},"refs":{"totalCount":0}}`, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(nodes.String(), false, ""), nil), nil
