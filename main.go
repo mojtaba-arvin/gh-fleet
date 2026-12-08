@@ -3032,8 +3032,8 @@ func overviewActiveRepoLabel(total, incomplete int) string {
 
 func (m model) renderOverviewSummary() string {
 	now := time.Now()
-	runningRepos, runningPartial := overviewActiveRepoTotal(m.repos, "running", now)
-	queuedRepos, queuedPartial := overviewActiveRepoTotal(m.repos, "queued", now)
+	runningRepos, _ := overviewActiveRepoTotal(m.repos, "running", now)
+	queuedRepos, _ := overviewActiveRepoTotal(m.repos, "queued", now)
 	issues, issuesPartial := overviewMetricTotal(m.repos, "issues", now)
 	branches, branchesPartial := overviewMetricTotal(m.repos, "branches", now)
 	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
