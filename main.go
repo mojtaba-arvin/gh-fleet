@@ -3122,7 +3122,7 @@ func overviewIsSpinner(value string) bool {
 	return value == "|" || value == "/" || value == "\\" || value == "."
 }
 
-func overviewRowMetrics(repo *repository, now time.Time, frame int) (running, queued, latest, issues, branches, prs string) {
+func overviewRowMetrics(repo *repository, now time.Time, frame int, animate bool) (running, queued, latest, issues, branches, prs string) {
 	running = overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
 	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
@@ -3134,7 +3134,10 @@ func overviewRowMetrics(repo *repository, now time.Time, frame int) (running, qu
 	branches = overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 	prs = overviewCountLabel(repo.PRs, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 	if repo.OverviewPending {
-		loading := overviewSpinner(frame)
+		loading := "..."
+		if animate {
+			loading = overviewSpinner(frame)
+		}
 		return loading, loading, loading, loading, loading, loading
 	}
 	return
@@ -3315,7 +3318,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
 			for i := start; i < min(len(repos), start+room); i++ {
 				repo := repos[i]
-				running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame)
+				running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame, m.animationEnabled)
 				push := "—"
 				if !parseTime(repo.PushedAt).IsZero() {
 					push = shortAge(repo.PushedAt) + " ago"
@@ -3349,7 +3352,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
 		for i := start; i < min(len(repos), start+room); i++ {
 			repo := repos[i]
-			running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame)
+			running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame, m.animationEnabled)
 			push := "—"
 			if !parseTime(repo.PushedAt).IsZero() {
 				push = shortAge(repo.PushedAt) + " ago"
@@ -3389,7 +3392,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 	start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
 	for i := start; i < min(len(repos), start+room); i++ {
 		repo := repos[i]
-		running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame)
+		running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame, m.animationEnabled)
 		push := "—"
 		if !parseTime(repo.PushedAt).IsZero() {
 			push = shortAge(repo.PushedAt) + " ago"
