@@ -26,21 +26,44 @@ func overviewResponse(req *http.Request, status int, body string, headers http.H
 	return &http.Response{StatusCode: status, Header: headers, Body: io.NopCloser(strings.NewReader(body)), Request: req}
 }
 
-func TestOverviewRESTUsesExactActionsTotalCount(t *testing.T) {
+func overviewGraphQLPayload(nodes string, hasNext bool, cursor string) string {
+	return fmt.Sprintf(`{"data":{"viewer":{"login":"tester","repositories":{"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":%q}}}}}`, nodes, hasNext, cursor)
+}
+
+func overviewRepoNode(name string, issues, prs, branches int) string {
+	return fmt.Sprintf(`{"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","issues":{"totalCount":%d},"pullRequests":{"totalCount":%d},"refs":{"totalCount":%d}}`,
+		"acme/"+name, name, "https://github.com/acme/"+name, issues, prs, branches)
+}
+
+func TestOverviewGraphQLAndActionsPopulateEveryDashboardMetric(t *testing.T) {
+	var graphQLRequests, actionsRequests atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		switch {
-		case req.URL.Path == "/user/repos":
-			if req.Method != http.MethodGet || req.URL.Query().Get("per_page") != "100" {
-				t.Fatalf("repository discovery request = %s %s", req.Method, req.URL)
+		case req.URL.String() == graphQLURL:
+			graphQLRequests.Add(1)
+			body, _ := io.ReadAll(req.Body)
+			query := string(body)
+			for _, want := range []string{"repositories(first:100", "issues(states:OPEN,first:1)", "pullRequests(states:OPEN,first:1)", "refs(refPrefix:"} {
+				if !strings.Contains(query, want) {
+					t.Fatalf("minimal Overview GraphQL query missing %q: %s", want, query)
+				}
 			}
-			return overviewResponse(req, http.StatusOK, `[{"full_name":"acme/api","name":"api","html_url":"https://github.com/acme/api","pushed_at":"2026-12-07T10:00:00Z","default_branch":"main"}]`, nil), nil
+			if strings.Contains(query, "checkSuites") || strings.Contains(query, "history(") || strings.Contains(query, "pullRequests(states:OPEN, first:10") {
+				t.Fatalf("Overview GraphQL query includes heavyweight detail fields: %s", query)
+			}
+			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 17, 4, 9), false, ""), nil), nil
 		case req.URL.Path == "/repos/acme/api/actions/runs":
-			if req.URL.Query().Get("status") != "in_progress" || req.URL.Query().Get("per_page") != "1" {
-				t.Fatalf("Actions count request must ask for in_progress with a one-item sample: %s", req.URL)
+			actionsRequests.Add(1)
+			if req.URL.Query().Get("per_page") != "100" || req.URL.Query().Has("status") {
+				t.Fatalf("small-history Actions request = %s; want one unfiltered 100-run sample", req.URL)
 			}
-			return overviewResponse(req, http.StatusOK, `{"total_count":23,"workflow_runs":[{"id":1}]}`, nil), nil
+			return overviewResponse(req, http.StatusOK, `{"total_count":3,"workflow_runs":[
+				{"id":30,"name":"CI","display_title":"latest build","head_branch":"main","status":"completed","conclusion":"failure","created_at":"2026-12-08T05:00:00Z","updated_at":"2026-12-08T05:03:00Z","html_url":"https://github.com/acme/api/actions/runs/30"},
+				{"id":29,"name":"CI","status":"in_progress","created_at":"2026-12-08T04:00:00Z"},
+				{"id":28,"name":"CI","status":"queued","created_at":"2026-12-08T03:00:00Z"}
+			]}`, nil), nil
 		default:
-			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+			t.Fatalf("unexpected Overview request: %s %s", req.Method, req.URL)
 			return nil, nil
 		}
 	})
@@ -48,191 +71,196 @@ func TestOverviewRESTUsesExactActionsTotalCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
-	if len(repos) != 1 || !repos[0].RunningWorkflowCountKnown || repos[0].RunningWorkflowCount != 23 {
-		t.Fatalf("Overview count = %+v, want exact total_count 23 (not the one returned sample)", repos)
+	if graphQLRequests.Load() != 1 || actionsRequests.Load() != 1 {
+		t.Fatalf("requests: GraphQL=%d Actions=%d; want 1 and 1", graphQLRequests.Load(), actionsRequests.Load())
 	}
-	if repos[0].PushedAt == "" || repos[0].FullName != "acme/api" {
-		t.Fatalf("minimal repository metadata missing: %+v", repos[0])
+	if len(repos) != 1 {
+		t.Fatalf("repositories=%d, want 1", len(repos))
+	}
+	got := repos[0]
+	if got.FullName != "acme/api" || got.Issues != 17 || got.PRs != 4 || got.BranchN != 9 || !got.OverviewCountsKnown {
+		t.Fatalf("repository metrics = %+v, want issues=17 PRs=4 branches=9", got)
+	}
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 1 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 1 {
+		t.Fatalf("sample workflow counters = running:%d queued:%d; want 1 and 1", got.RunningWorkflowCount, got.QueuedWorkflowCount)
+	}
+	if !got.LatestWorkflowRunKnown || got.LatestWorkflowRun.ID != 30 || got.LatestWorkflowRun.Conclusion != "failure" || got.LatestWorkflowRun.Branch != "main" {
+		t.Fatalf("latest workflow run = %+v, want failed run #30 on main", got.LatestWorkflowRun)
 	}
 }
 
-func TestOverviewRESTIsolatesCountFailuresAndPreservesLastGoodValue(t *testing.T) {
+func TestOverviewUsesExactStatusEndpointsOnlyWhenRunSampleIsTruncated(t *testing.T) {
+	var actionsRequests atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path == "/user/repos" {
-			return overviewResponse(req, http.StatusOK, `[
-				{"full_name":"acme/a","name":"a","pushed_at":"2026-12-07T10:00:00Z"},
-				{"full_name":"acme/b","name":"b","pushed_at":"2026-12-07T09:00:00Z"}
-			]`, nil), nil
+		if req.URL.String() == graphQLURL {
+			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 1, 2, 3), false, ""), nil), nil
 		}
-		if strings.Contains(req.URL.Path, "/acme/a/") {
-			return overviewResponse(req, http.StatusServiceUnavailable, "temporary failure", nil), nil
+		actionsRequests.Add(1)
+		switch req.URL.Query().Get("status") {
+		case "":
+			return overviewResponse(req, http.StatusOK, `{"total_count":101,"workflow_runs":[{"id":101,"status":"completed","conclusion":"success","created_at":"2026-12-08T05:00:00Z"}]}`, nil), nil
+		case "in_progress":
+			return overviewResponse(req, http.StatusOK, `{"total_count":12}`, nil), nil
+		case "queued":
+			return overviewResponse(req, http.StatusOK, `{"total_count":7}`, nil), nil
+		default:
+			t.Fatalf("unexpected Actions status query: %s", req.URL)
+			return nil, nil
 		}
-		return overviewResponse(req, http.StatusOK, `{"total_count":4}`, nil), nil
 	})
-	previous := []repository{{FullName: "acme/a", RunningWorkflowCount: 7, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: time.Now().Add(-time.Hour)}}
-	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
+	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
 	if err != nil {
-		t.Fatalf("repository-level count failure must not fail the whole snapshot: %v", err)
+		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
-	if len(repos) != 2 {
-		t.Fatalf("got %d repositories, want 2", len(repos))
+	if actionsRequests.Load() != 3 {
+		t.Fatalf("Actions requests=%d, want sample + two exact status counts", actionsRequests.Load())
 	}
-	if !repos[0].RunningWorkflowCountKnown || repos[0].RunningWorkflowCount != 7 || repos[0].RunningWorkflowError == "" {
-		t.Fatalf("last good count was not preserved as stale after failure: %+v", repos[0])
-	}
-	if !repos[1].RunningWorkflowCountKnown || repos[1].RunningWorkflowCount != 4 || repos[1].RunningWorkflowError != "" {
-		t.Fatalf("successful repository count was lost due to another failure: %+v", repos[1])
+	if repos[0].RunningWorkflowCount != 12 || repos[0].QueuedWorkflowCount != 7 ||
+		!repos[0].RunningWorkflowCountKnown || !repos[0].QueuedWorkflowCountKnown {
+		t.Fatalf("truncated sample was used as exact totals: running=%d queued=%d", repos[0].RunningWorkflowCount, repos[0].QueuedWorkflowCount)
 	}
 }
 
-func TestOverviewREST304ReusesPreviousExactCount(t *testing.T) {
+func TestOverview304ReusesCompleteCachedActionsSnapshot(t *testing.T) {
 	var sawValidator atomic.Bool
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path == "/user/repos" {
-			return overviewResponse(req, http.StatusOK, `[{"full_name":"acme/api","name":"api"}]`, nil), nil
+		if req.URL.String() == graphQLURL {
+			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 8, 2, 5), false, ""), nil), nil
 		}
-		if req.Header.Get("If-None-Match") != `"count-v1"` {
+		if req.Header.Get("If-None-Match") != `"actions-v1"` {
 			t.Fatalf("Actions request omitted cached ETag: %q", req.Header.Get("If-None-Match"))
 		}
 		sawValidator.Store(true)
 		return overviewResponse(req, http.StatusNotModified, "", nil), nil
 	})
-	client.etags["overview-actions:acme/api"] = `"count-v1"`
-	previous := []repository{{FullName: "acme/api", RunningWorkflowCount: 9, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: time.Now().Add(-time.Minute)}}
+	client.etags["overview-actions-all:acme/api"] = `"actions-v1"`
+	oldTime := time.Now().Add(-time.Hour)
+	previous := []repository{{
+		FullName:             "acme/api",
+		RunningWorkflowCount: 9, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: oldTime,
+		QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: oldTime,
+		LatestWorkflowRun:      run{ID: 77, Status: "completed", Conclusion: "success"},
+		LatestWorkflowRunKnown: true, ActionsSampleComplete: true, LatestWorkflowRunFetchedAt: oldTime,
+	}}
 	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
 	if err != nil {
-		t.Fatalf("304 should reuse the cached count: %v", err)
+		t.Fatalf("304 should reuse the cached Actions snapshot: %v", err)
 	}
-	if !sawValidator.Load() || len(repos) != 1 || repos[0].RunningWorkflowCount != 9 || !repos[0].RunningWorkflowCountKnown {
-		t.Fatalf("304 cache reuse failed: %+v", repos)
+	got := repos[0]
+	if !sawValidator.Load() || got.RunningWorkflowCount != 9 || got.QueuedWorkflowCount != 4 || got.LatestWorkflowRun.ID != 77 {
+		t.Fatalf("304 cache reuse failed: %+v", got)
 	}
-	if time.Since(repos[0].RunningWorkflowFetchedAt) > time.Second {
-		t.Fatalf("304 should refresh validation timestamp: %s", repos[0].RunningWorkflowFetchedAt)
+	if time.Since(got.LatestWorkflowRunFetchedAt) > time.Second || time.Since(got.RunningWorkflowFetchedAt) > time.Second {
+		t.Fatal("304 should refresh validation timestamps")
 	}
 }
 
-func TestOverviewRESTPaginatesRepositoryDiscovery(t *testing.T) {
-	var pages, counts atomic.Int32
+func TestOverviewPreservesLastGoodActionsMetricsWhenLatestRequestFails(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path == "/user/repos" {
-			page := req.URL.Query().Get("page")
-			pages.Add(1)
-			if page == "1" {
-				var b strings.Builder
-				b.WriteString("[")
+		if req.URL.String() == graphQLURL {
+			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 3, 1, 2), false, ""), nil), nil
+		}
+		return overviewResponse(req, http.StatusServiceUnavailable, "temporary failure", nil), nil
+	})
+	oldTime := time.Now().Add(-time.Hour)
+	previous := []repository{{
+		FullName:             "acme/api",
+		RunningWorkflowCount: 5, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: oldTime,
+		QueuedWorkflowCount: 6, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: oldTime,
+		LatestWorkflowRun:      run{ID: 7, Status: "completed", Conclusion: "failure"},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: oldTime,
+	}}
+	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
+	if err != nil {
+		t.Fatalf("per-repository Actions failure must not discard GraphQL metrics: %v", err)
+	}
+	got := repos[0]
+	if got.RunningWorkflowCount != 5 || got.QueuedWorkflowCount != 6 || got.LatestWorkflowRun.ID != 7 {
+		t.Fatalf("last-known Actions metrics were lost: %+v", got)
+	}
+	if got.RunningWorkflowError == "" || got.QueuedWorkflowError == "" || got.LatestWorkflowRunError == "" {
+		t.Fatalf("failed refresh was not marked stale/unavailable: %+v", got)
+	}
+	if got.Issues != 3 || got.PRs != 1 || got.BranchN != 2 || !got.OverviewCountsKnown {
+		t.Fatalf("GraphQL metrics should remain independently available: %+v", got)
+	}
+}
+
+func TestOverviewGraphQLPaginationUsesOneHundredRepositoriesPerRequest(t *testing.T) {
+	var graphQLRequests, actionsRequests atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == graphQLURL {
+			page := graphQLRequests.Add(1)
+			if page == 1 {
+				var nodes strings.Builder
 				for i := 0; i < 100; i++ {
 					if i > 0 {
-						b.WriteString(",")
+						nodes.WriteByte(',')
 					}
-					fmt.Fprintf(&b, `{"full_name":"acme/r%03d","name":"r%03d"}`, i, i)
+					fmt.Fprintf(&nodes, `{"nameWithOwner":"acme/r%03d","name":"r%03d","issues":{"totalCount":0},"pullRequests":{"totalCount":0},"refs":{"totalCount":0}}`, i, i)
 				}
-				b.WriteString("]")
-				return overviewResponse(req, http.StatusOK, b.String(), nil), nil
+				return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(nodes.String(), true, "cursor-100"), nil), nil
 			}
-			return overviewResponse(req, http.StatusOK, `[{"full_name":"acme/last","name":"last"}]`, nil), nil
+			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("last", 0, 0, 0), false, ""), nil), nil
 		}
-		counts.Add(1)
-		return overviewResponse(req, http.StatusOK, `{"total_count":0}`, nil), nil
+		actionsRequests.Add(1)
+		return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
 	})
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("paginated Overview fetch: %v", err)
 	}
-	if pages.Load() != 2 || counts.Load() != 101 || len(repos) != 101 {
-		t.Fatalf("pages=%d Actions counts=%d repositories=%d; want 2, 101, 101", pages.Load(), counts.Load(), len(repos))
+	if graphQLRequests.Load() != 2 || actionsRequests.Load() != 101 || len(repos) != 101 {
+		t.Fatalf("GraphQL=%d Actions=%d repos=%d; want 2, 101, 101", graphQLRequests.Load(), actionsRequests.Load(), len(repos))
 	}
 }
 
-func TestOverviewSpaceRefreshUsesRESTSnapshot(t *testing.T) {
-	var graphQLRequests atomic.Int32
-	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path == "/graphql" {
-			graphQLRequests.Add(1)
-			t.Fatalf("Overview refresh must not issue GraphQL: %s", req.URL)
-		}
-		if req.URL.Path == "/user/repos" {
-			return overviewResponse(req, http.StatusOK, `[{"full_name":"acme/api","name":"api"}]`, nil), nil
-		}
-		if req.URL.Path == "/repos/acme/api/actions/runs" {
-			return overviewResponse(req, http.StatusOK, `{"total_count":2}`, nil), nil
-		}
-		t.Fatalf("unexpected Overview request: %s", req.URL)
-		return nil, nil
-	})
-	m := model{api: client, focus: 0}
-	cmds := m.refreshActiveTab(false)
-	if len(cmds) != 1 {
-		t.Fatalf("Overview refresh returned %d commands, want 1", len(cmds))
-	}
-	msg, ok := cmds[0]().(overviewMsg)
-	if !ok || msg.err != nil || len(msg.repos) != 1 || msg.repos[0].RunningWorkflowCount != 2 {
-		t.Fatalf("Overview refresh message = %#v, want one REST snapshot with count 2", msg)
-	}
-	if graphQLRequests.Load() != 0 {
-		t.Fatalf("Overview issued %d GraphQL requests, want 0", graphQLRequests.Load())
-	}
-}
-
-func TestOverviewRESTPreservesCachedDetailSnapshots(t *testing.T) {
-	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path == "/user/repos" {
-			return overviewResponse(req, http.StatusOK, `[{"full_name":"acme/api","name":"api","html_url":"https://github.com/acme/api","pushed_at":"2026-12-07T10:00:00Z"}]`, nil), nil
-		}
-		return overviewResponse(req, http.StatusOK, `{"total_count":5}`, nil), nil
-	})
-	previous := []repository{{
-		FullName: "acme/api", Name: "old-name", PRs: 1, Issues: 2,
-		PullRequests:              []pullRequestSummary{{Number: 10}},
-		Runs:                      []run{{ID: 11, Status: "completed"}},
-		Branches:                  []branch{{Name: "feature"}},
-		Commits:                   []commitInfo{{SHA: "commit"}},
-		RunningWorkflowCount:      3,
-		RunningWorkflowCountKnown: true,
-	}}
-	repos, err := client.fetchOverviewRepositories(context.Background(), previous)
-	if err != nil {
-		t.Fatalf("fetchOverviewRepositories: %v", err)
-	}
-	if len(repos) != 1 {
-		t.Fatalf("repositories = %d, want 1", len(repos))
-	}
-	got := repos[0]
-	if got.Name != "api" || got.PushedAt == "" || got.RunningWorkflowCount != 5 {
-		t.Fatalf("Overview-owned fields were not refreshed: %+v", got)
-	}
-	if got.PRs != 1 || got.Issues != 2 || len(got.PullRequests) != 1 || got.PullRequests[0].Number != 10 ||
-		len(got.Runs) != 1 || got.Runs[0].ID != 11 || len(got.Branches) != 1 || got.Branches[0].Name != "feature" ||
-		len(got.Commits) != 1 || got.Commits[0].SHA != "commit" {
-		t.Fatalf("lightweight Overview refresh discarded cached detail data: %+v", got)
-	}
-}
-
-func TestOverviewRESTBoundsConcurrentActionsRequests(t *testing.T) {
+func TestOverviewBoundsConcurrentActionsRequests(t *testing.T) {
 	var active, maximum atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path == "/user/repos" {
-			var b strings.Builder
-			b.WriteString("[")
+		if req.URL.String() == graphQLURL {
+			var nodes strings.Builder
 			for i := 0; i < 20; i++ {
 				if i > 0 {
-					b.WriteString(",")
+					nodes.WriteByte(',')
 				}
-				fmt.Fprintf(&b, `{"full_name":"acme/r%02d","name":"r%02d"}`, i, i)
+				fmt.Fprintf(&nodes, `{"nameWithOwner":"acme/r%02d","name":"r%02d","issues":{"totalCount":0},"pullRequests":{"totalCount":0},"refs":{"totalCount":0}}`, i, i)
 			}
-			b.WriteString("]")
-			return overviewResponse(req, http.StatusOK, b.String(), nil), nil
+			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(nodes.String(), false, ""), nil), nil
 		}
 		now := active.Add(1)
 		for seen := maximum.Load(); now > seen && !maximum.CompareAndSwap(seen, now); seen = maximum.Load() {
 		}
 		time.Sleep(10 * time.Millisecond)
 		active.Add(-1)
-		return overviewResponse(req, http.StatusOK, `{"total_count":0}`, nil), nil
+		return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
 	})
 	if _, err := client.fetchOverviewRepositories(context.Background(), nil); err != nil {
 		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
 	if got := maximum.Load(); got > overviewActionsConcurrency {
-		t.Fatalf("maximum concurrent Actions requests = %d, limit is %d", got, overviewActionsConcurrency)
+		t.Fatalf("maximum concurrent Actions requests=%d, limit=%d", got, overviewActionsConcurrency)
+	}
+}
+
+func TestOverviewSpaceRefreshUsesBatchedMetricsSnapshot(t *testing.T) {
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == graphQLURL {
+			return overviewResponse(req, http.StatusOK, overviewGraphQLPayload(overviewRepoNode("api", 2, 3, 4), false, ""), nil), nil
+		}
+		return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
+	})
+	m := model{api: client, focus: 0}
+	cmds := m.refreshActiveTab(false)
+	if len(cmds) != 1 || !m.busyRepos {
+		t.Fatalf("Overview refresh must start one snapshot command: cmds=%d busy=%v", len(cmds), m.busyRepos)
+	}
+	msg, ok := cmds[0]().(overviewMsg)
+	if !ok || msg.err != nil || len(msg.repos) != 1 {
+		t.Fatalf("Overview refresh message = %#v, want one overviewMsg", msg)
+	}
+	got := msg.repos[0]
+	if got.Issues != 2 || got.PRs != 3 || got.BranchN != 4 || !got.RunningWorkflowCountKnown || !got.QueuedWorkflowCountKnown {
+		t.Fatalf("Overview refresh omitted dashboard metrics: %+v", got)
 	}
 }

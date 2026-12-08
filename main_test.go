@@ -508,7 +508,7 @@ func TestOverviewDefaultsToRepositoryAndWorkflowQueues(t *testing.T) {
 		}},
 	}
 	view := m.viewContent()
-	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUNNING ACTIONS ≥0"} {
+	for _, want := range []string{"DELIVERY OPERATIONS", "Overview", "In Flight / Waiting", "REPOSITORY OVERVIEW", "RUNNING ACTIONS ?"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("operator overview does not contain %q:\n%s", want, view)
 		}
@@ -622,7 +622,7 @@ func TestRepositoryDetailShowsSelectablePullRequests(t *testing.T) {
 func TestCompactOverviewKeepsGitHubStateWithoutExternalSourceNag(t *testing.T) {
 	m := model{width: 40, height: 14, focus: 0}
 	view := m.viewContent()
-	for _, want := range []string{"REPOSITORIES 0", "REPOSITORY OVERVIEW"} {
+	for _, want := range []string{"REPOS 0", "REPOSITORY OVERVIEW"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("40-column overview missing %q:\n%s", want, view)
 		}
@@ -700,22 +700,29 @@ func TestRepositoryPortfolioGroupsByCIAndPushRecency(t *testing.T) {
 	}
 }
 
-func TestOverviewPanelShowsPushAgeAndRunningActionsIndependently(t *testing.T) {
+func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 	now := time.Now().UTC()
-	m := model{width: 120, cursor: 0, repos: []repository{
-		{FullName: "acme/active", Name: "active", PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339), RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
-		{FullName: "acme/dormant", Name: "dormant", PushedAt: now.Add(-45 * 24 * time.Hour).Format(time.RFC3339), RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now},
-	}}
+	m := model{width: 120, cursor: 0, repos: []repository{{
+		FullName: "acme/api", Name: "api", OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+		Issues: 17, PRs: 4, BranchN: 9,
+		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		LatestWorkflowRun:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+	}}}
 	view := strings.Join(m.renderAttentionRows(118, 8), "\n")
-	for _, want := range []string{"LAST PUSH", "RUNNING ACTIONS", "active", "dormant", "2", "0", "45d ago"} {
+	for _, want := range []string{"REPOSITORY", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR", "api", "2", "3", "FAILURE", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview panel missing %q: %s", want, view)
 		}
 	}
+	if strings.Contains(view, "LAST PUSH") {
+		t.Errorf("Overview should prioritize the requested status metrics: %s", view)
+	}
 }
 
 func TestInFlightRowsExposeStructuredWorkflowMetadata(t *testing.T) {
-	m := model{width: 110, height: 10, overviewPane: 1, repos: []repository{{
+	m := model{width: 110, height: 10, repos: []repository{{
 		FullName: "acme/api",
 		Runs: []run{{
 			ID: 91, Name: "integration-tests", Status: "in_progress",
@@ -745,7 +752,7 @@ func TestRepoCIExplainsMissingAndInactiveWorkflowState(t *testing.T) {
 
 func TestOverviewHealthSelectionMovesRepositoryCursor(t *testing.T) {
 	m := model{
-		focus: 0, overviewPane: 0, cursor: 0,
+		focus: 0, cursor: 0,
 		repos: []repository{{FullName: "acme/one", Name: "one"}, {FullName: "acme/two", Name: "two"}},
 	}
 	m.move(1)
@@ -885,7 +892,7 @@ func TestIdleRepositoryUsesPushTimestampNotRecentPROrCIUpdate(t *testing.T) {
 	}
 }
 
-func TestCIIdleRepositoriesRemainVisibleInHealthPanel(t *testing.T) {
+func TestOverviewInventoryShowsRepositoriesRegardlessOfPushAge(t *testing.T) {
 	now := time.Now().UTC()
 	repos := make([]repository, 5)
 	for i := range repos {
@@ -898,14 +905,11 @@ func TestCIIdleRepositoriesRemainVisibleInHealthPanel(t *testing.T) {
 			t.Errorf("repository health omitted %s:\n%s", repos[i].FullName, view)
 		}
 	}
-	if !strings.Contains(view, activeStyle.Render("acme/repo-0")) {
-		t.Fatalf("CI-idle repository name was not highlighted yellow:\n%s", view)
-	}
 }
 
-func TestRightShiftAloneCopiesSelectedIdleRepositoryURL(t *testing.T) {
+func TestRightShiftAloneCopiesSelectedRepositoryURL(t *testing.T) {
 	m := model{
-		focus: 0, overviewPane: 0, rightShiftSupported: true,
+		focus: 0, rightShiftSupported: true,
 		repos: []repository{{FullName: "acme/active", URL: "https://github.com/acme/active", PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)}},
 	}
 	var copied string
@@ -917,10 +921,10 @@ func TestRightShiftAloneCopiesSelectedIdleRepositoryURL(t *testing.T) {
 	}
 }
 
-func TestOnlyRightShiftTriggersIdleRepositoryCopy(t *testing.T) {
+func TestOnlyRightShiftTriggersRepositoryCopy(t *testing.T) {
 	for _, key := range []rune{tea.KeyLeftShift, 'Y'} {
 		m := model{
-			focus: 0, overviewPane: 0, rightShiftSupported: true,
+			focus: 0, rightShiftSupported: true,
 			repos: []repository{{FullName: "acme/active", URL: "https://github.com/acme/active", PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)}},
 		}
 		copied := false
@@ -997,7 +1001,7 @@ func TestRepositoryCopyTextUsesTemplateAndFallsBack(t *testing.T) {
 }
 
 func TestRightShiftCopiesTemplatedRepositoryURL(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, rightShiftSupported: true, copyTemplate: "Please inspect @@@",
+	m := model{focus: 0, rightShiftSupported: true, copyTemplate: "Please inspect @@@",
 		repos: []repository{{FullName: "acme/active", URL: "https://github.com/acme/active", PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339)}}}
 	var copied string
 	m.clipboardCopy = func(value string) error { copied = value; return nil }
@@ -1009,7 +1013,7 @@ func TestRightShiftCopiesTemplatedRepositoryURL(t *testing.T) {
 }
 
 func TestTOpensHiddenCopyTemplatePastePrompt(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, copyTemplate: "Review @@@", width: 100, height: 20}
+	m := model{focus: 0, copyTemplate: "Review @@@", width: 100, height: 20}
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
 	got := updated.(model)
 	if !got.templateEditing || got.templateDraft != "" {
@@ -1021,16 +1025,16 @@ func TestTOpensHiddenCopyTemplatePastePrompt(t *testing.T) {
 	}
 }
 
-func TestTDoesNotOpenTemplateOutsideRepositoryHealth(t *testing.T) {
-	m := model{focus: 0, overviewPane: 1, copyTemplate: "Review @@@", width: 100, height: 20}
+func TestTDoesNotOpenTemplateOutsideOverview(t *testing.T) {
+	m := model{focus: 3, copyTemplate: "Review @@@", width: 100, height: 20}
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 't', Text: "t"})
 	if updated.(model).templateEditing {
-		t.Fatal("t opened template editor outside Repository Health")
+		t.Fatal("t opened template editor outside Overview")
 	}
 }
 
 func TestTemplatePromptAcceptsMultilinePasteWithoutDisplayingIt(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, templateEditing: true, configPath: filepath.Join(t.TempDir(), "config.json"), width: 100, height: 20}
+	m := model{focus: 0, templateEditing: true, configPath: filepath.Join(t.TempDir(), "config.json"), width: 100, height: 20}
 	pasted := "Review this repository:\n@@@\nPlease check the deployment notes."
 	updated, _ := m.Update(tea.PasteMsg{Content: pasted})
 	got := updated.(model)
@@ -1048,7 +1052,7 @@ func TestTemplatePromptAcceptsMultilinePasteWithoutDisplayingIt(t *testing.T) {
 }
 
 func TestCKeyCopiesSelectedRepositoryAndShowsSuccessNotice(t *testing.T) {
-	m := model{focus: 0, overviewPane: 0, repos: []repository{{FullName: "acme/api", URL: "https://github.com/acme/api"}}}
+	m := model{focus: 0, repos: []repository{{FullName: "acme/api", URL: "https://github.com/acme/api"}}}
 	var copied string
 	m.clipboardCopy = func(value string) error { copied = value; return nil }
 	updated, _ := m.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
@@ -1177,27 +1181,29 @@ func TestBaselineActivityLabels(t *testing.T) {
 	}
 }
 
-func TestOverviewShowsOnlyPushAndRunningActionsWhileRetainingPrivateRepositoryStyle(t *testing.T) {
+func TestOverviewShowsCompleteOperationalMetricsAndRetainsPrivateRepositoryStyle(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{width: 120, height: 30, activityBaseline: now.Add(-time.Hour), repos: []repository{{
 		FullName: "acme/private-api", Name: "private-api", Private: true,
-		PushedAt:             now.Add(-30 * time.Minute).Format(time.RFC3339),
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 17, PRs: 4, BranchN: 9,
 		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		LatestWorkflowRun:      run{ID: 12, Status: "completed", Conclusion: "success", UpdatedAt: now.Add(-30 * time.Minute).Format(time.RFC3339)},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
 		BaselineCountKnown: true, BaselineCommitCount: 2,
-		BaselineLastCommitAt: now.Add(-10 * time.Minute).Format(time.RFC3339),
 	}}}
 	view := m.viewContent()
-	for _, want := range []string{"LAST PUSH", "RUNNING ACTIONS", "private-api", "30m ago", "4"} {
+	for _, want := range []string{"RUNNING ACTIONS", "QUEUED ACTIONS", "OPEN ISSUES", "BRANCHES", "OPEN PRS", "RUNNING", "QUEUED", "LAST CI", "private-api", "SUCCESS", "17", "9", "4"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Overview missing %q:\n%s", want, view)
 		}
 	}
-	for _, unwanted := range []string{"SINCE MARK", "COMMITS"} {
+	for _, unwanted := range []string{"LAST PUSH", "SINCE MARK", "COMMITS"} {
 		if strings.Contains(view, unwanted) {
 			t.Errorf("Overview still displays removed signal %q:\n%s", unwanted, view)
 		}
 	}
-	if repoNameStyle(&m.repos[0], now).GetBackground() == nil {
+	if overviewRepoNameStyle(&m.repos[0]).GetBackground() == nil {
 		t.Fatal("private repository name has no background color")
 	}
 }
@@ -1249,45 +1255,34 @@ func TestRepositoryGraphQLQueryLoadsBatchedCIAndBaselineData(t *testing.T) {
 	}
 }
 
-func TestOverviewRefreshUsesSingleBatchedGraphQLSnapshot(t *testing.T) {
+func TestOverviewRefreshStartsOneSnapshotCommand(t *testing.T) {
 	m := model{focus: 0, api: &apiClient{}, retryAt: map[string]time.Time{}, failures: map[string]int{}}
 	cmds := m.refreshActiveTab(false)
 	if len(cmds) != 1 || !m.busyRepos {
-		t.Fatalf("Overview refresh must use one batched GraphQL snapshot: cmds=%d busy=%v", len(cmds), m.busyRepos)
-	}
-	updated, followUp := m.Update(reposMsg{login: "tester", repos: []repository{{
-		FullName: "acme/api", HasCI: true, CIKnown: true,
-		Runs: []run{{Name: "CI", Status: "in_progress", CreatedAt: time.Now().Format(time.RFC3339)}},
-	}}})
-	if followUp != nil {
-		t.Fatal("GraphQL response scheduled a separate per-repository Actions request")
-	}
-	got := updated.(model)
-	if got.runningCI() != 1 {
-		t.Fatalf("Overview running count = %d, want 1 from the shared GraphQL snapshot", got.runningCI())
+		t.Fatalf("Overview refresh must start one snapshot command: cmds=%d busy=%v", len(cmds), m.busyRepos)
 	}
 }
 
 func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
-	nameW, pushW, activityW, commitsW, ciW, prW, issuesW := overviewColumnWidths(160)
-	widths := []int{nameW, pushW, activityW, commitsW, ciW, prW, issuesW}
+	nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(160)
+	widths := []int{nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
 	header := strings.Join([]string{
 		overviewColumnCell("REPOSITORY", widths[0], false),
-		overviewColumnCell("LAST PUSH", widths[1], false),
-		overviewColumnCell("SINCE MARK", widths[2], false),
-		overviewColumnCell("COMMITS", widths[3], false),
-		overviewColumnCell("CI STATE", widths[4], false),
-		overviewColumnCell("PR", widths[5], true),
-		overviewColumnCell("ISSUES", widths[6], true),
+		overviewColumnCell("RUNNING", widths[1], true),
+		overviewColumnCell("QUEUED", widths[2], true),
+		overviewColumnCell("LAST CI", widths[3], false),
+		overviewColumnCell("ISSUES", widths[4], true),
+		overviewColumnCell("BRANCH", widths[5], true),
+		overviewColumnCell("PR", widths[6], true),
 	}, " ")
 	row := strings.Join([]string{
 		overviewColumnCell("remote-vault-contract界", widths[0], false),
-		overviewColumnCell("3m ago", widths[1], false),
-		overviewColumnCell("NO ACTIVITY", widths[2], false),
-		overviewColumnCell("0", widths[3], true),
-		overviewColumnCell("1 RUNNING", widths[4], false),
-		overviewColumnCell("13", widths[5], true),
-		overviewColumnCell("100", widths[6], true),
+		overviewColumnCell("12", widths[1], true),
+		overviewColumnCell("3", widths[2], true),
+		overviewColumnCell("FAILURE 2h", widths[3], false),
+		overviewColumnCell("100", widths[4], true),
+		overviewColumnCell("31", widths[5], true),
+		overviewColumnCell("13", widths[6], true),
 	}, " ")
 	if lipgloss.Width(header) != lipgloss.Width(row) {
 		t.Fatalf("header display width %d != row display width %d", lipgloss.Width(header), lipgloss.Width(row))
@@ -1334,5 +1329,110 @@ func TestBaselineActivityUsesExplicitPushFallbackWithoutInventingCommitCounts(t 
 	noDefault := repository{BaselineError: "no default branch"}
 	if got := baselineActivityLabel(noDefault, baseline, false, now); got != "NO DEFAULT BRANCH" {
 		t.Fatalf("no default branch label = %q, want NO DEFAULT BRANCH", got)
+	}
+}
+
+func TestOverviewCompactRowsKeepEveryMetricVisibleAtFortyColumns(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{width: 40, cursor: 0, repos: []repository{{
+		FullName: "acme/api", Name: "api", OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+		Issues: 17, PRs: 4, BranchN: 9,
+		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+		LatestWorkflowRun:      run{ID: 30, Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+	}}}
+	rows := m.renderAttentionRows(38, 6)
+	view := strings.Join(rows, "\n")
+	for _, want := range []string{"REPOSITORY", "RUN", "QUEUED", "LAST CI", "api", "R:2", "Q:3", "CI:FAIL", "I:17", "B:9", "PR:4"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("compact Overview missing %q:\n%s", want, view)
+		}
+	}
+	for i, row := range rows {
+		if lipgloss.Width(row) > 38 {
+			t.Errorf("compact Overview row %d has width %d, want <=38: %q", i, lipgloss.Width(row), row)
+		}
+	}
+}
+
+func TestOverviewSummaryMarksPartialTotalsInsteadOfInventingZeros(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{width: 120, repos: []repository{{
+		FullName:            "acme/api",
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: 5, PRs: 2, BranchN: 7,
+		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: false,
+	}}}
+	summary := m.renderOverviewSummary()
+	for _, want := range []string{"RUNNING ACTIONS 3", "QUEUED ACTIONS ?", "OPEN ISSUES 5", "BRANCHES 7", "OPEN PRS 2"} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("Overview summary missing %q: %s", want, summary)
+		}
+	}
+}
+
+func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
+	now := time.Now().UTC()
+	if got := overviewCountLabel(0, false, time.Time{}, "", now); got != "?" {
+		t.Fatalf("never-fetched count = %q, want ?", got)
+	}
+	if got := overviewCountLabel(0, false, time.Time{}, "permission denied", now); got != "ERR" {
+		t.Fatalf("unavailable count = %q, want ERR", got)
+	}
+	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "0*" {
+		t.Fatalf("stale known zero = %q, want 0*", got)
+	}
+}
+
+func TestOverviewSortsByOperationalUrgencyBeforePushAge(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{focus: 0, repos: []repository{
+		{FullName: "acme/healthy", Name: "healthy", PushedAt: now.Format(time.RFC3339),
+			OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
+			RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+			LatestWorkflowRun: run{ID: 1, Status: "completed", Conclusion: "success"}},
+		{FullName: "acme/queued", Name: "queued", PushedAt: now.Add(-time.Hour).Format(time.RFC3339),
+			RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now, QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now},
+		{FullName: "acme/running", Name: "running", PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339),
+			RunningWorkflowCount: 1, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now},
+		{FullName: "acme/failed", Name: "failed", PushedAt: now.Add(-24 * time.Hour).Format(time.RFC3339),
+			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+			LatestWorkflowRun: run{ID: 9, Status: "completed", Conclusion: "failure"}},
+		{FullName: "acme/unknown", Name: "unknown", PushedAt: now.Add(-30 * time.Hour).Format(time.RFC3339)},
+	}}
+	rows := m.visibleRepos()
+	want := []string{"failed", "running", "queued", "unknown", "healthy"}
+	for i, name := range want {
+		if rows[i].Name != name {
+			t.Fatalf("Overview row %d = %q, want %q", i, rows[i].Name, name)
+		}
+	}
+}
+
+func TestShortOverviewPrioritizesRepositoryRowsOverTracePanel(t *testing.T) {
+	now := time.Now().UTC()
+	repos := make([]repository, 3)
+	for i := range repos {
+		repos[i] = repository{
+			FullName: "acme/api", Name: fmt.Sprintf("api-%d", i),
+			OverviewCountsKnown: true, OverviewCountsFetchedAt: now, Issues: i + 1, PRs: i + 2, BranchN: i + 3,
+			RunningWorkflowCount: i, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
+			QueuedWorkflowCount: i + 1, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+			LatestWorkflowRun:      run{ID: int64(i + 1), Status: "completed", Conclusion: "success", UpdatedAt: now.Format(time.RFC3339)},
+			LatestWorkflowRunKnown: true, LatestWorkflowRunFetchedAt: now,
+		}
+	}
+	m := model{width: 80, height: 14, repos: repos}
+	view := m.viewContent()
+	for _, want := range []string{"REPOSITORY OVERVIEW", "RUNNING ACTIONS", "QUEUED ACTIONS", "api-0", "api-1", "api-2", "OPEN ISSUES", "BRANCHES", "OPEN PRS"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("short Overview omitted %q:\\n%s", want, view)
+		}
+	}
+	if lipgloss.Height(view) > m.height {
+		t.Fatalf("short Overview height=%d, terminal height=%d", lipgloss.Height(view), m.height)
 	}
 }

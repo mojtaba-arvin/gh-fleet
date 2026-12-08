@@ -1,152 +1,122 @@
 # gh-fleet UX research and interaction model
 
-Reviewed: 2026-11-22
+Reviewed: 2026-12-08
 
 ## Product boundary
 
-gh-fleet is a GitHub delivery console. Its default experience should help an operator answer three questions quickly:
+gh-fleet is a GitHub delivery console for an operator coordinating work across many repositories. The default screen must answer, without drilling into each repository:
 
-1. What needs a human decision?
-2. What is currently moving or waiting?
-3. What GitHub object should I inspect next?
+1. Which repositories have running or queued CI?
+2. What happened in the latest CI run for each repository?
+3. Where is open work accumulating: issues, branches, and pull requests?
 
-This review does not introduce another service, provider integration, daemon, database, or polling loop. It improves how existing GitHub repository, pull-request, review, and Actions facts are selected and acted on. Optional telemetry remains opt-in and must not occupy default dashboard space when it is not configured.
+The dashboard reports GitHub facts. It does not infer agent lifecycle, productivity, ownership, or customer impact from workflow actors, commit authors, or activity counts. Optional local agent telemetry remains opt-in.
 
 ## External UX review
 
-The following maintained projects and component references were reviewed:
-
 | Reference | Useful interaction pattern | Application to gh-fleet |
 | --- | --- | --- |
-| [lazygit guide](https://lazygit.dev/docs/guide/) and [keybindings](https://lazygit.dev/keybindings/) | Panels are navigable; Tab and direct-number shortcuts coexist; arrows and j/k move within a list; Enter drills in; Esc returns; ? explains the current interaction model. | Keep the three top-level views, add direct 1/2/3 access, and make both Overview queues genuinely selectable. |
-| [gh-dash usage](https://www.gh-dash.dev/getting-started/usage/) and [keybindings](https://www.gh-dash.dev/getting-started/keybindings/) | A GitHub-specific dashboard exposes keyboard help and lets users operate selected PRs/issues without leaving a terminal-first workflow. | Keep actions attached to explicit GitHub objects; Enter opens the canonical PR/workflow page and o remains the browser action. |
-| [Charm Bubbles](https://github.com/charmbracelet/bubbles) | Reusable lists, filtering, pagination, viewport scrolling, and generated help are established primitives for Bubble Tea applications. | Prefer predictable list focus and bounded rendering over custom animation or new infrastructure. |
+| [lazygit guide](https://lazygit.dev/docs/guide/) and [keybindings](https://lazygit.dev/keybindings/) | Predictable keyboard navigation, direct-number shortcuts, selection, and drill-down. | Keep Tab/Shift+Tab, direct 1–4 navigation, arrows and j/k, Enter, Esc, and visible help. |
+| [gh-dash usage](https://www.gh-dash.dev/getting-started/usage/) and [keybindings](https://www.gh-dash.dev/getting-started/keybindings/) | GitHub-specific facts remain attached to canonical PR/issue objects. | Keep navigation and actions attached to explicit GitHub objects and URLs. |
+| [Charm Bubbles](https://github.com/charmbracelet/bubbles) | Reusable lists, filtering, pagination, viewport scrolling, and generated help. | Prefer predictable list focus and bounded rendering over custom animation or new infrastructure. |
 
-These references are interaction examples, not a mandate to copy their entire feature sets. gh-fleet remains an opinionated delivery dashboard rather than a general-purpose Git client or a clone of another TUI.
+These references inform interaction patterns; gh-fleet remains an opinionated delivery dashboard rather than a clone of another TUI.
 
 ## Decisions implemented
 
-### 1. Every visible work queue is actionable
+### 1. Overview is a complete repository status inventory
 
-The Overview already showed both Needs attention and In flight / waiting, but only the first queue had a keyboard selection. That made the second half of the screen informational rather than operational.
+The first screen shows one row per repository with all requested operational signals:
 
-The two queues now have independent focus and selection state:
+- repository name;
+- exact running Actions count (`in_progress`);
+- exact queued Actions count (`queued`);
+- latest workflow run state/conclusion and age;
+- open issue count;
+- branch count;
+- open PR count.
 
-- Left / Right switch the focused Overview queue.
-- Up / Down and j / k move within the focused queue.
-- The focused panel receives the active border and only its selected row is highlighted.
-- Home / g and End / G move to the first and last item in the focused queue.
-- Enter opens the selected GitHub PR or workflow page.
-- l opens workflow logs when the selected item has an explicit Actions run ID.
-- o remains the explicit browser-open action.
+Failed latest runs are prioritized first, followed by repositories with running CI, queued CI, incomplete data, and then the remaining repositories. This is an inspection order, not a health or productivity score.
 
-A queued workflow opens its GitHub run page by default; it is not sent to log retrieval before logs are available. The l action is explicit.
+The summary strip shows fleet totals for repositories, running Actions, queued Actions, open issues, branches, and open PRs. Exact totals are plain numbers, partial totals use `≥`, and totals with no known values use `?`. A failed request must never silently become zero.
 
-### 2. Top-level navigation is both discoverable and fast
+At widths of 70 columns and above, the table uses one row per repository. Below that, each repository uses two compact lines so the CI state and all work counts remain visible rather than disappearing beyond the right edge.
 
-Tab / Shift+Tab remain available. 1, 2, and 3 now jump directly to Overview, Repositories, and CI queue. The tab labels include those numbers so the shortcuts are visible rather than hidden in documentation.
+### 2. Data freshness is part of the value
 
-### 3. GitHub-only mode stays quiet
+A latest-run result includes its actual status/conclusion and age. Stale cached values retain their value with a `*` marker. Unfetched or unavailable values are explicitly marked. Cached values remain visible during transient failures; a successful zero is distinct from an unknown value.
 
-An unconfigured optional Agent event source is not a problem in GitHub-only mode. Its permanent NOT CONNECTED banner used a full line without helping the operator act on GitHub work. The banner is now shown only when the optional source is explicitly configured; actual source errors and connected state remain visible when relevant.
+### 3. Progressive disclosure keeps the first screen light
 
-No GitHub facts are inferred from an external Agent identity. The default screen stays centered on repositories, PRs, reviews, and Actions.
+The Overview is an inventory, not a second workflow queue. Detailed PR review context, branch names, full workflow queues, and logs remain in their dedicated views and load only when requested. Repository detail contains PR titles/review decisions, workflow links, branches, and recent commit context.
 
-### 4. Search editing respects Unicode
+### 4. GitHub-only mode stays quiet
 
-Backspace now removes the final UTF-8 rune rather than deleting one byte. This prevents malformed query strings when repository names or search text contain non-ASCII characters.
+An unused optional agent event source does not occupy a permanent line on the default screen. When a source is explicitly configured, its actual connection state and errors are shown. GitHub workflow actors are not treated as coding agents.
 
-### 5. Terminal constraints are explicit
+### 5. Navigation is discoverable
 
-- Below 40 columns, the dashboard asks for a wider terminal rather than rendering broken panels.
-- Below 10 rows, the standard dashboard asks for more height.
-- Compact layouts retain the same queue focus and keyboard actions; only the arrangement changes.
-- Selection windows are centered around the active item when the list exceeds the available panel height.
+Tab/Shift+Tab switch between Overview, Repositories, CI queue, and In Flight / Waiting. Keys 1–4 jump directly to those views. Up/Down and j/k move within the current list; Enter opens a selected GitHub object; Esc returns; ? displays help. Navigation and opening a tab are local-only.
+
+### 6. Terminal constraints are explicit
+
+- At 80 columns and wider, all Overview metrics appear in a single row.
+- From 40 to 69 columns, compact two-line rows preserve all requested metrics.
+- Below 40 columns, the dashboard asks for a wider terminal.
+- Short terminal heights remain bounded; list content scrolls around the selected item.
+
+Backspace removes the final UTF-8 rune from search text so non-ASCII repository names remain valid.
+
+## Network and refresh contract
+
+The app is network-silent on startup, cache load, and tab navigation. Space is the explicit refresh action for the active tab; r/R do not start network requests.
+
+Overview uses one small GraphQL request per page of up to 100 repositories. Each node returns repository identity, visibility, pushed timestamp, and scalar total counts for open issues, open PRs, and branch refs. It does not fetch PR lists, branch lists, commit histories, or CheckSuite samples.
+
+GitHub Actions has no cross-repository workflow-runs endpoint. For each repository, Overview fetches the newest 100 runs once. If the returned sample covers the full run history, running and queued counts are derived exactly from that sample. If `total_count` exceeds the sample, two filtered REST requests obtain exact `in_progress` and `queued` totals. A truncated sample is never represented as an exact count.
+
+Actions requests use a four-worker concurrency limit and ETags. The latest-run sample and each filtered status count have separate cache validators. A 304 reuses only the data validated by that request. Per-repository Actions failures do not discard other repositories or the GraphQL issue/PR/branch counts.
+
+Expected Overview requests for N repositories are `ceil(N/100)` GraphQL pages, plus N Actions samples, plus up to 2H exact status-count requests where H is the number of repositories with more than 100 workflow runs. The count requests are bounded to four concurrent workers. ETag 304 responses avoid payload transfer; rate-limit headers and retry delays are honored by the shared API client.
+
+## Cache controls
+
+- **Space:** refresh the active tab.
+- **r / R:** no network action; use Space to refresh.
+- **C:** clear the local cache and ETags only; it does not fetch.
+- **Delete:** return from a detail view or clear the active repository filter.
+
+A second repository snapshot refresh is not started while one is already running. The last good snapshot remains visible when refresh fails and is marked stale.
 
 ## Acceptance criteria
 
 The Go test suite covers:
 
-- keyboard focus moving between both Overview queues;
-- selection moving within the in-flight queue;
-- workflow log retrieval being reachable through the explicit l action;
-- direct navigation to all three primary views;
-- Unicode-safe filter backspace;
-- no unused Agent-runtime warning in default GitHub-only mode;
-- configured optional telemetry still displaying its real connection state;
-- compact layouts and short terminal heights remaining bounded.
+- every required Overview metric in wide and narrow layouts;
+- exact running/queued totals from complete samples and filtered totals from truncated samples;
+- latest workflow state and age;
+- one GraphQL page per 100 repositories;
+- four-worker Actions concurrency;
+- ETag/304 reuse and independent stale-value handling;
+- partial aggregate totals never appearing as verified zero;
+- startup and tab navigation making no GitHub requests;
+- Unicode-safe filter backspace and bounded terminal layouts.
 
-CI continues to run gofmt, go vet, the Go test suite, Python SDK tests, and release-target builds. This UX change adds no runtime dependency, endpoint, or scheduled GitHub request.
+CI runs gofmt, go vet, Go tests, Python SDK tests, and current/release-target builds. The UX path adds no runtime dependency, daemon, database, or scheduled polling loop.
 
+## Color and motion system
 
-## Color and motion system (implemented)
+The palette is semantic, not decorative:
 
-The dashboard uses a semantic, high-contrast palette rather than color as decoration:
+- **Green:** successful completion.
+- **Red / rose:** failure or an actionable problem.
+- **Amber:** queued, waiting, or caution.
+- **Cyan / blue:** active workspace, navigation, and focus.
+- **Violet:** branch and secondary context.
+- Muted text: metadata and stale/unavailable context; color is never the only indication of a critical state.
 
-- **Green** means confirmed healthy or completed successfully.
-- **Red / rose** means a failure or an actionable problem.
-- **Amber** means queued, waiting, or requiring caution.
-- **Cyan / blue** identifies the active workspace, navigation, and current focus.
-- **Violet** is reserved for branch and secondary context so it does not compete with attention states.
-- Muted text is used for metadata, timestamps, and explanatory detail, never for the only indication of a critical state.
+Motion is a local visual cue only. It adds no network polling. Set `GH_FLEET_NO_ANIMATION=1` or `TERM=dumb` to disable it; `NO_COLOR` is respected. Text remains selectable and copyable in terminal emulators.
 
-Motion combines an ambient connection pulse with a distinct four-frame activity spinner. The header pulse remains subtle while connected; when GitHub or telemetry work is active it switches to the rotating spinner. It is a visual cue only and does not add network polling. Set `GH_FLEET_NO_ANIMATION=1` to disable motion; `TERM=dumb` also disables it. Color output continues to follow terminal capabilities and `NO_COLOR` conventions.
+## Implementation boundary
 
-The animation cadence is 180 ms. The pulse keeps the console visibly alive while the textual state remains authoritative; the busy spinner takes precedence during real work. No flashing alerts or animated list rows are used.
-
-## Copyable cyber-operator presentation (implemented)
-
-The visual direction is a dark operations console with restrained neon accents, not decorative terminal noise. Text remains ordinary terminal text; charts are built from selectable glyphs and labels rather than raster images. This preserves terminal selection/copy workflows and keeps the interface usable over SSH.
-
-Data columns use separate, stable visual channels. PR and issue counts use severity bands rather than one fixed color: zero open PRs is red, zero open issues is green, and higher counts move through distinct caution / high-volume colors. The selected row is highlighted across the full available width, including metadata/continuation lines, so the current focus is unambiguous.
-
-The Overview and CI queue include a compact, text-based status distribution bar with explicit PASS / FAIL / RUN / WAIT counts. Showing it in both places makes the chart useful without forcing a drill-down. It is intentionally labelled as a loaded sample because the UI only has the workflow runs currently present in its repository snapshots; it must not imply complete historical CI coverage.
-
-### Manual cache controls
-
-- `Space` or `r`: refresh repository and Actions data using the normal ETag/freshness behavior.
-- `R`: force refresh by clearing in-memory ETags and the Actions response cache before requesting fresh data.
-- `C`: remove the persisted cache file, clear ETags, and fetch a fresh snapshot. Existing on-screen data remains visible until the replacement fetch succeeds.
-- `Delete`: navigate back from a detail view (or clear the active repository filter).
-
-The refresh path retains bounded concurrency and the existing retry/backoff behavior. It refuses to start a second repository snapshot fetch while one is already in progress. A manual refresh now fetches the repository snapshot before queueing Actions refreshes. Each Actions request carries a refresh generation; responses from older generations are discarded and requeued, preventing an in-flight pre-refresh response from repopulating the refreshed list with stale CI state.
-
-
-
-## Repository health, grouping, and terminal selection
-
-The Overview health panel is an inventory rather than an exception-only queue. Every loaded repository is shown with its last push age, current Actions state, and open PR / issue counts. The redundant signal column is intentionally omitted. CI is deliberately independent from push recency: a dormant repository can still show a running or queued workflow.
-
-The Repositories view groups projects in this order:
-
-1. CI running
-2. CI queued / waiting for a runner
-3. Pushed in the last 24 hours
-4. Active this week
-5. Quiet for 8–30 days
-6. Dormant for more than 30 days
-7. No push timestamp available
-
-Each group retains keyboard navigation through the same repository cursor. A selected row uses a continuous full-width selection background; nested ANSI foreground styles are stripped on that selected row because they otherwise interrupt the background fill.
-
-Bubble Tea mouse-cell reporting is intentionally disabled. It intercepted native terminal mouse selection and made visible text difficult to copy. The interface remains keyboard-first; users can select and copy rendered text with their terminal's normal selection and copy shortcuts. The application does not claim to provide a cross-terminal clipboard API.
-
-## Recent pushes with idle CI
-
-The Overview contains a separate **Recent Pushes · CI Idle** panel. It is intentionally based on two independent clocks:
-
-- **Repository activity:** the latest push (`pushed_at`) must be within the last 72 hours. This is why a repository pushed 2 minutes ago can still appear.
-- **CI activity:** no workflow may be active (including queued, waiting, requested, or pending states), and the most recent Actions run update must be older than 10 minutes. Repositories with no Actions run sample are eligible if their push is recent.
-
-Pull-request update timestamps and completed workflow timestamps do not replace the repository's push timestamp. The panel is sorted newest push first. At a 30-row terminal height, it has room to display at least five repositories; the panel height grows with available terminal space.
-
-Use Left / Right to cycle Overview panels and Up / Down to select a row. Enter or o opens the repository. Press **c** to copy the selected repository URL (or configured template output); a ✓ confirmation replaces the footer hint after a successful copy, including in narrow terminals. Press **t** to open a hidden paste prompt from Repository Health. Paste a complete (possibly multiline) template using the terminal's bracketed-paste event without seeing its contents; Ctrl+S saves and Esc cancels. The template uses `@@@` as the URL placeholder and is stored separately from the removable cache. The standalone Right Shift copy shortcut remains available on terminals that report the distinct key event, but `c` is the portable shortcut. The separate Recent Pushes · CI Idle panel is removed; repositories matching its former criteria (pushed within three days, no active CI, latest CI activity at least ten minutes ago or no CI history) are highlighted yellow directly in Repository Health. macOS uses `pbcopy`; Linux supports `wl-copy`, `xclip`, or `xsel`; Windows uses `clip`.
-
-Bubble Tea v2 is used for the richer terminal keyboard events; the minimum Go version is now 1.25.
-
-
-## Repository freshness presentation
-
-- Push age is green through 30 minutes and red only after 30 minutes.
-- Repositories whose last push is older than 14 days use gray styling across the entire row, including the push age and CI/PR/issue fields. This stale state takes precedence over the push-age red color.
-- The 14-day and 30-minute boundaries are strict: exactly 14 days is not stale; exactly 30 minutes is not red.
+The Overview does not expose a recent-push panel, commit-volume chart, contributor leaderboard, or a guessed agent status. The Repositories, CI queue, and In Flight / Waiting views provide progressive detail. The minimum Go version is 1.26.

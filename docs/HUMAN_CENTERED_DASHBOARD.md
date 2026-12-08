@@ -57,54 +57,44 @@ A screen should not show all metrics and all underlying events simultaneously.
 
 ## Default overview layout
 
-### Header
+The first screen is an operational repository inventory, not a chart or a second queue view. Every visible repository row must make the following facts readable without opening another tab:
 
-Show product name, authenticated GitHub login, connection state, and last successful GitHub sync. Errors must not hide cached content; show cached/stale state and the last error separately.
+1. Repository name.
+2. Exact count of GitHub Actions workflow runs currently `in_progress`.
+3. Exact count of workflow runs currently `queued`.
+4. The latest workflow run's state/conclusion and age.
+5. Exact open issue count.
+6. Exact branch count.
+7. Exact open pull-request count.
 
-Display a persistent source notice when agent telemetry is absent:
-
-> Agent runtime not connected — showing GitHub repository, PR, and Actions signals only.
+Failed latest runs appear first, followed by repositories with running CI, queued CI, incomplete data, and then the remaining repositories. This ordering is a navigation aid, not a health score. Do not rank people or infer productivity from these counts.
 
 ### Summary strip
 
-Use a maximum of five compact counts:
-- **Needs attention:** distinct actionable items, not repositories.
-- **Open PRs:** current open pull-request total.
-- **CI running:** current in-progress workflows.
-- **CI queued:** current queued/waiting workflows.
-- **Repositories:** monitored repository count.
+Show fleet totals for repositories, running Actions, queued Actions, open issues, branches, and open PRs. Each total must distinguish complete data from partial data:
+- exact totals are plain numbers;
+- partial totals are prefixed with `≥`;
+- totals with no known values are shown as `?`.
 
-These are workload context, not a performance score. Do not put commit or contributor totals in the headline strip.
+A missing request, permission failure, or stale cache must never be rendered as zero.
 
-### Main content
+### Repository table
 
-The main panel is split into two queues when the terminal is wide enough and stacks vertically on smaller terminals.
+At terminal widths of 70 columns and above, show one row per repository with columns for repository, running, queued, last CI, issues, branches, and PRs. At narrower widths, use two compact lines per repository so all seven signals remain visible; do not silently truncate the rightmost columns.
 
-**Needs attention** is sorted by severity, then age:
-1. Recent CI failure.
-2. PR with changes requested.
-3. Reported merge conflict.
-4. PR with no requested reviewer while review is required.
-5. CI queued beyond the queue-age threshold.
-6. Long-running CI beyond the observation threshold.
-7. PR waiting on a requested review beyond the follow-up threshold.
+The latest CI cell shows the latest workflow's actual status or conclusion and its age. Examples include `FAILURE 2h`, `SUCCESS 15m`, `IN_PROGRESS 4m`, `QUEUED 1m`, and `NO RUN`. A stale last-known value carries an explicit `*` marker. A value that was never fetched is shown as `?` or `UNAVAILABLE`, never as zero.
 
-Each row must identify the repository and the actual PR/workflow, explain the observed signal, show age, and expose the next human action. Thresholds are prompts for inspection, not claims that work is stuck.
+### Data and freshness
 
-**In flight / waiting** shows current running and queued CI, PRs explicitly waiting for a requested review, and runner-reported agent tasks in starting, working, or waiting states when telemetry is connected. It distinguishes:
-- running;
-- queued;
-- review requested / awaiting response;
-- changes requested;
-- ready / approved where known.
+The Overview uses one lightweight GraphQL query per page of up to 100 repositories to obtain repository identity and scalar totals for open issues, open PRs, and branches. It does not fetch PR lists, branch lists, commit histories, or CheckSuite samples.
 
-Do not claim production deployment or customer impact from a GitHub Actions result.
+GitHub Actions has no cross-repository workflow-run endpoint. For each repository, fetch the newest 100 runs once. If that sample contains the complete run history, derive the exact running/queued counts from it. If the repository has more than 100 runs, use the Actions `total_count` filters for `in_progress` and `queued`; never treat a truncated sample as an exact count. Keep Actions request concurrency bounded, use conditional requests, and preserve last-known values when a refresh fails.
+
+The main table is an inventory of current delivery state. Detailed PR review context, branch names, full workflow queues, and logs remain in their dedicated views and load only when requested. Optional agent telemetry is shown only when configured; GitHub workflow actors are not treated as coding agents.
 
 ### Repositories view
 
-Use one row per repository. Lead with a plain-language state (needs attention, CI running, review waiting, open work, quiet), then repository name, open PR / issue counts, last push age, and latest CI state. Sort by operational urgency, not by commits or popularity.
-
-Repository detail shows PR titles and review decisions, workflow links, branches, and recent commit context. Keep verbose history and branch diagnostics out of the overview.
+Repository detail shows PR titles and review decisions, workflow links, branches, and recent commit context. Keep verbose history and branch diagnostics out of the first screen.
 
 ### CI queue
 

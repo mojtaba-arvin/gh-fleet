@@ -102,41 +102,53 @@ type run struct {
 }
 
 type repository struct {
-	FullName                  string               `json:"full_name"`
-	Name                      string               `json:"name"`
-	WorkflowCount             int                  `json:"workflow_count,omitempty"`
-	HasCI                     bool                 `json:"has_ci"`
-	CIKnown                   bool                 `json:"ci_known,omitempty"`
-	CIRunsTruncated           bool                 `json:"ci_runs_truncated,omitempty"`
-	URL                       string               `json:"url"`
-	Private                   bool                 `json:"private"`
-	Fork                      bool                 `json:"fork"`
-	Stars                     int                  `json:"stars"`
-	Forks                     int                  `json:"forks"`
-	PushedAt                  string               `json:"pushed_at"`
-	BaselineCommitCount       int                  `json:"baseline_commit_count,omitempty"`
-	BaselineLastCommitAt      string               `json:"baseline_last_commit_at,omitempty"`
-	BaselineCountKnown        bool                 `json:"baseline_count_known,omitempty"`
-	BaselineError             string               `json:"baseline_error,omitempty"`
-	Default                   string               `json:"default_branch"`
-	PRs                       int                  `json:"open_prs"`
-	PullRequests              []pullRequestSummary `json:"pull_requests,omitempty"`
-	PRsTruncated              bool                 `json:"pull_requests_truncated,omitempty"`
-	Issues                    int                  `json:"open_issues"`
-	BranchN                   int                  `json:"branch_count"`
-	Branches                  []branch             `json:"branches"`
-	Commits                   []commitInfo         `json:"commits,omitempty"`
-	CommitHistoryDays         int                  `json:"commit_history_days,omitempty"`
-	BranchHistoryDays         int                  `json:"branch_history_days,omitempty"`
-	Runs                      []run                `json:"runs"`
-	Fetched                   time.Time            `json:"fetched"`
-	CIFetchedAt               time.Time            `json:"ci_fetched_at,omitempty"`
-	RunningWorkflowCount      int                  `json:"running_workflow_count"`
-	RunningWorkflowCountKnown bool                 `json:"running_workflow_count_known"`
-	RunningWorkflowFetchedAt  time.Time            `json:"running_workflow_fetched_at,omitempty"`
-	RunningWorkflowError      string               `json:"running_workflow_error,omitempty"`
-	BranchesFetched           time.Time            `json:"branches_fetched"`
-	CommitsFetched            time.Time            `json:"commits_fetched"`
+	FullName                   string               `json:"full_name"`
+	Name                       string               `json:"name"`
+	WorkflowCount              int                  `json:"workflow_count,omitempty"`
+	HasCI                      bool                 `json:"has_ci"`
+	CIKnown                    bool                 `json:"ci_known,omitempty"`
+	CIRunsTruncated            bool                 `json:"ci_runs_truncated,omitempty"`
+	URL                        string               `json:"url"`
+	Private                    bool                 `json:"private"`
+	Fork                       bool                 `json:"fork"`
+	Stars                      int                  `json:"stars"`
+	Forks                      int                  `json:"forks"`
+	PushedAt                   string               `json:"pushed_at"`
+	BaselineCommitCount        int                  `json:"baseline_commit_count,omitempty"`
+	BaselineLastCommitAt       string               `json:"baseline_last_commit_at,omitempty"`
+	BaselineCountKnown         bool                 `json:"baseline_count_known,omitempty"`
+	BaselineError              string               `json:"baseline_error,omitempty"`
+	Default                    string               `json:"default_branch"`
+	PRs                        int                  `json:"open_prs"`
+	PullRequests               []pullRequestSummary `json:"pull_requests,omitempty"`
+	PRsTruncated               bool                 `json:"pull_requests_truncated,omitempty"`
+	Issues                     int                  `json:"open_issues"`
+	BranchN                    int                  `json:"branch_count"`
+	Branches                   []branch             `json:"branches"`
+	Commits                    []commitInfo         `json:"commits,omitempty"`
+	CommitHistoryDays          int                  `json:"commit_history_days,omitempty"`
+	BranchHistoryDays          int                  `json:"branch_history_days,omitempty"`
+	Runs                       []run                `json:"runs"`
+	Fetched                    time.Time            `json:"fetched"`
+	CIFetchedAt                time.Time            `json:"ci_fetched_at,omitempty"`
+	OverviewCountsKnown        bool                 `json:"overview_counts_known"`
+	OverviewCountsFetchedAt    time.Time            `json:"overview_counts_fetched_at,omitempty"`
+	OverviewCountsError        string               `json:"overview_counts_error,omitempty"`
+	QueuedWorkflowCount        int                  `json:"queued_workflow_count"`
+	QueuedWorkflowCountKnown   bool                 `json:"queued_workflow_count_known"`
+	QueuedWorkflowFetchedAt    time.Time            `json:"queued_workflow_fetched_at,omitempty"`
+	QueuedWorkflowError        string               `json:"queued_workflow_error,omitempty"`
+	RunningWorkflowCount       int                  `json:"running_workflow_count"`
+	RunningWorkflowCountKnown  bool                 `json:"running_workflow_count_known"`
+	RunningWorkflowFetchedAt   time.Time            `json:"running_workflow_fetched_at,omitempty"`
+	RunningWorkflowError       string               `json:"running_workflow_error,omitempty"`
+	LatestWorkflowRun          run                  `json:"latest_workflow_run"`
+	LatestWorkflowRunKnown     bool                 `json:"latest_workflow_run_known"`
+	ActionsSampleComplete      bool                 `json:"actions_sample_complete"`
+	LatestWorkflowRunFetchedAt time.Time            `json:"latest_workflow_run_fetched_at,omitempty"`
+	LatestWorkflowRunError     string               `json:"latest_workflow_run_error,omitempty"`
+	BranchesFetched            time.Time            `json:"branches_fetched"`
+	CommitsFetched             time.Time            `json:"commits_fetched"`
 }
 
 type diskCache struct {
@@ -1103,7 +1115,6 @@ type model struct {
 	templateDraft             string
 	configPath                string
 	attentionCursor           int
-	overviewPane              int // 0: repository health, 1: in flight / waiting
 	inFlightCursor            int
 	prCursor                  int
 	commitScroll              int
@@ -1502,7 +1513,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Code == tea.KeyRightShift && !msg.IsRepeat {
-			if m.focus == 0 && m.overviewPane == 0 && m.rightShiftSupported {
+			if m.focus == 0 && m.rightShiftSupported {
 				m.copySelectedRepository()
 			}
 			return m, nil
@@ -1532,7 +1543,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastErr = "No request sent. Press Space in the active tab to refresh."
 			return m, nil
 		}
-		if msg.String() == "c" && m.focus == 0 && m.overviewPane == 0 {
+		if msg.String() == "c" && m.focus == 0 {
 			m.copySelectedRepository()
 			return m, nil
 		}
@@ -1608,7 +1619,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.String() == "t" {
-			if m.focus == 0 && m.overviewPane == 0 {
+			if m.focus == 0 {
 				m.templateEditing = true
 				m.templateDraft = ""
 				m.lastErr = ""
@@ -1648,11 +1659,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 			switch m.focus {
 			case 0:
-				if m.overviewPane == 1 {
-					if item := m.selectedInFlight(); item != nil && item.URL != "" {
-						_ = openURL(item.URL)
-					}
-				} else if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
+				if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
 					_ = openURL(repo.URL)
 				}
 			case 1:
@@ -1683,11 +1690,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "o":
 			switch m.focus {
 			case 0:
-				if m.overviewPane == 1 {
-					if item := m.selectedInFlight(); item != nil && item.URL != "" {
-						_ = openURL(item.URL)
-					}
-				} else if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
+				if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
 					_ = openURL(repo.URL)
 				}
 			case 1:
@@ -1725,12 +1728,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "home", "g":
 			switch m.focus {
 			case 0:
-				switch m.overviewPane {
-				case 1:
-					m.inFlightCursor = 0
-				default:
-					m.cursor = 0
-				}
+				m.cursor = 0
 			case 1:
 				if m.detail {
 					m.prCursor = 0
@@ -1745,12 +1743,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "end", "G":
 			switch m.focus {
 			case 0:
-				switch m.overviewPane {
-				case 1:
-					m.inFlightCursor = max(0, len(m.inFlightItems())-1)
-				default:
-					m.cursor = max(0, len(m.visibleRepos())-1)
-				}
+				m.cursor = max(0, len(m.visibleRepos())-1)
 			case 1:
 				if m.detail {
 					if r := m.selectedRepo(); r != nil {
@@ -1772,6 +1765,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.lastErr = msg.err.Error()
 			m.backoff("repos")
+			for i := range m.repos {
+				m.repos[i].OverviewCountsError = msg.err.Error()
+				m.repos[i].RunningWorkflowError = msg.err.Error()
+				m.repos[i].QueuedWorkflowError = msg.err.Error()
+				m.repos[i].LatestWorkflowRunError = msg.err.Error()
+			}
+			saveCache(m)
 		} else {
 			m.clearBackoff("repos")
 			m.repos = msg.repos
@@ -2038,6 +2038,13 @@ func repoNameStyle(repo *repository, now time.Time) lipgloss.Style {
 	return titleStyle
 }
 
+func overviewRepoNameStyle(repo *repository) lipgloss.Style {
+	if repo != nil && repo.Private {
+		return lipgloss.NewStyle().Foreground(cyan).Background(lipgloss.Color("#3b3155")).Bold(true)
+	}
+	return titleStyle
+}
+
 func idleRepositories(repos []repository, now time.Time) []*repository {
 	var idle []*repository
 	for i := range repos {
@@ -2150,6 +2157,12 @@ func (m model) visibleRepos() []*repository {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if m.focus == 0 {
+			pi, pj := overviewRepoPriority(*out[i]), overviewRepoPriority(*out[j])
+			if pi != pj {
+				return pi < pj
+			}
+		}
 		a, b := latestRepoDate(*out[i]), latestRepoDate(*out[j])
 		if !a.Equal(b) {
 			return a.After(b)
@@ -2744,37 +2757,87 @@ func (m model) selectedAttention() *attentionItem {
 	return &item
 }
 
-func (m model) renderOverviewSummary() string {
-	totalRunning, unavailable := 0, 0
-	for _, repo := range m.repos {
-		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowError != "" || time.Since(repo.RunningWorkflowFetchedAt) > allRefreshInterval {
-			unavailable++
+func overviewCountsFetchedAt(repo *repository) time.Time {
+	if !repo.OverviewCountsFetchedAt.IsZero() {
+		return repo.OverviewCountsFetchedAt
+	}
+	return repo.Fetched
+}
+
+func overviewMetricTotal(repos []repository, metric string, now time.Time) (total, incomplete int) {
+	for _, repo := range repos {
+		var value int
+		var known bool
+		var fetched time.Time
+		var errText string
+		switch metric {
+		case "running":
+			value, known, fetched, errText = repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError
+		case "queued":
+			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
+		case "issues":
+			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
+		case "branches":
+			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
+		case "prs":
+			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
+		}
+		if !known {
+			// Older cache snapshots already contain these GraphQL counts.
+			if metric == "issues" || metric == "branches" || metric == "prs" {
+				known = !repo.Fetched.IsZero()
+				fetched = repo.Fetched
+			}
+		}
+		if !known {
+			incomplete++
 			continue
 		}
-		totalRunning += repo.RunningWorkflowCount
+		total += value
+		if errText != "" || fetched.IsZero() || now.Sub(fetched) > allRefreshInterval {
+			incomplete++
+		}
 	}
-	runningLabel := fmt.Sprintf("RUNNING ACTIONS %d", totalRunning)
-	if unavailable > 0 {
-		runningLabel = fmt.Sprintf("RUNNING ACTIONS ≥%d", totalRunning)
+	return total, incomplete
+}
+
+func overviewTotalLabel(total, incomplete int) string {
+	if incomplete > 0 {
+		if total == 0 {
+			return "?"
+		}
+		return fmt.Sprintf("≥%d", total)
 	}
-	label := fmt.Sprintf("REPOSITORIES %d   ·   %s", len(m.repos), runningLabel)
-	if unavailable > 0 {
-		label += fmt.Sprintf("   ·   UNVERIFIED REPOSITORIES %d", unavailable)
+	return strconv.Itoa(total)
+}
+
+func (m model) renderOverviewSummary() string {
+	now := time.Now()
+	running, runningPartial := overviewMetricTotal(m.repos, "running", now)
+	queued, queuedPartial := overviewMetricTotal(m.repos, "queued", now)
+	issues, issuesPartial := overviewMetricTotal(m.repos, "issues", now)
+	branches, branchesPartial := overviewMetricTotal(m.repos, "branches", now)
+	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
+	first := fmt.Sprintf("REPOSITORIES %d   ·   RUNNING ACTIONS %s   ·   QUEUED ACTIONS %s",
+		len(m.repos), overviewTotalLabel(running, runningPartial), overviewTotalLabel(queued, queuedPartial))
+	second := fmt.Sprintf("OPEN ISSUES %s   ·   BRANCHES %s   ·   OPEN PRS %s",
+		overviewTotalLabel(issues, issuesPartial), overviewTotalLabel(branches, branchesPartial), overviewTotalLabel(prs, prsPartial))
+	if m.width > 0 && m.width < 70 {
+		first = fmt.Sprintf("REPOS %d  RUN %s  QUEUED %s", len(m.repos), overviewTotalLabel(running, runningPartial), overviewTotalLabel(queued, queuedPartial))
+		second = fmt.Sprintf("ISSUES %s  BRANCHES %s  PRS %s", overviewTotalLabel(issues, issuesPartial), overviewTotalLabel(branches, branchesPartial), overviewTotalLabel(prs, prsPartial))
 	}
 	if m.agentEventsPath != "" {
-		fleetLabel := ""
+		activeAgents := "AGENTS …"
 		switch {
 		case m.agentLastErr != "":
-			fleetLabel = "AGENTS ?"
-		case m.busyAgentPoll || m.lastAgentPoll.IsZero():
-			fleetLabel = "AGENTS …"
-		default:
-			activeAgents, _ := countAgentTasks(m.agentTasks, time.Now())
-			fleetLabel = fmt.Sprintf("AGENTS %d", activeAgents)
+			activeAgents = "AGENTS ?"
+		case !m.busyAgentPoll && !m.lastAgentPoll.IsZero():
+			count, _ := countAgentTasks(m.agentTasks, now)
+			activeAgents = fmt.Sprintf("AGENTS %d", count)
 		}
-		label += "   ·   " + fleetLabel
+		second += "   ·   " + activeAgents
 	}
-	return fit(label, m.width)
+	return fit(first, m.width) + "\n" + fit(second, m.width)
 }
 
 func baselineActivityLabel(repo repository, baseline time.Time, busy bool, now time.Time) string {
@@ -2818,11 +2881,10 @@ func baselineCommitCountLabel(repo repository, baseline time.Time, busy bool) st
 	return strconv.Itoa(repo.BaselineCommitCount)
 }
 
-func overviewColumnWidths(w int) (nameW, pushW, activityW, commitsW, ciW, prW, issuesW int) {
-	pushW, activityW, commitsW, ciW, prW, issuesW = 12, 11, 7, 15, 5, 6
-	separators := 6
-	fixed := pushW + activityW + commitsW + ciW + prW + issuesW + separators
-	nameW = max(12, min(40, w-fixed))
+func overviewColumnWidths(w int) (nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW int) {
+	runningW, queuedW, latestW, issuesW, branchesW, prsW = 7, 6, 18, 6, 6, 5
+	fixed := runningW + queuedW + latestW + issuesW + branchesW + prsW + 6
+	nameW = max(10, w-fixed)
 	return
 }
 
@@ -2837,32 +2899,190 @@ func overviewColumnCell(value string, width int, rightAlign bool) string {
 	return cell + strings.Repeat(" ", padding)
 }
 
-func overviewRunningLabel(repo repository, now time.Time) string {
-	if repo.RunningWorkflowError != "" && repo.RunningWorkflowCountKnown {
-		return fmt.Sprintf("%d · STALE", repo.RunningWorkflowCount)
+func overviewCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
+	if !known {
+		if errText != "" {
+			return "ERR"
+		}
+		return "?"
 	}
-	if !repo.RunningWorkflowCountKnown {
-		if repo.RunningWorkflowError != "" {
+	label := strconv.Itoa(value)
+	if errText != "" || fetched.IsZero() || now.Sub(fetched) > allRefreshInterval {
+		return label + "*"
+	}
+	return label
+}
+
+func latestWorkflowLabel(repo *repository, now time.Time) string {
+	if !repo.LatestWorkflowRunKnown {
+		if repo.LatestWorkflowRunError != "" {
 			return "UNAVAILABLE"
 		}
-		return "—"
+		return "?"
 	}
-	if repo.RunningWorkflowFetchedAt.IsZero() || now.Sub(repo.RunningWorkflowFetchedAt) > allRefreshInterval {
-		return fmt.Sprintf("%d · STALE", repo.RunningWorkflowCount)
+	item := repo.LatestWorkflowRun
+	if item.ID == 0 {
+		if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
+			return "NO RUN*"
+		}
+		return "NO RUN"
 	}
-	return strconv.Itoa(repo.RunningWorkflowCount)
+	state := strings.ToUpper(item.Status)
+	if item.Status == "completed" {
+		state = strings.ToUpper(item.Conclusion)
+		if state == "" {
+			state = "COMPLETED"
+		}
+	}
+	stamp := item.UpdatedAt
+	if stamp == "" {
+		stamp = item.StartedAt
+	}
+	if stamp == "" {
+		stamp = item.CreatedAt
+	}
+	age := "?"
+	if at := parseTime(stamp); !at.IsZero() {
+		age = ageLabel(now.Sub(at))
+	}
+	label := state + " " + age
+	if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
+		label += "*"
+	}
+	return fit(label, 18)
+}
+
+func latestWorkflowCompactLabel(repo *repository, now time.Time) string {
+	if !repo.LatestWorkflowRunKnown {
+		if repo.LatestWorkflowRunError != "" {
+			return "UNKNOWN"
+		}
+		return "?"
+	}
+	item := repo.LatestWorkflowRun
+	if item.ID == 0 {
+		if repo.LatestWorkflowRunError != "" {
+			return "NONE*"
+		}
+		return "NONE"
+	}
+	state := strings.ToUpper(item.Status)
+	if item.Status == "completed" {
+		switch item.Conclusion {
+		case "success":
+			state = "OK"
+		case "failure":
+			state = "FAIL"
+		case "cancelled":
+			state = "CANCEL"
+		case "timed_out":
+			state = "TIMEOUT"
+		default:
+			state = strings.ToUpper(item.Conclusion)
+			if state == "" {
+				state = "DONE"
+			}
+		}
+	} else {
+		switch item.Status {
+		case "in_progress":
+			state = "RUN"
+		case "queued":
+			state = "QUEUE"
+		case "waiting":
+			state = "WAIT"
+		}
+	}
+	stamp := item.UpdatedAt
+	if stamp == "" {
+		stamp = item.StartedAt
+	}
+	if stamp == "" {
+		stamp = item.CreatedAt
+	}
+	age := "?"
+	if at := parseTime(stamp); !at.IsZero() {
+		age = ageLabel(now.Sub(at))
+	}
+	state = fit(state, 8)
+	label := state + " " + age
+	if repo.LatestWorkflowRunError != "" || repo.LatestWorkflowRunFetchedAt.IsZero() || now.Sub(repo.LatestWorkflowRunFetchedAt) > allRefreshInterval {
+		label += "*"
+	}
+	return label
+}
+
+func latestWorkflowStyle(repo *repository) lipgloss.Style {
+	if !repo.LatestWorkflowRunKnown || repo.LatestWorkflowRunError != "" {
+		return mutedStyle
+	}
+	switch repo.LatestWorkflowRun.Status {
+	case "in_progress":
+		return activeStyle
+	case "queued", "waiting", "requested", "pending":
+		return branchStyle
+	case "completed":
+		if repo.LatestWorkflowRun.Conclusion == "success" {
+			return goodStyle
+		}
+		if repo.LatestWorkflowRun.Conclusion == "failure" {
+			return badStyle
+		}
+	}
+	return numberStyle
 }
 
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
-	nameW := max(12, w-34)
-	pushW, runningW := 14, 16
-	header := strings.Join([]string{
-		overviewColumnCell("REPOSITORY", nameW, false),
-		overviewColumnCell("LAST PUSH", pushW, false),
-		overviewColumnCell("RUNNING ACTIONS", runningW, true),
-	}, " ")
-	rows := []string{mutedStyle.Render(fit(header, w))}
+	now := time.Now()
+	if w < 70 {
+		rows := []string{
+			mutedStyle.Render(fit("REPOSITORY  RUN  QUEUED", w)),
+			mutedStyle.Render(fit("LAST CI  ISSUES  BRANCHES  PR", w)),
+		}
+		if len(repos) == 0 {
+			message := "Waiting for GitHub snapshot…"
+			if len(m.repos) > 0 {
+				message = "No repositories match the current filter."
+			}
+			rows = append(rows, mutedStyle.Render(fit(message, w)))
+		}
+		room := max(0, (h-len(rows))/2)
+		start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
+		for i := start; i < min(len(repos), start+room); i++ {
+			repo := repos[i]
+			running := overviewCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
+			queued := overviewCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
+			issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+			branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+			prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+			nameW := max(8, w-16)
+			first := overviewRepoNameStyle(repo).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) +
+				" " + numberStyle.Render("R:"+running) + " " + branchDataStyle.Render("Q:"+queued)
+			second := latestWorkflowStyle(repo).Render("CI:"+latestWorkflowCompactLabel(repo, now)) +
+				" " + numberStyle.Render("I:"+issues) +
+				" " + branchDataStyle.Render("B:"+branches) +
+				" " + numberStyle.Render("PR:"+prs)
+			if i == m.cursor {
+				first = selectedRow(first, w)
+				second = selectedRow(second, w)
+			}
+			rows = append(rows, fit(first, w), fit(second, w))
+		}
+		for len(rows) < h {
+			rows = append(rows, "")
+		}
+		return rows[:min(len(rows), h)]
+	}
+
+	nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(w)
+	widths := []int{nameW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
+	headers := []string{"REPOSITORY", "RUNNING", "QUEUED", "LAST CI", "ISSUES", "BRANCH", "PR"}
+	cells := make([]string, len(headers))
+	for i := range headers {
+		cells[i] = overviewColumnCell(headers[i], widths[i], i > 0)
+	}
+	rows := []string{mutedStyle.Render(fit(strings.Join(cells, " "), w))}
 	if len(repos) == 0 {
 		message := "Waiting for the first GitHub repository snapshot…"
 		if len(m.repos) > 0 {
@@ -2874,22 +3094,24 @@ func (m model) renderAttentionRows(w, h int) []string {
 	start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
 	for i := start; i < min(len(repos), start+room); i++ {
 		repo := repos[i]
-		push, pushStyle := "NO PUSH DATA", mutedStyle
-		if pushed := parseTime(repo.PushedAt); !pushed.IsZero() {
-			push = ageLabel(time.Since(pushed)) + " ago"
-			pushStyle = repositoryPushAgeStyle(time.Since(pushed))
+		running := overviewCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
+		queued := overviewCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
+		issues := overviewCountLabel(repo.Issues, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+		branches := overviewCountLabel(repo.BranchN, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+		prs := overviewCountLabel(repo.PRs, repo.OverviewCountsKnown || !repo.Fetched.IsZero(), repo.OverviewCountsFetchedAt, repo.OverviewCountsError, now)
+		values := []string{m.repoLabel(repo), running, queued, latestWorkflowLabel(repo, now), issues, branches, prs}
+		lineCells := make([]string, len(values))
+		for j := range values {
+			lineCells[j] = overviewColumnCell(values[j], widths[j], j > 0)
 		}
-		running := overviewRunningLabel(*repo, time.Now())
-		runningStyle := numberStyle
-		if running == "UNAVAILABLE" || strings.Contains(running, "STALE") {
-			runningStyle = mutedStyle
-		} else if running != "0" {
-			runningStyle = activeStyle
-		}
-		line := repoNameStyle(repo, time.Now()).Render(overviewColumnCell(m.repoLabel(repo), nameW, false)) + " " +
-			pushStyle.Render(overviewColumnCell(push, pushW, false)) + " " +
-			runningStyle.Render(overviewColumnCell(running, runningW, true))
-		if i == m.cursor && m.overviewPane == 0 {
+		line := overviewRepoNameStyle(repo).Render(lineCells[0]) + " " +
+			numberStyle.Render(lineCells[1]) + " " +
+			branchDataStyle.Render(lineCells[2]) + " " +
+			latestWorkflowStyle(repo).Render(lineCells[3]) + " " +
+			numberStyle.Render(lineCells[4]) + " " +
+			branchDataStyle.Render(lineCells[5]) + " " +
+			numberStyle.Render(lineCells[6])
+		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
 		rows = append(rows, fit(line, w))
@@ -3020,16 +3242,24 @@ func (m model) renderInFlightRows(w, h int) []string {
 func (m model) overviewView() string {
 	w, h := m.width, m.height
 	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
-	traceHeight := min(8, max(4, h/3))
-	trace := m.renderTracePanel(w, traceHeight)
+	trace := ""
+	if h >= 18 {
+		trace = m.renderTracePanel(w, min(6, max(2, h/6)))
+	}
 	summary := ""
 	if h >= 14 {
 		summary = m.renderOverviewSummary()
 	}
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
-	health := box("REPOSITORY OVERVIEW · LAST PUSH + RUNNING GITHUB ACTIONS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	health := box("REPOSITORY OVERVIEW · RUNNING / QUEUED CI · LAST CI · ISSUES · BRANCHES · PRS", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	if summary == "" && trace == "" {
+		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, footer)
+	}
 	if summary == "" {
 		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
+	}
+	if trace == "" {
+		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, footer)
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, trace, footer)
 }
@@ -4738,7 +4968,6 @@ func (m model) helpView() string {
 		"  c                   Copy selected repository URL or template output",
 		"  t                   Paste a hidden copy template (Ctrl+S save, Esc cancel)",
 		"  a                   Optional activity diagnostic (not a people ranking)",
-		"  b                   Mark baseline; show default-branch commits and post-mark pushes",
 		"  Esc                 Return from detail or filter",
 		"  /                   Filter repositories", "",
 		"CI OPERATIONS",
@@ -4749,20 +4978,20 @@ func (m model) helpView() string {
 		"  , / .                Select previous / next execution in the bottom trace",
 		"  [ / ]                Scroll the full request / response on the right",
 		"  r / R / C            No network action; Space is the only refresh trigger",
-		"  b                   Set baseline; count default-branch commits and show later pushes",
 		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
 		"SOURCES + FRESHNESS",
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
 		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview, CI queue, and In Flight / Waiting share one paginated GraphQL repository snapshot, including GitHub Actions CheckSuites from the two newest commits on sampled branch heads.",
-		"  Refreshing any of these views refreshes workflow status in the same batched GraphQL request; no per-repository Actions REST polling is used.",
-		"  Branch-head CheckSuite sampling is capped at 20 branches per repository; repositories beyond that limit are marked as having a partial CI sample.",
-		"  Each sampled branch includes its two newest commits and up to 5 CheckSuites per commit; the default branch includes up to 10 CheckSuites.",
-		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause all requests.",
-		"  Idle list: last push within 3 days, no active CI, and no CI run update in the last 10 minutes.",
+		"  Overview rows show running/queued Actions, latest CI state and age, open issues, branches, and open PRs.",
+		"  Overview batches repository totals 100 per GraphQL request; it does not fetch PR, branch, or commit lists.",
+		"  Each repository gets one latest-100 Actions sample; truncated histories use exact in_progress and queued total_count filters.",
+		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",
+		"  Missing data is ?, request failures are ERR, and last-known values carry a * stale marker.",
+		"  Repositories, CI queue, and In Flight / Waiting load their detailed data separately.",
+		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause requests.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
-		"  r refreshes; R bypasses ETags; C clears local cache and refreshes.",
+		"  Space refreshes the active tab; r / R do not send requests; C clears local cache only.",
 		"  Agent events are read-only from --agent-events or GH_FLEET_AGENT_EVENTS.",
 		"  Agent telemetry is not written to the GitHub metadata cache.",
 	}

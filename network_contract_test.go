@@ -72,7 +72,7 @@ func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return fn(req)
 }
 
-func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
+func TestRepositoryDetailsSnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 	var requests atomic.Int32
 	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[{"nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-01T00:00:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:01:00Z","url":"https://github.com/acme/api/runs/9","app":{"name":"CI","slug":"github-actions"},"workflowRun":{"databaseId":9,"runNumber":1,"event":"push","url":"https://github.com/acme/api/actions/runs/9"}}]}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
 	client := &apiClient{
@@ -111,7 +111,7 @@ func TestOverviewRepositorySnapshotUsesGraphQLCheckSuiteData(t *testing.T) {
 	}
 }
 
-func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
+func TestRepositoryBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
 	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[{"nameWithOwner":"acme/api","name":"api","url":"https://github.com/acme/api","pushedAt":"2026-12-06T10:10:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[]},"history":{"totalCount":2,"nodes":[{"committedDate":"2026-12-06T10:08:00Z"}]}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
 	var requests atomic.Int32
@@ -140,7 +140,7 @@ func TestOverviewBaselineIsFetchedInTheSameGraphQLRequest(t *testing.T) {
 	}
 }
 
-func TestOverviewBaselineKeepsRepositorySnapshotWhenOneHistoryFieldFails(t *testing.T) {
+func TestRepositoryBaselineKeepsSnapshotWhenOneHistoryFieldFails(t *testing.T) {
 	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[
 		{"nameWithOwner":"acme/pushed-feature","name":"pushed-feature","url":"https://github.com/acme/pushed-feature","pushedAt":"2026-12-06T10:30:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[]},"history":null}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":1,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}},
@@ -187,14 +187,14 @@ func TestOverviewBaselineKeepsRepositorySnapshotWhenOneHistoryFieldFails(t *test
 	}
 }
 
-func TestOverviewBaselineDoesNotSwallowUnrelatedGraphQLErrors(t *testing.T) {
+func TestRepositoryBaselineDoesNotSwallowUnrelatedGraphQLErrors(t *testing.T) {
 	_, err := repositoryHistoryErrors([]graphQLError{{Message: "viewer repositories unavailable", Path: []any{"viewer", "repositories"}}})
 	if err == nil || !strings.Contains(err.Error(), "viewer repositories unavailable") {
 		t.Fatalf("unrelated GraphQL error = %v, want fatal error", err)
 	}
 }
 
-func TestOverviewBaselineHandlesMissingHistoryAndDefaultBranch(t *testing.T) {
+func TestRepositoryBaselineHandlesMissingHistoryAndDefaultBranch(t *testing.T) {
 	baseline := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	payload := `{"data":{"viewer":{"login":"tester","repositories":{"nodes":[
 		{"nameWithOwner":"acme/empty","name":"empty","url":"https://github.com/acme/empty","pushedAt":"2026-12-06T09:00:00Z","defaultBranchRef":{"name":"main","target":{"checkSuites":{"nodes":[]},"history":{"totalCount":0,"nodes":[]}}},"pullRequests":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false}},"issues":{"totalCount":0},"refs":{"totalCount":0,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}},
