@@ -1070,8 +1070,8 @@ func TestCKeyCopiesSelectedRepositoryAndShowsSuccessNotice(t *testing.T) {
 func TestRepositoryFreshnessThresholds(t *testing.T) {
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
-		name    string
-		age     time.Duration
+		name     string
+		age      time.Duration
 		stale    bool
 		pushRed  bool
 		pushGray bool
