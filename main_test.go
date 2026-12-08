@@ -716,8 +716,8 @@ func TestOverviewPanelShowsAllRequiredRepositorySignals(t *testing.T) {
 			t.Errorf("Overview panel missing %q: %s", want, view)
 		}
 	}
-	if strings.Contains(view, "LAST PUSH") {
-		t.Errorf("Overview should prioritize the requested status metrics: %s", view)
+	if !strings.Contains(view, "LAST PUSH") || !strings.Contains(view, "2h ago") {
+		t.Errorf("Overview must show last-push label and age: %s", view)
 	}
 }
 
@@ -1293,6 +1293,21 @@ func TestOverviewColumnCellsAlignByTerminalDisplayWidth(t *testing.T) {
 		if got := lipgloss.Width(overviewColumnCell("界", width, false)); got != width {
 			t.Fatalf("column %d display width = %d, want %d", i, got, width)
 		}
+	}
+}
+
+func TestOverviewRowsSortByLastPushNotCISeverity(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{focus: 0, repos: []repository{
+		{FullName: "acme/older", PushedAt: now.Add(-48*time.Hour).Format(time.RFC3339), LatestWorkflowRunKnown: true, LatestWorkflowRun: run{Status: "completed", Conclusion: "failure"}},
+		{FullName: "acme/newest", PushedAt: now.Add(-time.Hour).Format(time.RFC3339), LatestWorkflowRunKnown: true, LatestWorkflowRun: run{Status: "completed", Conclusion: "success"}},
+		{FullName: "acme/unknown"},
+	}}
+	got := m.visibleRepos()
+	if len(got) != 3 || got[0].FullName != "acme/newest" || got[1].FullName != "acme/older" || got[2].FullName != "acme/unknown" {
+		gotNames := make([]string, 0, len(got))
+		for _, repo := range got { gotNames = append(gotNames, repo.FullName) }
+		t.Fatalf("Overview sort order = %v, want newest push, older push, missing timestamp", gotNames)
 	}
 }
 
