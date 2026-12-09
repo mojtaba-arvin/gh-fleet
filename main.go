@@ -2773,8 +2773,8 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 		next.RunningWorkflowCount = previous.RunningWorkflowCount
 		next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
 		next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
-		// Drop cached errors from the former per-repository Actions REST probes.
-		// The current snapshot path is GraphQL-only and will set a fresh error if needed.
+		// A discovery refresh is not an Actions count probe; retain cached errors
+		// until the next exact status-filtered Actions request succeeds.
 		next.RunningWorkflowError = ""
 	}
 	if next.QueuedWorkflowFetchedAt.IsZero() {
@@ -2786,6 +2786,9 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 	if next.ActionsLastProbeAt.IsZero() {
 		next.ActionsLastProbeAt = previous.ActionsLastProbeAt
 		next.ActionsLastProbePushAt = previous.ActionsLastProbePushAt
+	}
+	if next.ActionsCountVersion == 0 {
+		next.ActionsCountVersion = previous.ActionsCountVersion
 	}
 	if next.CIFetchedAt.IsZero() {
 		next.Runs = previous.Runs
