@@ -307,7 +307,7 @@ func TestAPIRequestStatsTrackSentRequestsAndInflightRequests(t *testing.T) {
 	})
 	done := make(chan error, 1)
 	go func() {
-		resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/test", nil, "")
+		resp, err := client.request(context.Background(), http.MethodGet, "https://example.test/test", nil, "")
 		if err == nil {
 			resp.Body.Close()
 		}
