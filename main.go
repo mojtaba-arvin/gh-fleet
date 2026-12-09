@@ -439,7 +439,7 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 		return nil, fmt.Errorf("invalid GitHub API URL: %w", parseErr)
 	}
 	if parsedURL.Hostname() == "api.github.com" {
-		if parsedURL.Scheme != "https" || parsedURL.User != nil || parsedURL.Fragment != "" {
+		if parsedURL.Scheme != "https" || parsedURL.Port() != "" || parsedURL.User != nil || parsedURL.Fragment != "" {
 			return nil, fmt.Errorf("GitHub API requests must use a clean HTTPS URL")
 		}
 		if rawURL == graphQLURL {
@@ -448,17 +448,30 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 			}
 		} else {
 			if method != http.MethodGet {
-				return nil, fmt.Errorf("GitHub Actions run-count requests must use GET")
+				return nil, fmt.Errorf("GitHub Actions monitoring requests must use GET")
 			}
 			parts := strings.Split(strings.Trim(parsedURL.Path, "/"), "/")
-			if len(parts) != 5 || parts[0] != "repos" || parts[1] == "" || parts[2] == "" || parts[3] != "actions" || parts[4] != "runs" {
-				return nil, fmt.Errorf("unsupported GitHub REST API endpoint")
-			}
 			query := parsedURL.Query()
-			statuses := map[string]bool{"in_progress": true, "queued": true, "pending": true, "waiting": true, "requested": true}
-			if len(query) != 2 || len(query["status"]) != 1 || !statuses[query.Get("status")] ||
-				len(query["per_page"]) != 1 || query.Get("per_page") != "1" {
-				return nil, fmt.Errorf("unsupported GitHub Actions run-count query")
+			validPage := func() bool {
+				page, err := strconv.Atoi(query.Get("page"))
+				return err == nil && page >= 1
+			}
+			validPerPage := len(query["per_page"]) == 1 && query.Get("per_page") == "100"
+			switch {
+			case len(parts) == 5 && parts[0] == "repos" && parts[1] != "" && parts[2] != "" && parts[3] == "actions" && parts[4] == "runs":
+				status := query.Get("status")
+				if len(query) != 3 || len(query["status"]) != 1 || (status != "in_progress" && status != "queued") ||
+					!validPerPage || len(query["page"]) != 1 || !validPage() {
+					return nil, fmt.Errorf("unsupported GitHub Actions workflow-run query")
+				}
+			case len(parts) == 7 && parts[0] == "repos" && parts[1] != "" && parts[2] != "" && parts[3] == "actions" && parts[4] == "runs" && parts[6] == "jobs":
+				runID, err := strconv.ParseInt(parts[5], 10, 64)
+				if err != nil || runID <= 0 || len(query) != 3 || len(query["filter"]) != 1 || query.Get("filter") != "latest" ||
+					!validPerPage || len(query["page"]) != 1 || !validPage() {
+					return nil, fmt.Errorf("unsupported GitHub Actions workflow-job query")
+				}
+			default:
+				return nil, fmt.Errorf("unsupported GitHub REST API endpoint")
 			}
 		}
 	} else if strings.Contains(strings.ToLower(parsedURL.Hostname()), "github") {
