@@ -2773,8 +2773,8 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 		next.RunningWorkflowCount = previous.RunningWorkflowCount
 		next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
 		next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
-		// A discovery refresh is not an Actions count probe; retain cached errors
-		// until the next exact status-filtered Actions request succeeds.
+		// Clear the previous transient error during snapshot merge; the exact
+		// status-filtered probe will attach any current failure.
 		next.RunningWorkflowError = ""
 	}
 	if next.QueuedWorkflowFetchedAt.IsZero() {
