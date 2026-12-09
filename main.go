@@ -3486,9 +3486,13 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 			continue
 		}
 		partial := repo.CIRunsTruncated
-		if partial { incomplete++ }
+		if partial {
+			incomplete++
+		}
 		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
-			if !partial { incomplete++ }
+			if !partial {
+				incomplete++
+			}
 			continue
 		}
 		if value > 0 {
