@@ -24,6 +24,18 @@ func TestVisibleReposShowsOnlyLastSevenDays(t *testing.T) {
 	}
 }
 
+func TestOverviewWorkflowCountRemainsVisibleAcrossAdaptivePolling(t *testing.T) {
+	now := time.Now()
+	fetched := now.Add(-20 * time.Minute)
+	if got := overviewWorkflowCountLabel(4, true, fetched, "", now, false); got != "4" {
+		t.Fatalf("cached count within adaptive refresh window = %q, want 4", got)
+	}
+	stale := now.Add(-3 * time.Hour)
+	if got := overviewWorkflowCountLabel(4, true, stale, "", now, false); got != "-" {
+		t.Fatalf("count older than display freshness window = %q, want -", got)
+	}
+}
+
 func TestOverviewActionsSkipsRepositoriesOlderThanSevenDays(t *testing.T) {
 	now := time.Now()
 	repo := repository{
