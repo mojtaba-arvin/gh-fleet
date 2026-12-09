@@ -628,3 +628,32 @@ func TestCommitHistoryUsesOneBoundedGraphQLRequest(t *testing.T) {
 		t.Fatalf("unexpected GraphQL commit mapping: %+v", commits[0])
 	}
 }
+
+func TestOverviewDiscoveryClearsLegacyActionsRESTErrors(t *testing.T) {
+	checkedAt := time.Now().Add(-3 * time.Minute)
+	previous := repository{
+		FullName: "acme/api",
+		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: checkedAt, RunningWorkflowError: "HTTP 403: Actions access denied",
+		QueuedWorkflowCount: 1, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: checkedAt, QueuedWorkflowError: "HTTP 403: Actions access denied",
+	}
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
+			t.Fatalf("expected GraphQL discovery POST, got %s %s", req.Method, req.URL)
+		}
+		return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
+	})
+	_, repos, err := client.fetchOverviewRepositoryList(context.Background(), []repository{previous})
+	if err != nil {
+		t.Fatalf("fetchOverviewRepositoryList: %v", err)
+	}
+	if len(repos) != 1 {
+		t.Fatalf("repositories=%d, want 1", len(repos))
+	}
+	got := repos[0]
+	if got.RunningWorkflowCount != 2 || got.QueuedWorkflowCount != 1 || got.RunningWorkflowFetchedAt != checkedAt || got.QueuedWorkflowFetchedAt != checkedAt {
+		t.Fatalf("cached counts and timestamps were not preserved: %+v", got)
+	}
+	if got.RunningWorkflowError != "" || got.QueuedWorkflowError != "" {
+		t.Fatalf("legacy REST errors survived GraphQL discovery: running=%q queued=%q", got.RunningWorkflowError, got.QueuedWorkflowError)
+	}
+}
