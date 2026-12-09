@@ -270,7 +270,7 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 	if repo.CIKnown && !repo.HasCI {
 		return false
 	}
-	if repo.HasCI && repo.ActionsCountVersion < 2 {
+	if repo.HasCI && repo.ActionsCountVersion < overviewActionsCountVersion {
 		return true
 	}
 	pushed := parseTime(repo.PushedAt)
@@ -311,7 +311,7 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 
 func applyOverviewNoCI(repo repository, now time.Time) repository {
 	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = 0, true
-	repo.ActionsCountVersion = 2
+	repo.ActionsCountVersion = overviewActionsCountVersion
 	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
 	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = 0, true
 	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
@@ -324,61 +324,155 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 	return repo
 }
 
-type workflowRunCountResponse struct {
-	TotalCount int `json:"total_count"`
+const overviewActionsCountVersion = 3
+
+type workflowRunRef struct {
+	ID int64 `json:"id"`
 }
 
-var overviewWorkflowRunStatuses = []string{"in_progress", "queued", "pending", "waiting", "requested"}
+type workflowRunListResponse struct {
+	TotalCount   int              `json:"total_count"`
+	WorkflowRuns []workflowRunRef `json:"workflow_runs"`
+}
 
-func (c *apiClient) fetchWorkflowRunCount(ctx context.Context, fullName, status string) (int, error) {
+type workflowJobRecord struct {
+	Status string `json:"status"`
+}
+
+type workflowJobListResponse struct {
+	TotalCount int                 `json:"total_count"`
+	Jobs       []workflowJobRecord `json:"jobs"`
+}
+
+func (c *apiClient) fetchWorkflowRuns(ctx context.Context, fullName, status string) ([]workflowRunRef, error) {
 	parts := strings.SplitN(fullName, "/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return 0, fmt.Errorf("invalid repository name %q", fullName)
+		return nil, fmt.Errorf("invalid repository name %q", fullName)
 	}
-	query := url.Values{}
-	query.Set("status", status)
-	query.Set("per_page", "1")
-	endpoint := "https://api.github.com/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/actions/runs?" + query.Encode()
-	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-	if err != nil {
-		return 0, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err = responseError(resp)
+	var runs []workflowRunRef
+	total := -1
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("status", status)
+		query.Set("per_page", "100")
+		query.Set("page", strconv.Itoa(page))
+		endpoint := "https://api.github.com/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/actions/runs?" + query.Encode()
+		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			err = responseError(resp)
+			resp.Body.Close()
+			return nil, fmt.Errorf("list %s workflow runs for %s: %w", status, fullName, err)
+		}
+		var result workflowRunListResponse
+		decodeErr := json.NewDecoder(resp.Body).Decode(&result)
 		resp.Body.Close()
-		return 0, fmt.Errorf("list %s workflow runs for %s: %w", status, fullName, err)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode %s workflow runs for %s: %w", status, fullName, decodeErr)
+		}
+		if total < 0 {
+			total = result.TotalCount
+			// GitHub caps status-filtered workflow-run searches at 1,000 results.
+			// Fail closed instead of presenting a partial job count as exact.
+			if total > 1000 {
+				return nil, fmt.Errorf("%s has %d %s workflow runs; GitHub's filtered listing is capped at 1,000", fullName, total, status)
+			}
+		}
+		runs = append(runs, result.WorkflowRuns...)
+		if len(runs) >= total {
+			return runs, nil
+		}
+		if len(result.WorkflowRuns) == 0 {
+			return nil, fmt.Errorf("incomplete %s workflow-run pagination for %s: received %d of %d", status, fullName, len(runs), total)
+		}
 	}
-	defer resp.Body.Close()
-	var result workflowRunCountResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return 0, fmt.Errorf("decode %s workflow-run count for %s: %w", status, fullName, err)
-	}
-	if result.TotalCount < 0 {
-		return 0, fmt.Errorf("GitHub returned a negative %s workflow-run count for %s", status, fullName)
-	}
-	return result.TotalCount, nil
 }
 
-// fetchRepositoryWorkflowCounts uses GitHub's authoritative Actions run filters.
-// total_count is exact and does not depend on branch or commit sampling.
-func (c *apiClient) fetchRepositoryWorkflowCounts(ctx context.Context, repo repository) (repository, error) {
-	running, err := c.fetchWorkflowRunCount(ctx, repo.FullName, "in_progress")
-	if err != nil {
-		return repo, err
+func (c *apiClient) fetchWorkflowRunJobCounts(ctx context.Context, fullName string, runID int64) (running, queued int, err error) {
+	parts := strings.SplitN(fullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || runID <= 0 {
+		return 0, 0, fmt.Errorf("invalid workflow run reference for %q", fullName)
 	}
-	queued := 0
-	for _, status := range overviewWorkflowRunStatuses[1:] {
-		count, countErr := c.fetchWorkflowRunCount(ctx, repo.FullName, status)
-		if countErr != nil {
-			return repo, countErr
+	total := -1
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("filter", "latest")
+		query.Set("per_page", "100")
+		query.Set("page", strconv.Itoa(page))
+		endpoint := "https://api.github.com/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) +
+			"/actions/runs/" + strconv.FormatInt(runID, 10) + "/jobs?" + query.Encode()
+		resp, requestErr := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if requestErr != nil {
+			return 0, 0, requestErr
 		}
-		queued += count
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			requestErr = responseError(resp)
+			resp.Body.Close()
+			return 0, 0, fmt.Errorf("list jobs for %s run %d: %w", fullName, runID, requestErr)
+		}
+		var result workflowJobListResponse
+		decodeErr := json.NewDecoder(resp.Body).Decode(&result)
+		resp.Body.Close()
+		if decodeErr != nil {
+			return 0, 0, fmt.Errorf("decode jobs for %s run %d: %w", fullName, runID, decodeErr)
+		}
+		if total < 0 {
+			total = result.TotalCount
+		}
+		for _, job := range result.Jobs {
+			switch strings.ToLower(job.Status) {
+			case "in_progress":
+				running++
+			case "queued", "waiting", "pending", "requested":
+				queued++
+			}
+		}
+		if page*100 >= total {
+			return running, queued, nil
+		}
+		if len(result.Jobs) == 0 {
+			return 0, 0, fmt.Errorf("incomplete job pagination for %s run %d: received page %d of %d jobs", fullName, runID, page*100, total)
+		}
+	}
+}
+
+// fetchRepositoryJobCounts enumerates active workflow runs and counts their
+// actual job records. A workflow run is never treated as a job.
+func (c *apiClient) fetchRepositoryJobCounts(ctx context.Context, repo repository) (repository, error) {
+	seen := make(map[int64]struct{})
+	var activeRuns []workflowRunRef
+	for _, status := range []string{"in_progress", "queued"} {
+		runs, err := c.fetchWorkflowRuns(ctx, repo.FullName, status)
+		if err != nil {
+			return repo, err
+		}
+		for _, item := range runs {
+			if item.ID <= 0 {
+				return repo, fmt.Errorf("GitHub returned an invalid workflow run ID for %s", repo.FullName)
+			}
+			if _, ok := seen[item.ID]; ok {
+				continue
+			}
+			seen[item.ID] = struct{}{}
+			activeRuns = append(activeRuns, item)
+		}
+	}
+	running, queued := 0, 0
+	for _, item := range activeRuns {
+		runRunning, runQueued, err := c.fetchWorkflowRunJobCounts(ctx, repo.FullName, item.ID)
+		if err != nil {
+			return repo, err
+		}
+		running += runRunning
+		queued += runQueued
 	}
 	now := time.Now()
 	repo = applyOverviewWorkflowCounts(repo, running, queued, now)
 	repo.ActionsLastProbeAt = now
 	repo.ActionsLastProbePushAt = repo.PushedAt
-	repo.ActionsCountVersion = 2
+	repo.ActionsCountVersion = overviewActionsCountVersion
 	repo.CIRunsTruncated = false
 	repo.Runs = nil
 	repo.OverviewLatestCheck = run{}
@@ -434,7 +528,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 				return
 			}
 			defer func() { <-sem }()
-			enriched, err := c.fetchRepositoryWorkflowCounts(ctx, item.repo)
+			enriched, err := c.fetchRepositoryJobCounts(ctx, item.repo)
 			if err != nil {
 				updated[item.index].RunningWorkflowError = err.Error()
 				updated[item.index].QueuedWorkflowError = err.Error()
