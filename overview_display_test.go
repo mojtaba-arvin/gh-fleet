@@ -40,13 +40,13 @@ func TestOverviewWorkflowCountsUsePlainNumbersOrMutedDash(t *testing.T) {
 	now := time.Now()
 	fetched := now.Add(-time.Minute)
 	cases := []struct {
-		name string
-		value int
-		known bool
+		name    string
+		value   int
+		known   bool
 		fetched time.Time
-		err string
-		lower bool
-		want string
+		err     string
+		lower   bool
+		want    string
 	}{
 		{name: "exact zero", known: true, fetched: fetched, want: "0"},
 		{name: "exact positive", value: 3, known: true, fetched: fetched, want: "3"},
