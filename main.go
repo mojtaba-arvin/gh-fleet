@@ -32,7 +32,6 @@ const (
 	idleCIInactivityThreshold   = 10 * time.Minute
 	recentPushWindow            = 3 * 24 * time.Hour
 	idlePanelMaxHeight          = 8
-	apiRoot                     = "https://api.github.com"
 	graphQLURL                  = "https://api.github.com/graphql"
 	allRefreshInterval          = 5 * time.Minute
 	staleRepoRefreshInterval    = 15 * time.Minute
@@ -860,6 +859,9 @@ type repoResponse struct {
 											Nodes []graphQLCheckSuite `json:"nodes"`
 										} `json:"checkSuites"`
 									} `json:"nodes"`
+									Page struct {
+										HasNext bool `json:"hasNextPage"`
+									} `json:"pageInfo"`
 								} `json:"recentHistory"`
 							} `json:"target"`
 						} `json:"nodes"`
@@ -925,7 +927,7 @@ func buildRepositoryCISnapshotQuery(repos []repository) (string, error) {
 		if repo.GraphQLID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
-		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.GraphQLID))
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } pageInfo { hasNextPage } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.GraphQLID))
 	}
 	query.WriteString("}")
 	return query.String(), nil
@@ -1001,6 +1003,9 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 			if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
 				repo.CIRunsTruncated = true
 			}
+			if commit.RecentHistory.Page.HasNext {
+				repo.CIRunsTruncated = true
+			}
 		}
 	}
 	repo.CIRunsTruncated = repo.CIRunsTruncated || snapshot.Refs.Page.HasNext
@@ -1053,27 +1058,18 @@ func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []r
 			return updated, fmt.Errorf("repository CI snapshot missing %s", repo.FullName)
 		}
 		enriched := applyRepositoryCISnapshot(repo, snapshot, time.Now())
-		running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
-		if runningErr != nil {
-			if c.requestPaused() {
-				updated = append(updated, enriched)
-				return updated, runningErr
+		running, queued := 0, 0
+		for _, item := range enriched.Runs {
+			switch strings.ToLower(item.Status) {
+			case "in_progress":
+				running++
+			case "queued", "requested", "pending", "waiting":
+				queued++
 			}
-			enriched = markOverviewWorkflowStatusCountError(enriched, "running", runningErr)
-		} else {
-			enriched = applyOverviewWorkflowStatusCount(enriched, "running", running, time.Now())
 		}
-		queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
-		if queuedErr != nil {
-			if c.requestPaused() {
-				updated = append(updated, enriched)
-				return updated, queuedErr
-			}
-			enriched = markOverviewWorkflowStatusCountError(enriched, "queued", queuedErr)
-		} else {
-			enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
-		}
-		enriched.ActionsLastProbeAt = time.Now()
+		now := time.Now()
+		enriched = applyOverviewWorkflowCounts(enriched, running, queued, now)
+		enriched.ActionsLastProbeAt = now
 		enriched.ActionsLastProbePushAt = enriched.PushedAt
 		updated = append(updated, enriched)
 	}
@@ -1369,57 +1365,79 @@ func (c *apiClient) fetchBranches(ctx context.Context, fullName, after string) (
 }
 
 func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]commitInfo, error) {
-	if repo.Default == "" {
-		return nil, nil
+	if repo.Default == "" { return nil, nil }
+	parts := strings.SplitN(repo.FullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return nil, fmt.Errorf("invalid repository name %q for commit history", repo.FullName)
 	}
 	since := time.Now().Add(-time.Duration(activityHistoryDays) * 24 * time.Hour).UTC().Format(time.RFC3339)
+	const query = `query($owner:String!,$name:String!,$ref:String!,$since:GitTimestamp!,$after:String) {
+		rateLimit { cost remaining resetAt }
+		repository(owner:$owner,name:$name) {
+			ref(qualifiedName:$ref) {
+				target { ... on Commit {
+					history(first:100,after:$after,since:$since) {
+						nodes { oid committedDate messageHeadline author { name user { login } } }
+						pageInfo { hasNextPage endCursor }
+					}
+				} }
+			}
+		}
+	}`
 	var commits []commitInfo
-	for page := 1; ; page++ {
-		endpoint := fmt.Sprintf("%s/repos/%s/commits?sha=%s&since=%s&per_page=100&page=%d",
-			apiRoot, repo.FullName, url.QueryEscape(repo.Default), url.QueryEscape(since), page)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil {
-			return nil, err
-		}
+	var after string
+	for {
+		payload, _ := json.Marshal(map[string]any{"query": query, "variables": map[string]any{
+			"owner": parts[0], "name": parts[1], "ref": "refs/heads/" + repo.Default,
+			"since": since, "after": nullable(after),
+		}})
+		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
+		if err != nil { return commits, err }
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return nil, err
+			err = responseError(resp); resp.Body.Close(); return commits, err
 		}
-		var data []struct {
-			SHA    string `json:"sha"`
-			Commit struct {
-				Committer struct {
-					Date string `json:"date"`
-				} `json:"committer"`
-				Message string `json:"message"`
-				Author  struct {
-					Name string `json:"name"`
-				} `json:"author"`
-			} `json:"commit"`
-			Author struct {
-				Login string `json:"login"`
-			} `json:"author"`
+		var result struct {
+			Data struct {
+				RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+				Repository *struct {
+					Ref *struct {
+						Target *struct {
+							History struct {
+								Nodes []struct {
+									OID string `json:"oid"`
+									Date string `json:"committedDate"`
+									Headline string `json:"messageHeadline"`
+									Author struct {
+										Name string `json:"name"`
+										User struct { Login string `json:"login"` } `json:"user"`
+									} `json:"author"`
+								} `json:"nodes"`
+								Page struct { HasNext bool `json:"hasNextPage"`; End string `json:"endCursor"` } `json:"pageInfo"`
+							} `json:"history"`
+						} `json:"target"`
+					} `json:"ref"`
+				} `json:"repository"`
+			} `json:"data"`
+			Errors []graphQLError `json:"errors"`
 		}
-		err = json.NewDecoder(resp.Body).Decode(&data)
-		resp.Body.Close()
-		if err != nil {
-			return nil, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err)
+		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
+		if err != nil { return commits, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err) }
+		c.observeGraphQLRateLimit(result.Data.RateLimit)
+		if len(result.Errors) > 0 {
+			for _, graphErr := range result.Errors { c.pauseForGraphQLFailure(graphErr.Message) }
+			return commits, fmt.Errorf("commit history GraphQL for %s: %s", repo.FullName, result.Errors[0].Message)
 		}
-		for _, item := range data {
-			commits = append(commits, commitInfo{
-				SHA: item.SHA, Date: item.Commit.Committer.Date,
-				Msg:    strings.SplitN(item.Commit.Message, "\n", 2)[0],
-				Author: item.Commit.Author.Name, AuthorLogin: item.Author.Login,
-			})
+		if result.Data.Repository == nil || result.Data.Repository.Ref == nil || result.Data.Repository.Ref.Target == nil { return commits, nil }
+		history := result.Data.Repository.Ref.Target.History
+		for _, item := range history.Nodes {
+			commits = append(commits, commitInfo{SHA:item.OID, Date:item.Date, Msg:item.Headline, Author:item.Author.Name, AuthorLogin:item.Author.User.Login})
 		}
-		if len(data) < 100 {
-			break
-		}
+		if !history.Page.HasNext { break }
+		if history.Page.End == "" || history.Page.End == after { return commits, fmt.Errorf("commit history pagination did not advance for %s", repo.FullName) }
+		after = history.Page.End
 	}
 	return commits, nil
 }
-
 type commitHistoryMsg struct {
 	commits map[string][]commitInfo
 	errors  map[string]string
