@@ -3681,7 +3681,7 @@ func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errTex
 	if errText != "" || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 		return "-"
 	}
-	if lowerBound && value == 0 {
+	if value == 0 {
 		return "-"
 	}
 	return strconv.Itoa(value)
