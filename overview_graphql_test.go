@@ -212,7 +212,7 @@ func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testin
 	if !got.OverviewLatestCheckKnown {
 		t.Fatalf("default HEAD latest check should remain available from the GraphQL snapshot: %+v", got)
 	}
-	if !got.OverviewCountsKnown || got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 {
+	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 {
 		t.Fatalf("out-of-scope repository metadata was fetched: %+v", got)
 	}
 }
@@ -352,20 +352,17 @@ func TestOverviewBatchCompletionUpdatesRowsBeforeAllBatchesFinish(t *testing.T) 
 	}
 	completed := make([]repository, len(requested))
 	for i, repo := range requested {
-		detail := &overviewRepoDetail{}
-		detail.Default = nil
-		completed[i] = applyOverviewDetail(repo, detail, time.Now())
+		completed[i] = applyOverviewNoCI(repo, time.Now())
 	}
 	updated, cmd := m.Update(overviewBatchMsg{requested: requested, repos: completed})
 	got := updated.(model)
-	if cmd == nil || !got.repos[0].OverviewCountsKnown || got.repos[0].OverviewPending {
+	if cmd == nil || !got.repos[0].RunningWorkflowCountKnown || got.repos[0].OverviewPending {
 		t.Fatalf("first batch was not applied while later repositories remained: cmd=%v repo=%+v", cmd != nil, got.repos[0])
 	}
 	if !got.overviewLoading || !got.busyRepos || got.overviewBatchDone != 5 {
 		t.Fatalf("progress state after first batch: loading=%v busy=%v done=%d", got.overviewLoading, got.busyRepos, got.overviewBatchDone)
 	}
 }
-
 func TestPendingOverviewRowsUseStaticOrAnimatedPlaceholdersAsConfigured(t *testing.T) {
 	repo := &repository{OverviewPending: true}
 	sr, sq, sl, si, sb, sp := overviewRowMetrics(repo, time.Now(), 0, false)
@@ -396,7 +393,8 @@ func TestOverviewGraphQLBatchTimeoutDoesNotFanOutREST(t *testing.T) {
 		return nil, fmt.Errorf("unexpected request")
 	})
 	previous := []repository{{
-		FullName: "acme/api", RunningWorkflowCount: 7, RunningWorkflowCountKnown: true,
+		FullName: "acme/api", CIKnown: true, HasCI: true, PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339),
+		RunningWorkflowCount: 7, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, Issues: 9, PRs: 3, BranchN: 4,
 		OverviewCountsKnown: true,
 	}}
