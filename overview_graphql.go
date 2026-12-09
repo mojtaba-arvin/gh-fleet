@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,7 +20,8 @@ import (
 const (
 	overviewGraphQLBatchSizeDefault = 25
 	overviewGraphQLBatchSizeMax     = 25
-	overviewBatchConcurrency        = 1
+	overviewBatchConcurrency        = 4
+	overviewActionsProbeBudget       = 50
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
@@ -256,7 +259,7 @@ func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.
 }
 
 const (
-	overviewActiveCIPollInterval    = time.Minute
+	overviewActiveCIPollInterval    = 3 * time.Minute
 	overviewRecentCIPollInterval    = 15 * time.Minute
 	overviewRecentPushInterval      = 5 * time.Minute
 	overviewWarmRepoPollInterval    = time.Hour
@@ -317,10 +320,80 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 	return repo
 }
 
+type workflowRunCountResponse struct {
+	TotalCount int `json:"total_count"`
+}
+
+var overviewWorkflowRunStatuses = []string{"in_progress", "queued", "pending", "waiting", "requested"}
+
+func (c *apiClient) fetchWorkflowRunCount(ctx context.Context, fullName, status string) (int, error) {
+	parts := strings.SplitN(fullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return 0, fmt.Errorf("invalid repository name %q", fullName)
+	}
+	query := url.Values{}
+	query.Set("status", status)
+	query.Set("per_page", "1")
+	endpoint := "https://api.github.com/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/actions/runs?" + query.Encode()
+	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+	if err != nil {
+		return 0, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return 0, fmt.Errorf("list %s workflow runs for %s: %w", status, fullName, err)
+	}
+	defer resp.Body.Close()
+	var result workflowRunCountResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return 0, fmt.Errorf("decode %s workflow-run count for %s: %w", status, fullName, err)
+	}
+	if result.TotalCount < 0 {
+		return 0, fmt.Errorf("GitHub returned a negative %s workflow-run count for %s", status, fullName)
+	}
+	return result.TotalCount, nil
+}
+
+// fetchRepositoryWorkflowCounts uses GitHub's authoritative Actions run filters.
+// total_count is exact and does not depend on branch or commit sampling.
+func (c *apiClient) fetchRepositoryWorkflowCounts(ctx context.Context, repo repository) (repository, error) {
+	running, err := c.fetchWorkflowRunCount(ctx, repo.FullName, "in_progress")
+	if err != nil {
+		return repo, err
+	}
+	queued := 0
+	for _, status := range overviewWorkflowRunStatuses[1:] {
+		count, countErr := c.fetchWorkflowRunCount(ctx, repo.FullName, status)
+		if countErr != nil {
+			return repo, countErr
+		}
+		queued += count
+	}
+	now := time.Now()
+	repo = applyOverviewWorkflowCounts(repo, running, queued, now)
+	repo.ActionsLastProbeAt = now
+	repo.ActionsLastProbePushAt = repo.PushedAt
+	repo.CIRunsTruncated = false
+	repo.Runs = nil
+	repo.OverviewLatestCheck = run{}
+	repo.OverviewLatestCheckKnown = false
+	repo.OverviewLatestCheckFetchedAt = now
+	repo.OverviewLatestCheckError = ""
+	repo.CIFetchedAt = now
+	repo.Fetched = now
+	repo.CIKnown = true
+	return repo, nil
+}
+
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	now := time.Now()
 	updated := make([]repository, len(requested))
-	var candidates []repository
+	type candidate struct {
+		index int
+		repo  repository
+	}
+	var candidates []candidate
 	for i, repo := range requested {
 		repo.OverviewPending = false
 		repo.OverviewActionsProbe = false
@@ -330,34 +403,54 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		}
 		if shouldRefreshOverviewActions(repo, now) && c.reserveOverviewActionsProbe() {
 			repo.OverviewActionsProbe = true
-			candidates = append(candidates, repo)
+			candidates = append(candidates, candidate{index: i, repo: repo})
 		}
 		updated[i] = repo
 	}
-	// Discovery already includes identity, pushedAt, workflow files, and
-	// default-branch identity. Avoid a redundant metadata request per batch.
-	// Only repositories admitted by the adaptive budget receive a CI snapshot.
+
+	// Four workers share the API client's global concurrency, pacing, and
+	// rate-limit controls. Each repository needs one count query per run state.
+	sem := make(chan struct{}, overviewBatchConcurrency)
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
 	var batchErr error
-	for start := 0; start < len(candidates) && !c.requestPaused(); start += 10 {
-		end := min(start+10, len(candidates))
-		snapshot, snapshotErr := c.fetchRepositoryCISnapshot(ctx, candidates[start:end])
-		for _, item := range snapshot {
-			for i := range updated {
-				if updated[i].FullName == item.FullName {
-					updated[i] = item
-					break
+	for _, item := range candidates {
+		wg.Add(1)
+		go func(item candidate) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				errMu.Lock()
+				if batchErr == nil {
+					batchErr = ctx.Err()
 				}
+				errMu.Unlock()
+				return
 			}
-		}
-		if snapshotErr != nil {
-			batchErr = snapshotErr
-			break
-		}
+			defer func() { <-sem }()
+			enriched, err := c.fetchRepositoryWorkflowCounts(ctx, item.repo)
+			if err != nil {
+				updated[item.index].RunningWorkflowError = err.Error()
+				updated[item.index].QueuedWorkflowError = err.Error()
+				errMu.Lock()
+				if batchErr == nil {
+					batchErr = fmt.Errorf("%s: %w", item.repo.FullName, err)
+				}
+				errMu.Unlock()
+				return
+			}
+			enriched.OverviewPending = false
+			enriched.OverviewActionsProbe = false
+			updated[item.index] = enriched
+		}(item)
 	}
+	wg.Wait()
 	return updated, batchErr
 }
+
 func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
-	c.resetOverviewActionsBudget(10)
+	c.resetOverviewActionsBudget(overviewActionsProbeBudget)
 	_, repos, err := c.fetchOverviewRepositoryList(ctx, previous)
 	if err != nil {
 		return nil, err
