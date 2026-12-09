@@ -84,29 +84,6 @@ type overviewRepoRecord struct {
 	} `json:"defaultBranchRef"`
 }
 
-type overviewBatchResponse struct {
-	Data   map[string]*overviewRepoDetail `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
-}
-
-type overviewRepoDetail struct {
-	FullName string `json:"nameWithOwner"`
-	Issues   struct {
-		Total int `json:"totalCount"`
-	} `json:"issues"`
-	PRs struct {
-		Total int `json:"totalCount"`
-	} `json:"pullRequests"`
-	Branches struct {
-		Total int `json:"totalCount"`
-	} `json:"refs"`
-	Default *struct {
-		Name string `json:"name"`
-	} `json:"defaultBranchRef"`
-}
-
 type overviewMsg struct {
 	login string
 	repos []repository
@@ -258,23 +235,6 @@ func (c *apiClient) fetchOverviewRepositoryList(ctx context.Context, previous []
 	return c.fetchOverviewRepositoryListGraphQL(ctx, previous)
 }
 
-func buildOverviewBatchQuery(repos []repository) (string, error) {
-	if len(repos) == 0 || len(repos) > overviewGraphQLBatchSizeMax {
-		return "", fmt.Errorf("Overview GraphQL batch size must be between 1 and %d", overviewGraphQLBatchSizeMax)
-	}
-	var query strings.Builder
-	query.WriteString("query { rateLimit { cost remaining resetAt }")
-	for i, repo := range repos {
-		if repo.NodeID == "" {
-			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
-		}
-		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name", i, strconv.Quote(repo.NodeID))
-		query.WriteString(" } } }")
-	}
-	query.WriteString("}")
-	return query.String(), nil
-}
-
 func overviewSuiteStatus(status string) string {
 	switch strings.ToUpper(status) {
 	case "IN_PROGRESS":
@@ -286,24 +246,6 @@ func overviewSuiteStatus(status string) string {
 	default:
 		return strings.ToLower(status)
 	}
-}
-
-func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.Time) repository {
-	repo.OverviewPending = false
-	repo.OverviewCountsKnown = true
-	repo.OverviewCountsFetchedAt = now
-	repo.OverviewCountsError = ""
-	repo.Issues, repo.PRs, repo.BranchN = detail.Issues.Total, detail.PRs.Total, detail.Branches.Total
-	if detail.Default == nil {
-		repo.OverviewLatestCheckKnown = false
-		repo.OverviewLatestCheckError = "default branch unavailable"
-		return repo
-	}
-	repo.Default = detail.Default.Name
-	if !repo.OverviewLatestCheckKnown {
-		repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet"
-	}
-	return repo
 }
 
 func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.Time) repository {
