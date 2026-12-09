@@ -134,7 +134,9 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		}
 		if i>0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) { t.Fatal("repositories are not sorted by most recent push") }
 	}
-}func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
+}
+
+func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 	repos := []repository{{FullName:"acme/api",GraphQLID:"gid-api",CIKnown:true,HasCI:true,OverviewActionsProbe:true},{FullName:"acme/web",GraphQLID:"gid-web",CIKnown:true,HasCI:true,OverviewActionsProbe:true},{FullName:"acme/worker",GraphQLID:"gid-worker",CIKnown:true,HasCI:true,OverviewActionsProbe:true}}
 	query,err:=buildOverviewBatchQuery(repos); if err!=nil { t.Fatal(err) }
 	for _,want:=range []string{"r0: node(id:\"gid-api\")","r1: node(id:\"gid-web\")","r2: node(id:\"gid-worker\")","issues(states:OPEN, first:1)","pullRequests(states:OPEN, first:1)","refs(refPrefix:\"refs/heads/\", first:1)"} { if !strings.Contains(query,want) { t.Fatalf("metadata query missing %q: %s",want,query) } }
@@ -142,7 +144,9 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 	ciQuery,err:=buildRepositoryCISnapshotQuery(repos); if err!=nil { t.Fatal(err) }
 	for _,want:=range []string{"checkSuites(last:5)","refs(refPrefix:\"refs/heads/\", first:10)","recentHistory: history(first:2)","checkSuites(last:2)","workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }"} { if !strings.Contains(ciQuery,want) { t.Fatalf("follow-up CI query missing %q: %s",want,ciQuery) } }
 	if _,err:=buildOverviewBatchQuery(make([]repository,overviewGraphQLBatchSizeMax+1));err==nil { t.Fatal("batch builder accepted more than maximum repositories") }
-}func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testing.T) {
+}
+
+func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testing.T) {
 	var graphqlRequests, actionsRequests atomic.Int32
 	client:=overviewTestClient(func(req *http.Request)(*http.Response,error){
 		if req.Method!=http.MethodPost { actionsRequests.Add(1); t.Fatalf("unexpected REST request: %s",req.URL) }
@@ -159,7 +163,9 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 	if running!="≥1" || queued!="≥1" { t.Fatalf("truncated row labels=%s/%s; want lower bounds",running,queued) }
 	if !got.OverviewLatestCheckKnown { t.Fatalf("default HEAD latest check should remain available from the GraphQL snapshot: %+v",got) }
 	if !got.OverviewCountsKnown || got.Issues!=1 || got.PRs!=2 || got.BranchN!=3 { t.Fatalf("repository metrics were lost: %+v",got) }
-}func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
+}
+
+func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
 	if got := overviewTotalLabel(0, 1); got != "?" {
 		t.Fatalf("partial zero label=%q, want ?", got)
 	}
@@ -170,14 +176,16 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 
 func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodGet {
-			return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
-		}
+		if req.Method != http.MethodPost { t.Fatalf("unexpected non-GraphQL request: %s", req.URL) }
 		body, _ := io.ReadAll(req.Body)
-		if strings.Contains(string(body), "repositories(first:50") {
+		query := string(body)
+		if strings.Contains(query, "repositories(first:50") {
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
 		}
-		return overviewResponse(req, http.StatusOK, overviewBatchPayload(1, 0, time.Minute), nil), nil
+		if strings.Contains(query, "checkSuites") {
+			return overviewResponse(req, http.StatusOK, overviewCISnapshotPayload(1, 0, false), nil), nil
+		}
+		return overviewResponse(req, http.StatusOK, overviewBatchPayloadWithoutChecks(1, 0), nil), nil
 	})
 	discovery, ok := fetchOverviewCmd(client, "tester", nil)().(overviewMsg)
 	if !ok || discovery.err != nil || len(discovery.repos) != 1 || !discovery.repos[0].OverviewPending {
