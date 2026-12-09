@@ -1376,97 +1376,82 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 		return nil, fmt.Errorf("invalid repository name %q for commit history", repo.FullName)
 	}
 	since := time.Now().Add(-time.Duration(activityHistoryDays) * 24 * time.Hour).UTC().Format(time.RFC3339)
-	const query = `query($owner:String!,$name:String!,$ref:String!,$since:GitTimestamp!,$after:String) {
+	const query = `query($owner:String!,$name:String!,$ref:String!,$since:GitTimestamp!) {
 		rateLimit { cost remaining resetAt }
 		repository(owner:$owner,name:$name) {
 			ref(qualifiedName:$ref) {
 				target { ... on Commit {
-					history(first:100,after:$after,since:$since) {
+					history(first:100,since:$since) {
 						nodes { oid committedDate messageHeadline author { name user { login } } }
-						pageInfo { hasNextPage endCursor }
 					}
 				} }
 			}
 		}
 	}`
-	var commits []commitInfo
-	var after string
-	for {
-		payload, _ := json.Marshal(map[string]any{"query": query, "variables": map[string]any{
-			"owner": parts[0], "name": parts[1], "ref": "refs/heads/" + repo.Default,
-			"since": since, "after": nullable(after),
-		}})
-		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
-		if err != nil {
-			return commits, err
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return commits, err
-		}
-		var result struct {
-			Data struct {
-				RateLimit  overviewGraphQLRateLimit `json:"rateLimit"`
-				Repository *struct {
-					Ref *struct {
-						Target *struct {
-							History struct {
-								Nodes []struct {
-									OID      string `json:"oid"`
-									Date     string `json:"committedDate"`
-									Headline string `json:"messageHeadline"`
-									Author   struct {
-										Name string `json:"name"`
-										User struct {
-											Login string `json:"login"`
-										} `json:"user"`
-									} `json:"author"`
-								} `json:"nodes"`
-								Page struct {
-					HasNext bool   `json:"hasNextPage"`
-					End     string `json:"endCursor"`
-				} `json:"pageInfo"`
-							} `json:"history"`
-						} `json:"target"`
-					} `json:"ref"`
-				} `json:"repository"`
-			} `json:"data"`
-			Errors []graphQLError `json:"errors"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&result)
+	payload, _ := json.Marshal(map[string]any{
+		"query": query,
+		"variables": map[string]any{
+			"owner": parts[0], "name": parts[1], "ref": "refs/heads/" + repo.Default, "since": since,
+		},
+	})
+	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
 		resp.Body.Close()
-		if err != nil {
-			return commits, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err)
+		return nil, err
+	}
+	var result struct {
+		Data struct {
+			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+			Repository *struct {
+				Ref *struct {
+					Target *struct {
+						History struct {
+							Nodes []struct {
+								OID      string `json:"oid"`
+								Date     string `json:"committedDate"`
+								Headline string `json:"messageHeadline"`
+								Author   struct {
+									Name string `json:"name"`
+									User struct {
+										Login string `json:"login"`
+									} `json:"user"`
+								} `json:"author"`
+							} `json:"nodes"`
+						} `json:"history"`
+					} `json:"target"`
+				} `json:"ref"`
+			} `json:"repository"`
+		} `json:"data"`
+		Errors []graphQLError `json:"errors"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&result)
+	resp.Body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err)
+	}
+	c.observeGraphQLRateLimit(result.Data.RateLimit)
+	if len(result.Errors) > 0 {
+		for _, graphErr := range result.Errors {
+			c.pauseForGraphQLFailure(graphErr.Message)
 		}
-		c.observeGraphQLRateLimit(result.Data.RateLimit)
-		if len(result.Errors) > 0 {
-			for _, graphErr := range result.Errors {
-				c.pauseForGraphQLFailure(graphErr.Message)
-			}
-			return commits, fmt.Errorf("commit history GraphQL for %s: %s", repo.FullName, result.Errors[0].Message)
-		}
-		if result.Data.Repository == nil || result.Data.Repository.Ref == nil || result.Data.Repository.Ref.Target == nil {
-			return commits, nil
-		}
-		history := result.Data.Repository.Ref.Target.History
-		for _, item := range history.Nodes {
-			commits = append(commits, commitInfo{
-				SHA: item.OID, Date: item.Date, Msg: item.Headline,
-				Author: item.Author.Name, AuthorLogin: item.Author.User.Login,
-			})
-		}
-		if !history.Page.HasNext {
-			break
-		}
-		if history.Page.End == "" || history.Page.End == after {
-			return commits, fmt.Errorf("commit history pagination did not advance for %s", repo.FullName)
-		}
-		after = history.Page.End
+		return nil, fmt.Errorf("commit history GraphQL for %s: %s", repo.FullName, result.Errors[0].Message)
+	}
+	if result.Data.Repository == nil || result.Data.Repository.Ref == nil || result.Data.Repository.Ref.Target == nil {
+		return nil, nil
+	}
+	var commits []commitInfo
+	for _, item := range result.Data.Repository.Ref.Target.History.Nodes {
+		commits = append(commits, commitInfo{
+			SHA: item.OID, Date: item.Date, Msg: item.Headline,
+			Author: item.Author.Name, AuthorLogin: item.Author.User.Login,
+		})
 	}
 	return commits, nil
 }
-
 type commitHistoryMsg struct {
 	commits map[string][]commitInfo
 	errors  map[string]string
