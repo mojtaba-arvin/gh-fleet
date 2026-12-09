@@ -10,7 +10,7 @@ gh-fleet must remain useful during slow or partially unavailable GitHub APIs wit
 
 - Overview discovery returns up to 50 repositories per GraphQL page, push timestamps, default branch names, and actual YAML workflow files under `.github/workflows`.
 - Overview metadata and scalar open issue / PR / branch totals are enriched in GraphQL batches of up to 25 repositories; only one batch is in flight.
-- The Repositories, CI queue, and In Flight / Waiting views use a separate metadata-only GraphQL query with pages of 25 repositories. That query contains no CheckSuite or workflow-run fields.
+- The Repositories, CI queue, and In Flight / Waiting views use GraphQL repository pages of 25, followed by a selective CI snapshot for repositories admitted by the shared activity-aware scheduler.
 - After metadata is loaded, one separate cross-branch CI snapshot query is built only for repositories admitted by the adaptive scheduler. It samples the default branch and at most ten branch refs, with two recent commits and two suites per commit.
 
 ### Actions eligibility
@@ -33,8 +33,8 @@ A known-workflow repository receives one initial probe. The successful or attemp
 ### Hard fleet budget
 
 - At most 10 repositories receive CI probes during any fleet refresh (Overview, Repositories, CI queue, or In Flight / Waiting).
-- Each admitted repository uses two exact Actions REST count requests: `in_progress` and `queued`.
-- Therefore one Overview refresh makes at most 20 Actions status-count requests, regardless of fleet size.
+- Each admitted repository is included in a bounded GraphQL CheckSuite snapshot; the query is batched for up to ten repositories and replaces the two per-repository Actions REST count requests.
+- Therefore one fleet refresh probes at most ten repositories for CI, with at most one CI GraphQL request when the configured metadata batch size is at least ten.
 - Overview HEAD CheckSuite samples are capped at five per admitted repository. The Repositories / CI queue / In Flight snapshot uses five default-branch suites plus at most ten branch refs, two recent commits per branch, and two suites per commit.
 - Repositories not admitted retain the last successful counts and timestamps; unknown or stale data is never rewritten as a fresh zero.
 
@@ -66,17 +66,17 @@ A request already in flight may finish after a cooldown is opened. Requests wait
 
 ## Why dormant repositories are treated differently
 
-A repository that has not been pushed to for weeks and has no recent CI run is unlikely to need minute-level Actions queries. It receives a weekly probe at most, while recent pushes and active runs are checked sooner. A repository with no workflow files never receives an Actions status request. A new push or newly detected workflow file immediately makes it eligible again.
+A repository that has not been pushed to for weeks and has no recent CI run is unlikely to need minute-level CI snapshots. It receives a weekly probe at most, while recent pushes and active runs are checked sooner. A repository with no workflow files never receives a CI snapshot query. A new push or newly detected workflow file immediately makes it eligible again.
 
 This is a freshness-versus-cost policy, not a claim that scheduled workflows cannot run without pushes. A dormant repository with known workflows is periodically rechecked, and any newly observed run moves it into the recent/active tiers.
 
 ## Acceptance tests
 
 - No-workflow repositories produce known zero counts without Actions HTTP requests.
-- Dormant repositories omit CheckSuite fields and Actions requests until their weekly interval.
+- Dormant repositories omit CI snapshot queries until their weekly interval.
 - A new push bypasses the dormant interval.
 - Active/queued repositories are not probed more often than once per minute.
-- One refresh never probes more than ten repositories for Actions counts.
+- One refresh never probes more than ten repositories for GraphQL CI snapshots.
 - GraphQL timeout does not trigger REST fan-out.
 - Primary/secondary rate limits and GraphQL quota reserve prevent subsequent queued HTTP requests.
 - 5xx and transport failures do not cause automatic retry loops.
