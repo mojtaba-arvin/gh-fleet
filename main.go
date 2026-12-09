@@ -460,7 +460,7 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 			switch {
 			case len(parts) == 5 && parts[0] == "repos" && parts[1] != "" && parts[2] != "" && parts[3] == "actions" && parts[4] == "runs":
 				status := query.Get("status")
-				if len(query) != 3 || len(query["status"]) != 1 || (status != "in_progress" && status != "queued") ||
+				if len(query) != 3 || len(query["status"]) != 1 || (status != "in_progress" && status != "queued" && status != "waiting") ||
 					!validPerPage || len(query["page"]) != 1 || !validPage() {
 					return nil, fmt.Errorf("unsupported GitHub Actions workflow-run query")
 				}
