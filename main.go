@@ -1050,15 +1050,22 @@ func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []r
 	if err := json.Unmarshal(body, &budget); err == nil {
 		c.observeGraphQLRateLimit(budget.Data.RateLimit)
 	}
-	if len(result.Errors) > 0 {
-		c.pauseForGraphQLFailure(result.Errors[0].Message)
-		return nil, fmt.Errorf("repository CI GraphQL: %s", result.Errors[0].Message)
+	var snapshotErr error
+	for _, graphErr := range result.Errors {
+		c.pauseForGraphQLFailure(graphErr.Message)
+		if snapshotErr == nil {
+			snapshotErr = fmt.Errorf("repository CI GraphQL: %s", graphErr.Message)
+		}
 	}
 	updated := make([]repository, 0, len(requested))
 	for i, repo := range requested {
 		snapshot := result.Data[fmt.Sprintf("r%d", i)]
 		if snapshot == nil {
-			return updated, fmt.Errorf("repository CI snapshot missing %s", repo.FullName)
+			updated = append(updated, repo)
+			if snapshotErr == nil {
+				snapshotErr = fmt.Errorf("repository CI snapshot missing %s", repo.FullName)
+			}
+			continue
 		}
 		enriched := applyRepositoryCISnapshot(repo, snapshot, time.Now())
 		running, queued := 0, 0
@@ -1076,7 +1083,7 @@ func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []r
 		enriched.ActionsLastProbePushAt = enriched.PushedAt
 		updated = append(updated, enriched)
 	}
-	return updated, nil
+	return updated, snapshotErr
 }
 
 func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, previous []repository) (string, []repository, error) {
