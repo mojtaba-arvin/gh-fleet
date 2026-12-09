@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -21,7 +20,6 @@ const (
 	overviewGraphQLBatchSizeDefault = 25
 	overviewGraphQLBatchSizeMax     = 25
 	overviewBatchConcurrency        = 1
-	overviewChecksPerRepository     = 5
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
@@ -93,10 +91,6 @@ type overviewBatchResponse struct {
 	} `json:"errors"`
 }
 
-type overviewActionsRunsResponse struct {
-	TotalCount   int   `json:"total_count"`
-	WorkflowRuns []run `json:"workflow_runs"`
-}
 
 type overviewRepoDetail struct {
 	FullName string `json:"nameWithOwner"`
@@ -301,10 +295,6 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
 		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner issues(states:OPEN, first:1) { totalCount } pullRequests(states:OPEN, first:1) { totalCount } refs(refPrefix:\"refs/heads/\", first:1) { totalCount } defaultBranchRef { name", i, strconv.Quote(repo.GraphQLID))
-		includeCI := repo.OverviewActionsProbe
-		if includeCI {
-			fmt.Fprintf(&query, " target { ... on Commit { checkSuites(first:%d) { totalCount nodes { status conclusion createdAt updatedAt url branch { name } workflowRun { databaseId displayTitle createdAt updatedAt url workflow { name } } } } } }", overviewChecksPerRepository)
-		}
 		query.WriteString(" } } }")
 	}
 	query.WriteString("}")
@@ -405,52 +395,6 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 	return repo
 }
 
-func (c *apiClient) fetchOverviewWorkflowStatusCount(ctx context.Context, fullName, status string) (int, error) {
-	parts := strings.SplitN(fullName, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return 0, fmt.Errorf("invalid repository name %q for Actions status lookup", fullName)
-	}
-	if status != "in_progress" && status != "queued" {
-		return 0, fmt.Errorf("unsupported Actions status %q", status)
-	}
-	endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/runs?status=%s&per_page=1&page=1",
-		apiRoot, url.PathEscape(parts[0]), url.PathEscape(parts[1]), url.QueryEscape(status))
-	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-	if err != nil {
-		return 0, fmt.Errorf("request %s Actions runs for %s: %w", status, fullName, err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err = responseError(resp)
-		resp.Body.Close()
-		return 0, fmt.Errorf("request %s Actions runs for %s: %w", status, fullName, err)
-	}
-	var payload overviewActionsRunsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		resp.Body.Close()
-		return 0, fmt.Errorf("decode %s Actions runs for %s: %w", status, fullName, err)
-	}
-	resp.Body.Close()
-	if payload.TotalCount < 0 || len(payload.WorkflowRuns) > 1 {
-		return 0, fmt.Errorf("GitHub returned an invalid %s Actions count for %s", status, fullName)
-	}
-	if payload.TotalCount > 0 &&
-		(len(payload.WorkflowRuns) != 1 || overviewSuiteStatus(payload.WorkflowRuns[0].Status) != status) {
-		return 0, fmt.Errorf("GitHub returned an inconsistent %s Actions count for %s", status, fullName)
-	}
-	return payload.TotalCount, nil
-}
-
-func (c *apiClient) fetchOverviewWorkflowCounts(ctx context.Context, fullName string) (int, int, error) {
-	running, err := c.fetchOverviewWorkflowStatusCount(ctx, fullName, "in_progress")
-	if err != nil {
-		return 0, 0, err
-	}
-	queued, err := c.fetchOverviewWorkflowStatusCount(ctx, fullName, "queued")
-	if err != nil {
-		return 0, 0, err
-	}
-	return running, queued, nil
-}
 
 func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.Time) repository {
 	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
@@ -460,35 +404,7 @@ func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.
 	return repo
 }
 
-func applyOverviewWorkflowStatusCount(repo repository, metric string, value int, now time.Time) repository {
-	switch metric {
-	case "running":
-		repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = value, true
-		repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
-	case "queued":
-		repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = value, true
-		repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
-	}
-	return repo
-}
 
-func markOverviewWorkflowStatusCountError(repo repository, metric string, err error) repository {
-	message := "repository-wide Actions " + metric + " count lookup failed: " + err.Error()
-	switch metric {
-	case "running":
-		repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
-	case "queued":
-		repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, message
-	}
-	return repo
-}
-
-func markOverviewWorkflowCountsError(repo repository, err error) repository {
-	message := "repository-wide Actions status lookup failed: " + err.Error()
-	repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
-	repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, message
-	return repo
-}
 
 const (
 	overviewActiveCIPollInterval    = time.Minute
@@ -545,6 +461,8 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
 	repo.OverviewLatestCheck, repo.OverviewLatestCheckKnown = run{}, true
 	repo.OverviewLatestCheckFetchedAt, repo.OverviewLatestCheckError = now, ""
+	repo.CIRunsTruncated = false
+	repo.Runs = nil
 	repo.ActionsLastProbeAt = now
 	repo.ActionsLastProbePushAt = repo.PushedAt
 	return repo
@@ -552,86 +470,55 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	for i := range requested {
-		requested[i].OverviewActionsProbe = shouldRefreshOverviewActions(requested[i], time.Now()) &&
-			c.reserveOverviewActionsProbe()
+		requested[i].OverviewActionsProbe = shouldRefreshOverviewActions(requested[i], time.Now()) && c.reserveOverviewActionsProbe()
 	}
 	query, err := buildOverviewBatchQuery(requested)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	payload, _ := json.Marshal(map[string]string{"query": query})
 	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err = responseError(resp)
-		resp.Body.Close()
-		return nil, err
+		err = responseError(resp); resp.Body.Close(); return nil, err
 	}
 	responseBody, readErr := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if readErr != nil {
-		return nil, fmt.Errorf("read Overview GraphQL batch: %w", readErr)
-	}
+	if readErr != nil { return nil, fmt.Errorf("read Overview GraphQL batch: %w", readErr) }
 	var result overviewBatchResponse
-	if err := json.Unmarshal(responseBody, &result); err != nil {
-		return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err)
-	}
-	var budget struct {
-		Data struct {
-			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(responseBody, &budget); err == nil {
-		c.observeGraphQLRateLimit(budget.Data.RateLimit)
-	}
+	if err := json.Unmarshal(responseBody, &result); err != nil { return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err) }
+	var budget struct { Data struct { RateLimit overviewGraphQLRateLimit `json:"rateLimit"` } `json:"data"` }
+	if err := json.Unmarshal(responseBody, &budget); err == nil { c.observeGraphQLRateLimit(budget.Data.RateLimit) }
 	if len(result.Errors) > 0 {
 		c.pauseForGraphQLFailure(result.Errors[0].Message)
 		return nil, fmt.Errorf("Overview GraphQL batch: %s", result.Errors[0].Message)
 	}
 	now := time.Now()
 	updated := make([]repository, 0, len(requested))
+	var candidates []repository
 	for i, repo := range requested {
 		detail := result.Data[fmt.Sprintf("r%d", i)]
-		if detail == nil {
-			return nil, fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName)
-		}
+		if detail == nil { return updated, fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName) }
 		enriched := applyOverviewDetail(repo, detail, now)
-		now := time.Now()
 		if enriched.CIKnown && !enriched.HasCI {
 			enriched = applyOverviewNoCI(enriched, now)
 		} else if enriched.OverviewActionsProbe {
-			// GitHub has no cross-repository Actions status endpoint. Poll only
-			// repositories with current/recent CI evidence and obey a fleet budget.
-			running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
-			if runningErr != nil {
-				if c.requestPaused() {
-					updated = append(updated, enriched)
-					return updated, runningErr
-				}
-				enriched = markOverviewWorkflowStatusCountError(enriched, "running", runningErr)
-			} else {
-				enriched = applyOverviewWorkflowStatusCount(enriched, "running", running, time.Now())
-			}
-			queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
-			if queuedErr != nil {
-				if c.requestPaused() {
-					updated = append(updated, enriched)
-					return updated, queuedErr
-				}
-				enriched = markOverviewWorkflowStatusCountError(enriched, "queued", queuedErr)
-			} else {
-				enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
-			}
-			enriched.ActionsLastProbeAt = time.Now()
-			enriched.ActionsLastProbePushAt = enriched.PushedAt
+			candidates = append(candidates, enriched)
 		}
 		updated = append(updated, enriched)
 	}
+	// Only repositories admitted by the activity-aware scheduler receive a second,
+	// GraphQL-only branch/check-suite snapshot. No per-repository REST fan-out.
+	for start := 0; start < len(candidates); start += 10 {
+		end := min(start+10, len(candidates))
+		snapshot, snapshotErr := c.fetchRepositoryCISnapshot(ctx, candidates[start:end])
+		for _, item := range snapshot {
+			for i := range updated {
+				if updated[i].FullName == item.FullName { updated[i] = item; break }
+			}
+		}
+		if snapshotErr != nil { return updated, snapshotErr }
+	}
 	return updated, nil
 }
-
 // fetchOverviewRepositories is retained as a synchronous helper for tests and
 // non-interactive callers. The TUI uses discovery + streamed batches instead.
 func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
