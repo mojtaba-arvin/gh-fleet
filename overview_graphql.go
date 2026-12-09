@@ -156,8 +156,8 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			if !ok {
 				repo = repository{FullName: item.FullName, Name: item.Name}
 			}
-			// Cached ERR values came from the removed Actions REST count path.
-			// Keep the cached numbers and timestamps, but do not keep that obsolete error state.
+			// Clear transient errors at the start of a new refresh; a failed exact
+			// status query below will attach the current error to this repository.
 			repo.RunningWorkflowError, repo.QueuedWorkflowError = "", ""
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.NodeID = item.NodeID
