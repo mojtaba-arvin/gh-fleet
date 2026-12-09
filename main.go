@@ -431,6 +431,14 @@ func parseRetryAfter(value string, now time.Time) time.Time {
 }
 
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
+	// Keep the runtime GitHub API contract GraphQL-only. Workflow logs are fetched
+	// separately through the explicit on-demand gh CLI action.
+	if strings.HasPrefix(rawURL, "https://api.github.com/") && rawURL != graphQLURL {
+		return nil, fmt.Errorf("GitHub REST API requests are disabled; use GraphQL")
+	}
+	if rawURL == graphQLURL && method != http.MethodPost {
+		return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+	}
 	var requestBody []byte
 	var err error
 	if body != nil {
