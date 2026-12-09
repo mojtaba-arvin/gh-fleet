@@ -42,14 +42,14 @@ A fleet with 30 CI-enabled repositories and no active workflow runs uses 90 Acti
 | Last push within 14 days | 1 hour |
 | No push for more than 14 days and no recent CI activity | 7 days |
 
-The first exact-job probe is forced for cached repositories using the old sampled-count method. The cache stores `actions_count_version=3` after a successful exact job snapshot. Repositories without workflow files are also marked version 3 because their zero counts are exact.
+The first exact-job probe is forced for cached repositories using the old sampled-count method. The cache stores `actions_count_version=4` after a successful exact job snapshot. Version 4 deliberately invalidates every earlier sampled-count cache, including caches that were incorrectly stamped by an intermediate build. Repositories without workflow files are also marked version 4 because their zero counts are exact.
 
 ## Narrow HTTP allowlist
 
 All requests use one shared authenticated HTTP client.
 
 - GraphQL: POST only to the exact `https://api.github.com/graphql` URL, for repository discovery.
-- Workflow runs: GET only to `/repos/{owner}/{repo}/actions/runs`, with status `in_progress` or `queued`, `per_page=100`, and a positive page number.
+- Workflow runs: GET only to `/repos/{owner}/{repo}/actions/runs`, with status `in_progress`, `queued`, or `waiting`, `per_page=100`, and a positive page number.
 - Workflow jobs: GET only to `/repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, with `filter=latest`, `per_page=100`, and a positive page number.
 - Other GitHub REST paths, hosts, methods, query parameters, and arbitrary endpoints are rejected.
 - No write-capable Actions permission is requested or used.
