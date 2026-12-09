@@ -82,16 +82,28 @@ def automation_identity_is_genuine(login, account_type, name, email):
 def normalize_git_actor(actor):
     actor = actor if isinstance(actor, dict) else {}
     user = actor.get("user") or {}
+    name = actor.get("name") or ""
+    email = actor.get("email") or ""
     login = user.get("login") if isinstance(user, dict) else None
+
+    # GitActor.user exposes a User login. For the two narrowly allowlisted
+    # automation accounts, normalize a bare login only when the Git author
+    # name and canonical no-reply email also match exactly.
+    if login:
+        for bot_login, expected in AUTOMATION.items():
+            bare_login = bot_login.removesuffix("[bot]")
+            if (
+                login.casefold() == bare_login.casefold()
+                and name.casefold() == bot_login.casefold()
+                and email.casefold() == expected["email"].casefold()
+            ):
+                login = bot_login
+                break
+
     account_type = None
     if login:
         account_type = "Bot" if login.casefold().endswith("[bot]") else "User"
-    return {
-        "name": actor.get("name") or "",
-        "email": actor.get("email") or "",
-        "login": login,
-        "type": account_type,
-    }
+    return {"name": name, "email": email, "login": login, "type": account_type}
 
 
 def normalize_graphql_commit(node):
@@ -406,7 +418,7 @@ def self_test():
     bot_actor = normalize_git_actor({
         "name": "github-actions[bot]",
         "email": AUTOMATION["github-actions[bot]"]["email"],
-        "user": {"login": "github-actions[bot]"},
+        "user": {"login": "github-actions"},
     })
     assert bot_actor["type"] == "Bot" and bot_actor["login"] == "github-actions[bot]"
     try:
