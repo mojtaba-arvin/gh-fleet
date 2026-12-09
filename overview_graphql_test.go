@@ -602,3 +602,29 @@ func TestMergeRepositorySnapshotClearsLegacyActionsRESTErrors(t *testing.T) {
 		t.Fatalf("legacy queued error was not migrated while preserving cached data: %+v", merged)
 	}
 }
+
+func TestCommitHistoryUsesOneBoundedGraphQLRequest(t *testing.T) {
+	var requests atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
+			t.Fatalf("expected one GraphQL POST, got %s %s", req.Method, req.URL)
+		}
+		body, _ := io.ReadAll(req.Body)
+		query := string(body)
+		if !strings.Contains(query, "history(first:100,since:$since)") || strings.Contains(query, "$after") {
+			t.Fatalf("commit history query is not bounded to one page: %s", query)
+		}
+		return overviewResponse(req, http.StatusOK, `{"data":{"rateLimit":{"cost":1,"remaining":3999,"resetAt":"2026-12-10T00:00:00Z"},"repository":{"ref":{"target":{"history":{"nodes":[{"oid":"sha-1","committedDate":"2026-12-08T10:00:00Z","messageHeadline":"fix: bounded history","author":{"name":"Alice","user":{"login":"alice"}}}]}}}}}}`, nil), nil
+	})
+	commits, err := client.fetchCommitHistory(context.Background(), repository{FullName: "acme/api", Default: "main"})
+	if err != nil {
+		t.Fatalf("fetchCommitHistory: %v", err)
+	}
+	if requests.Load() != 1 || len(commits) != 1 {
+		t.Fatalf("requests=%d commits=%d; want one request and one commit", requests.Load(), len(commits))
+	}
+	if commits[0].SHA != "sha-1" || commits[0].AuthorLogin != "alice" || commits[0].Msg != "fix: bounded history" {
+		t.Fatalf("unexpected GraphQL commit mapping: %+v", commits[0])
+	}
+}
