@@ -615,8 +615,8 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 		t.Fatal("dormant repository was polled before its seven-day interval")
 	}
 	base.ActionsLastProbeAt = now.Add(-8 * 24 * time.Hour)
-	if !shouldRefreshOverviewActions(base, now) {
-		t.Fatal("dormant repository was not eligible after seven days")
+	if shouldRefreshOverviewActions(base, now) {
+		t.Fatal("repository older than seven days must not be polled")
 	}
 
 	recent := base
@@ -631,7 +631,7 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 		t.Fatal("recently pushed repository was not polled after five minutes")
 	}
 
-	active := base
+	active := recent
 	active.RunningWorkflowCountKnown = true
 	active.RunningWorkflowCount = 1
 	active.ActionsLastProbeAt = now.Add(-2 * time.Minute)
