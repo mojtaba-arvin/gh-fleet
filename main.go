@@ -871,10 +871,10 @@ type repoResponse struct {
 						} `json:"pageInfo"`
 					} `json:"refs"`
 				} `json:"nodes"`
-				Page struct {
-					HasNext bool   `json:"hasNextPage"`
-					End     string `json:"endCursor"`
-				} `json:"pageInfo"`
+					Page struct {
+						HasNext bool   `json:"hasNextPage"`
+						End     string `json:"endCursor"`
+					} `json:"pageInfo"`
 			} `json:"repositories"`
 		} `json:"viewer"`
 	} `json:"data"`
@@ -1407,18 +1407,20 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 		}
 		var result struct {
 			Data struct {
-				RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+				RateLimit  overviewGraphQLRateLimit `json:"rateLimit"`
 				Repository *struct {
 					Ref *struct {
 						Target *struct {
 							History struct {
 								Nodes []struct {
-									OID string `json:"oid"`
-									Date string `json:"committedDate"`
+									OID      string `json:"oid"`
+									Date     string `json:"committedDate"`
 									Headline string `json:"messageHeadline"`
-									Author struct {
+									Author   struct {
 										Name string `json:"name"`
-										User struct { Login string `json:"login"` } `json:"user"`
+										User struct {
+											Login string `json:"login"`
+										} `json:"user"`
 									} `json:"author"`
 								} `json:"nodes"`
 								Page struct {
@@ -1454,7 +1456,9 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 				Author: item.Author.Name, AuthorLogin: item.Author.User.Login,
 			})
 		}
-		if !history.Page.HasNext { break }
+		if !history.Page.HasNext {
+			break
+		}
 		if history.Page.End == "" || history.Page.End == after {
 			return commits, fmt.Errorf("commit history pagination did not advance for %s", repo.FullName)
 		}
@@ -1462,6 +1466,7 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 	}
 	return commits, nil
 }
+
 type commitHistoryMsg struct {
 	commits map[string][]commitInfo
 	errors  map[string]string
@@ -3436,12 +3441,19 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		}
 		partial := (metric == "running" || metric == "queued") && repo.CIRunsTruncated
-		if partial { incomplete++ }
+		if partial {
+			incomplete++
+		}
 		if !known && !repo.OverviewPending && errText == "" {
-			if metric == "issues" || metric == "branches" || metric == "prs" { known = !repo.Fetched.IsZero(); fetched = repo.Fetched }
+			if metric == "issues" || metric == "branches" || metric == "prs" {
+				known = !repo.Fetched.IsZero()
+				fetched = repo.Fetched
+			}
 		}
 		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
-			if !partial { incomplete++ }
+			if !partial {
+				incomplete++
+			}
 			continue
 		}
 		total += value
@@ -3479,7 +3491,9 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 			if !partial { incomplete++ }
 			continue
 		}
-		if value > 0 { total++ }
+		if value > 0 {
+			total++
+		}
 	}
 	return total, incomplete
 }
