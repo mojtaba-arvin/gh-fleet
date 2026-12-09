@@ -21,7 +21,7 @@ const (
 	overviewGraphQLBatchSizeDefault = 25
 	overviewGraphQLBatchSizeMax     = 25
 	overviewBatchConcurrency        = 4
-	overviewActionsProbeBudget       = 50
+	overviewActionsProbeBudget      = 50
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
