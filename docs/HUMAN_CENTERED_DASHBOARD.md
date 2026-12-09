@@ -6,7 +6,7 @@ gh-fleet is a small, read-only terminal monitor for a developer operating many G
 
 1. Which repository is this?
 2. When was it last pushed?
-3. How many GitHub Actions workflow runs are running or waiting to start?
+3. How many GitHub Actions jobs are running or queued in that repository?
 
 ## Single-screen contract
 
@@ -16,28 +16,30 @@ The table contains exactly four columns:
 | --- | --- |
 | Repository | Repository discovery |
 | Push age | Repository `pushedAt` |
-| Running | Exact Actions run count with status `in_progress` |
-| Queued | Exact sum of `queued`, `pending`, `waiting`, and `requested` workflow-run counts |
+| Running | Exact count of job records with status `in_progress` |
+| Queued | Exact count of job records with status `queued` |
 
-Counts are workflow runs, not individual jobs. They come from filtered Actions API `total_count` values, never from a bounded sample of branch refs, commits, or CheckSuites.
+Counts are individual jobs from the latest attempt of active/queued workflow runs, not workflow-run counts. The monitor enumerates all matching workflow runs and paginates their job lists. It never infers job counts from sampled CheckSuites, branch refs, or recent commits.
 
 ## Trust and failure states
 
-- A numeric value is shown only after a successful exact count response.
+- A numeric value is shown only after a complete exact job snapshot.
 - A repository with no workflow files is shown as exact zero.
-- Permission errors, disabled Actions, network failures, and rate limits preserve the last successful count.
+- Permission errors, disabled Actions, rate limits, incomplete pagination, and network failures preserve the last successful count.
 - A repository with no successful count is shown as unknown, never as zero.
-- Old sampled cache entries are forced through a one-time exact-count refresh before being trusted.
+- Old sampled cache entries are forced through a one-time exact-job refresh before being trusted.
 - A partial set of status responses is never applied as a complete count snapshot.
 
 ## Refresh and resource policy
 
 - Repository discovery is one GraphQL page per up to 50 repositories.
-- Each repository with workflows is counted using five status-filtered Actions requests with `per_page=1`; only `total_count` is read.
+- Each CI-enabled repository lists workflow runs in `in_progress` and `queued` states, then lists the latest-attempt jobs for every returned run.
+- Job lists use pages of 100 and are fully paginated.
 - Up to 50 repositories can be admitted per refresh.
 - Four workers share a four-request global concurrency limit and a 100 ms request-start interval.
 - Active CI repositories are polled every three minutes; recently active repositories use longer intervals; dormant repositories are polled weekly.
 - The client respects primary and secondary rate limits and does not automatically retry failed requests.
+- GitHub's filtered workflow-run endpoint is capped at 1,000 results; the monitor fails closed if a repository exceeds that cap.
 
 ## Interaction
 
