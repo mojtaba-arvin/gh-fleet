@@ -88,19 +88,6 @@ func overviewCISnapshotPayload(aliasCount, firstIndex int, truncated bool) strin
 	return data.String()
 }
 
-func overviewRESTCountPayload(status string) string {
-	switch status {
-	case "in_progress":
-		return `{"total_count":2}`
-	case "queued":
-		return `{"total_count":1}`
-	case "pending":
-		return `{"total_count":3}`
-	default:
-		return `{"total_count":0}`
-	}
-}
-
 func overviewRunListPayload(status string) string {
 	switch status {
 	case "in_progress":
