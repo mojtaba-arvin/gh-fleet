@@ -2384,16 +2384,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.err != nil {
-			m.lastErr = "Overview refresh paused; last good values retained: " + msg.err.Error()
-			m.overviewPending = nil
-			m.overviewLoading = false
-			m.busyRepos = false
-			m.backoff("repos")
-			for i := range m.repos {
-				m.repos[i].OverviewPending = false
+			// Keep the per-repository failure visible, but continue scheduling
+			// later batches. One repository's Actions permission/API failure
+			// must not strand every repository behind it.
+			if m.lastErr == "" || m.lastErr == "Refreshing repositories…" {
+				m.lastErr = "Some job counts unavailable; last good values retained: " + msg.err.Error()
 			}
-			saveCache(m)
-			break
+			m.backoff("repos")
+		}
+		for i := range m.repos {
+			m.repos[i].OverviewPending = false
 		}
 		m.overviewBatchDone += len(msg.requested)
 		cmds := m.startOverviewBatches()

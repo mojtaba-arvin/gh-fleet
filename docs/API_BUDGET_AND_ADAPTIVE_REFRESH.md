@@ -64,7 +64,7 @@ All requests use one shared authenticated HTTP client.
 - GraphQL quota reserve stops discovery before consuming the final 100 points.
 - Transient transport and upstream failures open a short circuit breaker.
 - A repository's counts are applied atomically: if one workflow-run listing or job page fails, neither displayed count is overwritten with a partial value or zero.
-- One repository's failure does not prevent other repositories in the same batch from refreshing.
+- One repository's failure does not prevent other repositories in the same or later batches from refreshing; the refresh completes all eligible repositories and retains per-repository errors.
 - Cached successful values remain visible during API outages and permission failures.
 
 ## Authentication

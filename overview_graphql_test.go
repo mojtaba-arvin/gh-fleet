@@ -789,3 +789,44 @@ func TestAPIClientAllowsOnlyScopedActionsMonitoringRESTRequests(t *testing.T) {
 		t.Fatalf("GraphQL GET error = %v, want POST-only rejection", err)
 	}
 }
+
+func TestOverviewRefreshContinuesAfterRepositoryFailure(t *testing.T) {
+	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "1")
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			return overviewResponse(req, http.StatusOK,
+				overviewDiscoveryPayload(overviewDiscoveryNode("broken")+","+overviewDiscoveryNode("healthy"), false, ""), nil), nil
+		}
+		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+		if len(parts) == 5 {
+			if strings.Contains(req.URL.Path, "/broken/") {
+				return overviewResponse(req, http.StatusForbidden, `{"message":"Resource not accessible by integration"}`, nil), nil
+			}
+			return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil
+		}
+		return overviewResponse(req, http.StatusOK, overviewJobsPayload(parts[5]), nil), nil
+	})
+	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
+	if err == nil || !strings.Contains(err.Error(), "broken") {
+		t.Fatalf("refresh error=%v; want the failed repository error", err)
+	}
+	if len(repos) != 2 {
+		t.Fatalf("repositories=%d; want both repositories despite first failure", len(repos))
+	}
+	var broken, healthy repository
+	for _, repo := range repos {
+		switch repo.Name {
+		case "broken":
+			broken = repo
+		case "healthy":
+			healthy = repo
+		}
+	}
+	if broken.RunningWorkflowError == "" || broken.QueuedWorkflowError == "" {
+		t.Fatalf("failed repository must retain actionable errors: %+v", broken)
+	}
+	if !healthy.RunningWorkflowCountKnown || healthy.RunningWorkflowCount != 2 ||
+		!healthy.QueuedWorkflowCountKnown || healthy.QueuedWorkflowCount != 4 {
+		t.Fatalf("later repository did not receive exact counts: %+v", healthy)
+	}
+}
