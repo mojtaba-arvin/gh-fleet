@@ -2847,13 +2847,8 @@ func (m model) repoByName(name string) *repository {
 }
 func (m model) visibleRepos() []*repository {
 	out := make([]*repository, 0, len(m.repos))
-	now := time.Now()
 	for i := range m.repos {
 		r := &m.repos[i]
-		pushed := parseTime(r.PushedAt)
-		if pushed.IsZero() || pushed.After(now) || now.Sub(pushed) > 7*24*time.Hour {
-			continue
-		}
 		if m.filter == "" || strings.Contains(strings.ToLower(r.Name), strings.ToLower(m.filter)) || strings.Contains(strings.ToLower(r.FullName), strings.ToLower(m.filter)) {
 			out = append(out, r)
 		}
@@ -2880,6 +2875,21 @@ func (m model) visibleRepos() []*repository {
 	})
 	return out
 }
+
+func (m model) overviewVisibleRepos() []*repository {
+	rows := m.visibleRepos()
+	now := time.Now()
+	out := make([]*repository, 0, len(rows))
+	for _, repo := range rows {
+		pushed := parseTime(repo.PushedAt)
+		if pushed.IsZero() || pushed.After(now) || now.Sub(pushed) > 7*24*time.Hour {
+			continue
+		}
+		out = append(out, repo)
+	}
+	return out
+}
+
 func (m model) selectedRepo() *repository {
 	rows := m.visibleRepos()
 	if len(rows) == 0 {
@@ -3561,7 +3571,7 @@ func overviewTotalDisplay(total, incomplete int, style lipgloss.Style) string {
 func (m model) renderOverviewSummary() string {
 	now := time.Now()
 	repos := make([]repository, 0, len(m.repos))
-	for _, repo := range m.visibleRepos() {
+	for _, repo := range m.overviewVisibleRepos() {
 		repos = append(repos, *repo)
 	}
 	runningRepos, runningIncomplete := overviewActiveRepoTotal(repos, "running", now)
@@ -3905,7 +3915,7 @@ func latestWorkflowStyle(repo *repository) lipgloss.Style {
 }
 
 func (m model) renderAttentionRows(w, h int) []string {
-	repos := m.visibleRepos()
+	repos := m.overviewVisibleRepos()
 	if w <= 0 || h <= 0 {
 		return nil
 	}
