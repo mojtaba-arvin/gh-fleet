@@ -2875,6 +2875,21 @@ func (m model) visibleRepos() []*repository {
 	})
 	return out
 }
+
+func (m model) overviewVisibleRepos() []*repository {
+	rows := m.visibleRepos()
+	now := time.Now()
+	out := make([]*repository, 0, len(rows))
+	for _, repo := range rows {
+		pushed := parseTime(repo.PushedAt)
+		if pushed.IsZero() || pushed.After(now) || now.Sub(pushed) > 7*24*time.Hour {
+			continue
+		}
+		out = append(out, repo)
+	}
+	return out
+}
+
 func (m model) selectedRepo() *repository {
 	rows := m.visibleRepos()
 	if len(rows) == 0 {
@@ -3508,11 +3523,8 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 	return total, incomplete
 }
 func overviewTotalLabel(total, incomplete int) string {
-	if incomplete > 0 {
-		if total == 0 {
-			return "?"
-		}
-		return fmt.Sprintf("≥%d", total)
+	if incomplete > 0 && total == 0 {
+		return "-"
 	}
 	return strconv.Itoa(total)
 }
@@ -3548,22 +3560,34 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 	}
 	return total, incomplete
 }
+func overviewTotalDisplay(total, incomplete int, style lipgloss.Style) string {
+	label := overviewTotalLabel(total, incomplete)
+	if label == "-" {
+		return mutedStyle.Render(label)
+	}
+	return style.Render(label)
+}
+
 func (m model) renderOverviewSummary() string {
 	now := time.Now()
-	runningRepos, runningIncomplete := overviewActiveRepoTotal(m.repos, "running", now)
-	queuedRepos, queuedIncomplete := overviewActiveRepoTotal(m.repos, "queued", now)
-	issues, issuesPartial := overviewMetricTotal(m.repos, "issues", now)
-	branches, branchesPartial := overviewMetricTotal(m.repos, "branches", now)
-	prs, prsPartial := overviewMetricTotal(m.repos, "prs", now)
+	repos := make([]repository, 0, len(m.repos))
+	for _, repo := range m.overviewVisibleRepos() {
+		repos = append(repos, *repo)
+	}
+	runningRepos, runningIncomplete := overviewActiveRepoTotal(repos, "running", now)
+	queuedRepos, queuedIncomplete := overviewActiveRepoTotal(repos, "queued", now)
+	issues, issuesPartial := overviewMetricTotal(repos, "issues", now)
+	branches, branchesPartial := overviewMetricTotal(repos, "branches", now)
+	prs, prsPartial := overviewMetricTotal(repos, "prs", now)
 	line := strings.Join([]string{
-		titleStyle.Render("REPO") + " " + numberStyle.Render(strconv.Itoa(len(m.repos))),
-		runningCountStyle.Render("R-REPOS") + " " + runningCountStyle.Render(overviewTotalLabel(runningRepos, runningIncomplete)) + "   " + queuedCountStyle.Render("Q-REPOS") + " " + queuedCountStyle.Render(overviewTotalLabel(queuedRepos, queuedIncomplete)),
-		titleStyle.Render("ISS") + " " + overviewTotalLabel(issues, issuesPartial),
-		titleStyle.Render("BR") + " " + overviewTotalLabel(branches, branchesPartial),
-		titleStyle.Render("PR") + " " + overviewTotalLabel(prs, prsPartial),
+		titleStyle.Render("REPO") + " " + numberStyle.Render(strconv.Itoa(len(repos))),
+		runningCountStyle.Render("R-REPOS") + " " + overviewTotalDisplay(runningRepos, runningIncomplete, runningCountStyle) + "   " + queuedCountStyle.Render("Q-REPOS") + " " + overviewTotalDisplay(queuedRepos, queuedIncomplete, queuedCountStyle),
+		titleStyle.Render("ISS") + " " + overviewTotalDisplay(issues, issuesPartial, numberStyle),
+		titleStyle.Render("BR") + " " + overviewTotalDisplay(branches, branchesPartial, numberStyle),
+		titleStyle.Render("PR") + " " + overviewTotalDisplay(prs, prsPartial, numberStyle),
 	}, "   ·   ")
 	if m.width > 0 && m.width < 70 {
-		line = "R" + strconv.Itoa(len(m.repos)) + " · R-REPO " + overviewTotalLabel(runningRepos, runningIncomplete) + " Q-REPO " + overviewTotalLabel(queuedRepos, queuedIncomplete) + " · I" + overviewTotalLabel(issues, issuesPartial) + " B" + overviewTotalLabel(branches, branchesPartial) + " P" + overviewTotalLabel(prs, prsPartial)
+		line = "R" + strconv.Itoa(len(repos)) + " · R-REPO " + overviewTotalDisplay(runningRepos, runningIncomplete, runningCountStyle) + " Q-REPO " + overviewTotalDisplay(queuedRepos, queuedIncomplete, queuedCountStyle) + " · I" + overviewTotalDisplay(issues, issuesPartial, numberStyle) + " B" + overviewTotalDisplay(branches, branchesPartial, numberStyle) + " P" + overviewTotalDisplay(prs, prsPartial, numberStyle)
 	}
 	if m.overviewLoading {
 		line += "   " + mutedStyle.Render("FETCH "+strconv.Itoa(m.overviewBatchDone)+"/"+strconv.Itoa(m.overviewBatchTotal))
@@ -3654,14 +3678,8 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 }
 
 func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time, lowerBound bool) string {
-	if errText != "" {
-		return "ERR"
-	}
-	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
-		return "?"
-	}
-	if lowerBound {
-		return fmt.Sprintf("≥%d", value)
+	if errText != "" || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+		return "-"
 	}
 	if value == 0 {
 		return "-"
@@ -3897,7 +3915,7 @@ func latestWorkflowStyle(repo *repository) lipgloss.Style {
 }
 
 func (m model) renderAttentionRows(w, h int) []string {
-	repos := m.visibleRepos()
+	repos := m.overviewVisibleRepos()
 	if w <= 0 || h <= 0 {
 		return nil
 	}

@@ -298,11 +298,11 @@ func TestWorkflowRunAndJobPaginationCountsEveryPage(t *testing.T) {
 }
 
 func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
-	if got := overviewTotalLabel(0, 1); got != "?" {
+	if got := overviewTotalLabel(0, 1); got != "-" {
 		t.Fatalf("partial zero label=%q, want ?", got)
 	}
-	if got := overviewTotalLabel(4, 1); got != "≥4" {
-		t.Fatalf("partial positive label=%q, want ≥4", got)
+	if got := overviewTotalLabel(4, 1); got != "4" {
+		t.Fatalf("partial positive label=%q, want 4", got)
 	}
 }
 
@@ -591,10 +591,11 @@ func TestLegacySampledActionsCacheForcesExactJobRefresh(t *testing.T) {
 	now := time.Now()
 	repo := repository{
 		FullName: "acme/api", CIKnown: true, HasCI: true, WorkflowCount: 1,
-		ActionsCountVersion: 3,
-		ActionsLastProbeAt: now.Add(-time.Minute),
+		ActionsCountVersion:    3,
+		ActionsLastProbeAt:     now.Add(-time.Minute),
 		ActionsLastProbePushAt: now.UTC().Format(time.RFC3339),
-		RunningWorkflowCount: 0, RunningWorkflowCountKnown: true,
+		PushedAt:               now.UTC().Format(time.RFC3339),
+		RunningWorkflowCount:   0, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
 		CIRunsTruncated: true,
 	}
@@ -615,8 +616,8 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 		t.Fatal("dormant repository was polled before its seven-day interval")
 	}
 	base.ActionsLastProbeAt = now.Add(-8 * 24 * time.Hour)
-	if !shouldRefreshOverviewActions(base, now) {
-		t.Fatal("dormant repository was not eligible after seven days")
+	if shouldRefreshOverviewActions(base, now) {
+		t.Fatal("repository older than seven days must not be polled")
 	}
 
 	recent := base
@@ -631,7 +632,7 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 		t.Fatal("recently pushed repository was not polled after five minutes")
 	}
 
-	active := base
+	active := recent
 	active.RunningWorkflowCountKnown = true
 	active.RunningWorkflowCount = 1
 	active.ActionsLastProbeAt = now.Add(-2 * time.Minute)

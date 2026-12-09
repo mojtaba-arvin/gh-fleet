@@ -2,14 +2,14 @@
 
 ## Display contract
 
-The monitor displays only repository name, latest push age, running job count, and queued job count.
+The monitor displays only repositories pushed within the last seven days, with repository name, latest push age, running job count, and queued job count.
 
 - **Running** is the exact number of job records whose status is `in_progress`.
 - **Queued** is the exact number of job records whose status is `queued` or `waiting`.
 - These are individual GitHub Actions jobs, not workflow-run counts.
 - Jobs are read from the latest attempt of each active workflow run.
 - A repository without workflow files has exact zero counts.
-- Permission, disabled-Actions, transport, rate-limit, or incomplete-pagination failures preserve the previous successful snapshot. Unknown data is never converted to zero.
+- Permission, disabled-Actions, transport, rate-limit, or incomplete-pagination failures are displayed as a muted `-`; unknown data is never converted to zero. Displayed counts are plain numbers without a `≥` prefix.
 
 ## Why the CheckSuite sampler was replaced
 
@@ -26,7 +26,7 @@ The new path enumerates active workflow runs, then reads each run's latest-attem
 - Each returned workflow run uses the jobs endpoint with `filter=latest` and `per_page=100`. Job pages are fetched until the endpoint's `total_count` is fully covered.
 - Only job records with status `in_progress` are counted as Running; `queued` and `waiting` are counted as Queued.
 - GitHub caps status-filtered workflow-run searches at 1,000 results. If a repository exceeds that cap, the snapshot fails closed and preserves the previous values rather than presenting a partial count.
-- The shared scheduler admits up to 50 repositories per fleet refresh.
+- Only repositories with a push timestamp in the last seven days are eligible for Actions probes; older or undated repositories are skipped before REST requests. The shared scheduler admits up to 50 eligible repositories per fleet refresh.
 - Four repository workers share the API client's global maximum of four concurrent requests and 100 ms minimum request-start spacing.
 
 A fleet with 30 CI-enabled repositories and no active workflow runs uses 90 Actions requests for the initial exact snapshot. Each active workflow run adds one jobs-list request per 100-job page. The monitor does not download logs, artifacts, or job details beyond status.
@@ -39,10 +39,10 @@ A fleet with 30 CI-enabled repositories and no active workflow runs uses 90 Acti
 | Known running or queued job | 3 minutes |
 | Recent completed CI activity (within 24 hours) | 15 minutes |
 | Last push within 3 days | 5 minutes |
-| Last push within 14 days | 1 hour |
-| No push for more than 14 days and no recent CI activity | 7 days |
+| Last push within 7 days (but more than 3 days) | 1 hour |
+| Older than 7 days or no push timestamp | Not probed |
 
-The first exact-job probe is forced for cached repositories using the old sampled-count method. The cache stores `actions_count_version=4` after a successful exact job snapshot. Version 4 deliberately invalidates every earlier sampled-count cache, including caches that were incorrectly stamped by an intermediate build. Repositories without workflow files are also marked version 4 because their zero counts are exact.
+The first exact-job probe is forced for cached repositories using the old sampled-count method, but only when their latest push is within the last seven days. Repositories outside that window are not probed. The cache stores `actions_count_version=4` after a successful exact job snapshot. Version 4 deliberately invalidates every earlier sampled-count cache, including caches that were incorrectly stamped by an intermediate build. Repositories without workflow files are also marked version 4 because their zero counts are exact.
 
 ## Narrow HTTP allowlist
 

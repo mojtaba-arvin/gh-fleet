@@ -270,10 +270,13 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 	if repo.CIKnown && !repo.HasCI {
 		return false
 	}
+	pushed := parseTime(repo.PushedAt)
+	if pushed.IsZero() || pushed.After(now) || now.Sub(pushed) > 7*24*time.Hour {
+		return false
+	}
 	if repo.HasCI && repo.ActionsCountVersion < overviewActionsCountVersion {
 		return true
 	}
-	pushed := parseTime(repo.PushedAt)
 	if repo.ActionsLastProbePushAt != "" && repo.PushedAt != repo.ActionsLastProbePushAt {
 		return true
 	}

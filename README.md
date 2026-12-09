@@ -2,7 +2,7 @@
 
 A compact terminal monitor for all repositories accessible to your authenticated GitHub account.
 
-The dashboard contains exactly four columns:
+The dashboard contains exactly four columns and shows repositories pushed within the last seven days only:
 
 | Column | Meaning |
 | --- | --- |
@@ -11,7 +11,7 @@ The dashboard contains exactly four columns:
 | Running | Exact number of GitHub Actions jobs with status `in_progress` |
 | Queued | Exact number of GitHub Actions jobs with status `queued` or `waiting` |
 
-These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. If GitHub cannot provide a complete snapshot, the monitor keeps the last successful values instead of inventing zero.
+These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. If GitHub cannot provide a complete snapshot, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
 
 ## Requirements
 
@@ -59,7 +59,7 @@ The terminal color palette, private-repository distinction, selected-row styling
 - For each CI-enabled repository, the monitor lists workflow runs in `in_progress`, `queued`, and `waiting` states (100 per page), then lists jobs for each returned run using `filter=latest` and 100 jobs per page.
 - Only job records with status `in_progress` contribute to Running; `queued` and `waiting` contribute to Queued. A workflow run is never counted as a job.
 - Four workers share one HTTP client, with at most four concurrent requests and at least 100 ms between request starts.
-- A refresh can probe up to 50 repositories. Active repositories are rechecked every three minutes; recent activity uses longer adaptive intervals, and dormant repositories are checked weekly.
+- Only repositories pushed within the last seven days are displayed or probed for Actions counts. Older repositories are skipped before any Actions REST request, reducing the fleet request budget. A refresh can probe up to 50 eligible repositories. Active repositories are rechecked every three minutes; recent repositories use longer adaptive intervals; repositories older than seven days are not probed.
 - The previous sampled-count cache is automatically migrated: repositories with an older count-method version are eligible for a fresh exact job probe.
 - Rate-limit responses, incomplete pagination, and permission failures never become zero. The last successful snapshot is retained.
 
