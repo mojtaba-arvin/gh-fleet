@@ -72,7 +72,7 @@ type overviewGraphQLResponse struct {
 }
 
 type overviewRepoRecord struct {
-	ID            string          `json:"id"`
+	NodeID        string          `json:"id"`
 	FullName      string          `json:"nameWithOwner"`
 	Name          string          `json:"name"`
 	URL           string          `json:"url"`
@@ -181,7 +181,7 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			// Keep the cached numbers and timestamps, but do not keep that obsolete error state.
 			repo.RunningWorkflowError, repo.QueuedWorkflowError = "", ""
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
-			repo.GraphQLID = item.ID
+			repo.NodeID = item.NodeID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
 			if len(item.WorkflowFiles) > 0 {
 				repo.CIKnown = true
@@ -265,10 +265,10 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 	var query strings.Builder
 	query.WriteString("query { rateLimit { cost remaining resetAt }")
 	for i, repo := range repos {
-		if repo.GraphQLID == "" {
+		if repo.NodeID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
-		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner issues(states:OPEN, first:1) { totalCount } pullRequests(states:OPEN, first:1) { totalCount } refs(refPrefix:\"refs/heads/\", first:1) { totalCount } defaultBranchRef { name", i, strconv.Quote(repo.GraphQLID))
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner issues(states:OPEN, first:1) { totalCount } pullRequests(states:OPEN, first:1) { totalCount } refs(refPrefix:\"refs/heads/\", first:1) { totalCount } defaultBranchRef { name", i, strconv.Quote(repo.NodeID))
 		query.WriteString(" } } }")
 	}
 	query.WriteString("}")

@@ -44,7 +44,7 @@ The cap is deliberately conservative. Repeated manual refreshes cannot multiply 
 
 All GitHub API traffic uses one shared client:
 
-The runtime contract is GraphQL-only: the client rejects direct `https://api.github.com/...` REST URLs and rejects GraphQL GET. Routine GitHub API operations use POST to `https://api.github.com/graphql`; explicit workflow-log retrieval remains a separate on-demand `gh` CLI operation.
+The runtime contract is GraphQL-only: the client accepts only POST to the exact `https://api.github.com/graphql` endpoint and rejects REST paths, alternate GitHub API hosts/URL variants, and GraphQL GET. Repository identity uses GraphQL node IDs (the equivalent of REST `node_id`), not numeric database IDs. CheckRun output summaries are fetched through one bounded GraphQL query only when a user opens details; full runner logs remain on GitHub and are opened in the browser without an app API request.
 
 - Maximum four concurrent HTTP requests across all features.
 - At least 100 ms between request starts.

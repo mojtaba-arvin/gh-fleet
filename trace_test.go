@@ -66,12 +66,12 @@ func TestRequestTraceCapturesCompleteExchangeAndRedactsCredentials(t *testing.T)
 
 func TestCommandTraceCapturesStdoutAndStderr(t *testing.T) {
 	client := &apiClient{}
-	client.appendCommandTrace("gh run view 42 --repo owner/repo --log", "job output", "warning output", nil)
+	client.appendCommandTrace("gh auth token --hostname github.com", "[REDACTED: authentication token]", "warning output", nil)
 	entries := client.traceSnapshot()
 	if len(entries) != 1 {
 		t.Fatalf("trace entries = %d, want 1", len(entries))
 	}
-	if entries[0].Request != "gh run view 42 --repo owner/repo --log" {
+	if entries[0].Request != "gh auth token --hostname github.com" {
 		t.Fatalf("command = %q", entries[0].Request)
 	}
 	if entries[0].Sequence != 1 {
@@ -81,7 +81,7 @@ func TestCommandTraceCapturesStdoutAndStderr(t *testing.T) {
 	if got := client.traceSnapshot()[1].Sequence; got != 2 {
 		t.Fatalf("second request sequence = %d, want 2", got)
 	}
-	if !strings.Contains(entries[0].Response, "job output") || !strings.Contains(entries[0].Response, "STDERR:\nwarning output") {
+	if !strings.Contains(entries[0].Response, "[REDACTED: authentication token]") || strings.Contains(entries[0].Response, "ghp_") || !strings.Contains(entries[0].Response, "STDERR:\nwarning output") {
 		t.Fatalf("command output not fully captured: %q", entries[0].Response)
 	}
 }

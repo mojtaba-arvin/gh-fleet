@@ -84,19 +84,20 @@ type pullRequestSummary struct {
 }
 
 type run struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Title      string `json:"display_title"`
-	Branch     string `json:"head_branch"`
-	SHA        string `json:"head_sha"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	Event      string `json:"event"`
-	RunNumber  int    `json:"run_number"`
-	CreatedAt  string `json:"created_at"`
-	StartedAt  string `json:"run_started_at"`
-	UpdatedAt  string `json:"updated_at"`
-	Actor      struct {
+	ID               int64  `json:"id"`
+	CheckSuiteNodeID string `json:"check_suite_node_id,omitempty"`
+	Name             string `json:"name"`
+	Title            string `json:"display_title"`
+	Branch           string `json:"head_branch"`
+	SHA              string `json:"head_sha"`
+	Status           string `json:"status"`
+	Conclusion       string `json:"conclusion"`
+	Event            string `json:"event"`
+	RunNumber        int    `json:"run_number"`
+	CreatedAt        string `json:"created_at"`
+	StartedAt        string `json:"run_started_at"`
+	UpdatedAt        string `json:"updated_at"`
+	Actor            struct {
 		Login string `json:"login"`
 	} `json:"actor"`
 	URL string `json:"html_url"`
@@ -104,7 +105,8 @@ type run struct {
 
 type repository struct {
 	FullName                     string               `json:"full_name"`
-	GraphQLID                    string               `json:"graphql_id,omitempty"`
+	NodeID                       string               `json:"node_id,omitempty"`
+	LegacyGraphQLID              string               `json:"graphql_id,omitempty"`
 	Name                         string               `json:"name"`
 	WorkflowCount                int                  `json:"workflow_count,omitempty"`
 	HasCI                        bool                 `json:"has_ci"`
@@ -431,13 +433,19 @@ func parseRetryAfter(value string, now time.Time) time.Time {
 }
 
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
-	// Keep the runtime GitHub API contract GraphQL-only. Workflow logs are fetched
-	// separately through the explicit on-demand gh CLI action.
-	if strings.HasPrefix(rawURL, "https://api.github.com/") && rawURL != graphQLURL {
-		return nil, fmt.Errorf("GitHub REST API requests are disabled; use GraphQL")
+	// Every GitHub network request must use the exact GraphQL endpoint. This
+	// rejects REST paths, alternate GitHub API hosts, URL variants, and GraphQL GET.
+	parsedURL, parseErr := url.Parse(rawURL)
+	if parseErr != nil {
+		return nil, fmt.Errorf("invalid GitHub API URL: %w", parseErr)
 	}
-	if rawURL == graphQLURL && method != http.MethodPost {
-		return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+	if strings.Contains(strings.ToLower(parsedURL.Hostname()), "github") {
+		if rawURL != graphQLURL {
+			return nil, fmt.Errorf("GitHub REST API requests are disabled; only the exact GraphQL endpoint is allowed")
+		}
+		if method != http.MethodPost {
+			return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+		}
 	}
 	var requestBody []byte
 	var err error
@@ -712,6 +720,7 @@ type graphQLError struct {
 }
 
 type graphQLCheckSuite struct {
+	ID         string `json:"id"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	CreatedAt  string `json:"createdAt"`
@@ -775,7 +784,7 @@ type repoResponse struct {
 			Login        string `json:"login"`
 			Repositories struct {
 				Nodes []struct {
-					ID            string `json:"id"`
+					NodeID        string `json:"id"`
 					NameWithOwner string `json:"nameWithOwner"`
 					Name          string `json:"name"`
 					URL           string `json:"url"`
@@ -935,10 +944,10 @@ func buildRepositoryCISnapshotQuery(repos []repository) (string, error) {
 	var query strings.Builder
 	query.WriteString("query { rateLimit { cost remaining resetAt }")
 	for i, repo := range repos {
-		if repo.GraphQLID == "" {
+		if repo.NodeID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
-		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } pageInfo { hasNextPage } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.GraphQLID))
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { id status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { id status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } pageInfo { hasNextPage } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.NodeID))
 	}
 	query.WriteString("}")
 	return query.String(), nil
@@ -975,7 +984,7 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 			title = suite.App.Name
 		}
 		runItem := run{
-			ID: suite.WorkflowRun.DatabaseID, Name: suite.App.Name, Title: title,
+			ID: suite.WorkflowRun.DatabaseID, CheckSuiteNodeID: suite.ID, Name: suite.App.Name, Title: title,
 			Branch: branchName, Event: suite.WorkflowRun.Event, RunNumber: suite.WorkflowRun.RunNumber,
 			Status: status, Conclusion: strings.ToLower(suite.Conclusion),
 			CreatedAt: createdAt, StartedAt: createdAt, UpdatedAt: updatedAt,
@@ -1134,7 +1143,7 @@ func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, p
 		for nodeIndex, n := range result.Data.Viewer.Repositories.Nodes {
 			now := time.Now()
 			r := repository{
-				FullName: n.NameWithOwner, GraphQLID: n.ID, Name: n.Name, URL: n.URL,
+				FullName: n.NameWithOwner, NodeID: n.NodeID, Name: n.Name, URL: n.URL,
 				Private: n.Private, Fork: n.Fork, Stars: n.Stars, Forks: n.Forks,
 				PushedAt: n.PushedAt, PRs: n.PRs.Total, Issues: n.Issues.Total,
 				BranchN: n.Refs.Total, BranchesFetched: now, CIKnown: true,
@@ -1520,40 +1529,116 @@ func fetchCommitHistoryCmd(c *apiClient, repos []repository) tea.Cmd {
 	}
 }
 
-func (c *apiClient) fetchLog(ctx context.Context, repo string, id int64) (string, error) {
-	args := []string{"run", "view", strconv.FormatInt(id, 10), "--repo", repo, "--log"}
-	command := "gh " + strings.Join(args, " ")
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	c.appendCommandTrace(command, stdout.String(), stderr.String(), err)
+func (c *apiClient) fetchCheckSuiteDetails(ctx context.Context, nodeID string) (string, error) {
+	if strings.TrimSpace(nodeID) == "" {
+		return "", errors.New("CheckSuite GraphQL node ID is unavailable; refresh the CI view")
+	}
+	const query = `query($id:ID!) {
+		rateLimit { cost remaining resetAt }
+		node(id:$id) {
+			... on CheckSuite {
+				checkRuns(first:10) {
+					nodes { name status conclusion output { title summary } }
+					pageInfo { hasNextPage }
+				}
+			}
+		}
+	}`
+	payload, _ := json.Marshal(map[string]any{"query": query, "variables": map[string]string{"id": nodeID}})
+	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
+		return "", err
 	}
-	return stdout.String(), nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return "", err
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr != nil {
+		return "", fmt.Errorf("read CheckSuite GraphQL details: %w", readErr)
+	}
+	var result struct {
+		Data struct {
+			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+			Node      *struct {
+				CheckRuns struct {
+					Nodes []struct {
+						Name       string `json:"name"`
+						Status     string `json:"status"`
+						Conclusion string `json:"conclusion"`
+						Output     struct {
+							Title   string `json:"title"`
+							Summary string `json:"summary"`
+						} `json:"output"`
+					} `json:"nodes"`
+					PageInfo struct {
+						HasNextPage bool `json:"hasNextPage"`
+					} `json:"pageInfo"`
+				} `json:"checkRuns"`
+			} `json:"node"`
+		} `json:"data"`
+		Errors []graphQLError `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("decode CheckSuite GraphQL details: %w", err)
+	}
+	c.observeGraphQLRateLimit(result.Data.RateLimit)
+	for _, graphErr := range result.Errors {
+		c.pauseForGraphQLFailure(graphErr.Message)
+	}
+	if result.Data.Node == nil {
+		if len(result.Errors) > 0 {
+			return "", fmt.Errorf("CheckSuite GraphQL details: %s", result.Errors[0].Message)
+		}
+		return "", errors.New("GitHub GraphQL returned no CheckSuite node")
+	}
+	var output strings.Builder
+	for _, check := range result.Data.Node.CheckRuns.Nodes {
+		name := strings.TrimSpace(check.Name)
+		if name == "" {
+			name = "Unnamed CheckRun"
+		}
+		fmt.Fprintf(&output, "%s\nStatus: %s", name, strings.ToLower(check.Status))
+		if check.Conclusion != "" {
+			fmt.Fprintf(&output, " · %s", strings.ToLower(check.Conclusion))
+		}
+		output.WriteString("\n")
+		if title := strings.TrimSpace(check.Output.Title); title != "" {
+			output.WriteString(title + "\n")
+		}
+		if summary := strings.TrimSpace(check.Output.Summary); summary != "" {
+			output.WriteString(summary + "\n")
+		}
+		output.WriteString("\n")
+		if output.Len() >= maxLogBytes {
+			break
+		}
+	}
+	if output.Len() == 0 {
+		output.WriteString("No CheckRun output summaries are available for this CheckSuite.")
+	}
+	if result.Data.Node.CheckRuns.PageInfo.HasNextPage {
+		output.WriteString("\nShowing the first 10 CheckRuns; additional checks are available in GitHub.")
+	}
+	if len(result.Errors) > 0 {
+		output.WriteString("\nPartial GraphQL response: some CheckRun details may be unavailable.")
+	}
+	return truncateCheckRunDetails(output.String()), nil
 }
 
-type tailBuffer struct {
-	data []byte
-	max  int
-}
-
-func (b *tailBuffer) Write(p []byte) (int, error) {
-	written := len(p)
-	if len(p) >= b.max {
-		b.data = append(b.data[:0], p[len(p)-b.max:]...)
-		return written, nil
+func truncateCheckRunDetails(value string) string {
+	const suffix = "\n...[truncated]"
+	if len(value) <= maxLogBytes {
+		return value
 	}
-	if excess := len(b.data) + len(p) - b.max; excess > 0 {
-		copy(b.data, b.data[excess:])
-		b.data = b.data[:len(b.data)-excess]
+	limit := maxLogBytes - len(suffix)
+	for limit > 0 && limit < len(value) && !utf8.RuneStart(value[limit]) {
+		limit--
 	}
-	b.data = append(b.data, p...)
-	return written, nil
+	return value[:limit] + suffix
 }
-func (b *tailBuffer) String() string { return string(b.data) }
 
 type reposMsg struct {
 	login string
@@ -1640,13 +1725,14 @@ type model struct {
 	failures                  map[string]int
 	lastErr                   string
 	cachePath                 string
-	logMode, logWatch         bool
+	logMode                   bool
 	logRepo                   string
 	logRun                    int64
+	logNodeID                 string
+	logURL                    string
 	logText, logErr           string
 	logUpdated                time.Time
 	logBusy                   bool
-	lastLog                   time.Time
 	showHelp                  bool
 	animationFrame            int
 	animationEnabled          bool
@@ -1748,12 +1834,12 @@ func fetchBranchHistoryCmd(c *apiClient, repos []repository) tea.Cmd {
 	}
 }
 
-func fetchLogCmd(c *apiClient, repo string, id int64) tea.Cmd {
+func fetchCheckSuiteDetailsCmd(c *apiClient, nodeID string) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		text, err := c.fetchLog(ctx, repo, id)
-		return logMsg{repo, id, text, err}
+		text, err := c.fetchCheckSuiteDetails(ctx, nodeID)
+		return logMsg{text: text, err: err}
 	}
 }
 func (m *model) animationCmdIfNeeded() tea.Cmd {
@@ -1859,6 +1945,12 @@ func loadCache(path string) diskCache {
 	data, err := os.ReadFile(path)
 	if err == nil {
 		_ = json.Unmarshal(data, &c)
+		for i := range c.Repos {
+			if c.Repos[i].NodeID == "" {
+				c.Repos[i].NodeID = c.Repos[i].LegacyGraphQLID
+			}
+			c.Repos[i].LegacyGraphQLID = ""
+		}
 	}
 	return c
 }
@@ -2041,9 +2133,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.Code == tea.KeySpace {
 			if m.logMode {
+				if m.logNodeID == "" {
+					m.logErr = "CheckSuite GraphQL node ID is unavailable; refresh the CI view."
+					return m, nil
+				}
 				m.logBusy = true
-				m.lastLog = time.Now()
-				return m, fetchLogCmd(m.api, m.logRepo, m.logRun)
+				return m, fetchCheckSuiteDetailsCmd(m.api, m.logNodeID)
 			}
 			if m.agentWorkloadMode {
 				var cmds []tea.Cmd
@@ -2085,10 +2180,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.String() {
 			case "esc", "backspace", "delete":
 				m.logMode = false
-				m.logWatch = false
+			case "o":
+				if m.logURL != "" {
+					_ = openURL(m.logURL)
+				}
 			case "u", "w":
-				m.lastErr = "Live log polling is disabled. Press Space to fetch logs once."
-				m.logWatch = false
+				m.lastErr = "Live CheckRun polling is disabled. Press Space to fetch one GraphQL details snapshot."
 			case "up", "k":
 				m.logScroll(8)
 			case "down", "j":
@@ -2195,7 +2292,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case 2:
 				if r := m.selectedRun(); r != nil {
-					m.openRunLogs(r.repo, r.item.ID)
+					m.openRunDetails(r.repo, r.item)
 				}
 			case 3:
 				if item := m.selectedInFlight(); item != nil && item.URL != "" {
@@ -2234,12 +2331,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "l":
 			if m.focus == 2 {
 				if r := m.selectedRun(); r != nil {
-					m.openRunLogs(r.repo, r.item.ID)
+					m.openRunDetails(r.repo, r.item)
 				}
 			}
 			if m.focus == 3 {
 				if item := m.selectedInFlight(); item != nil && item.RunID != 0 {
-					m.openRunLogs(item.Repo, item.RunID)
+					m.openRunDetails(item.Repo, run{ID: item.RunID, CheckSuiteNodeID: item.CheckSuiteNodeID, URL: item.URL})
 				}
 			}
 		case "up", "k":
@@ -2692,14 +2789,18 @@ func (m model) selectedInFlight() *inFlightItem {
 	return &item
 }
 
-func (m *model) openRunLogs(repo string, id int64) {
+func (m *model) openRunDetails(repo string, item run) {
 	m.logMode = true
 	m.logRepo = repo
-	m.logRun = id
-	m.logText = ""
+	m.logRun = item.ID
+	m.logNodeID = item.CheckSuiteNodeID
+	m.logURL = item.URL
+	m.logText = "Press Space to fetch CheckRun output summaries through GraphQL.\nFull runner logs remain on GitHub; press o to open this workflow run in your browser."
+	if m.logNodeID == "" {
+		m.logText = "This cached run has no CheckSuite GraphQL node ID. Refresh the CI view to load the current identity.\nFull runner logs remain on GitHub; press o to open this workflow run in your browser."
+	}
 	m.logErr = ""
 	m.logBusy = false
-	m.logWatch = false
 	m.logOffset = 0
 }
 
@@ -3978,16 +4079,17 @@ func signalsFirst(signals []string) string {
 }
 
 type inFlightItem struct {
-	Priority int
-	Kind     string
-	Repo     string
-	Subject  string
-	Detail   string
-	Actor    string
-	Event    string
-	Age      time.Duration
-	URL      string
-	RunID    int64
+	Priority         int
+	Kind             string
+	Repo             string
+	Subject          string
+	Detail           string
+	Actor            string
+	Event            string
+	Age              time.Duration
+	URL              string
+	RunID            int64
+	CheckSuiteNodeID string
 }
 
 func collectInFlightItems(repos []repository, now time.Time, agentTaskSets ...map[string]agentTask) []inFlightItem {
@@ -4013,7 +4115,7 @@ func collectInFlightItems(repos []repository, now time.Time, agentTaskSets ...ma
 					started = item.UpdatedAt
 				}
 			}
-			items = append(items, inFlightItem{Priority: priority, Kind: kind, Repo: repo.FullName, Subject: subject, Detail: item.Branch, Actor: item.Actor.Login, Event: item.Event, Age: ageSince(now, started), URL: item.URL, RunID: item.ID})
+			items = append(items, inFlightItem{Priority: priority, Kind: kind, Repo: repo.FullName, Subject: subject, Detail: item.Branch, Actor: item.Actor.Login, Event: item.Event, Age: ageSince(now, started), URL: item.URL, RunID: item.ID, CheckSuiteNodeID: item.CheckSuiteNodeID})
 		}
 		for _, pr := range repo.PullRequests {
 			if pr.IsDraft || pr.ReviewDecision != "REVIEW_REQUIRED" || len(pr.RequestedReviewers) == 0 {
@@ -5789,12 +5891,9 @@ func (m model) renderTracePanel(w, h int) string {
 func (m model) logView() string {
 	w, h := m.width, m.height
 	if w < 30 || h < 8 {
-		return "Terminal too small for log view."
+		return "Terminal too small for CheckRun detail view."
 	}
-	head := titleStyle.Render("LIVE ACTION LOG") + mutedStyle.Render(fmt.Sprintf("  %s · #%d", shortName(m.logRepo), m.logRun))
-	if m.logWatch {
-		head += activeStyle.Render("  ● watching")
-	}
+	head := titleStyle.Render("CHECK RUN DETAILS") + mutedStyle.Render(fmt.Sprintf("  %s · #%d", shortName(m.logRepo), m.logRun))
 	if !m.logUpdated.IsZero() {
 		head += mutedStyle.Render("  updated " + shortAge(m.logUpdated.Format(time.RFC3339)) + " ago")
 	}
@@ -5811,9 +5910,9 @@ func (m model) logView() string {
 	for len(body) < maxLines {
 		body = append(body, "")
 	}
-	footer := "Space fetch logs once  ↑↓/PgUp/PgDn scroll  Esc back"
+	footer := "Space fetch GraphQL details  o open run in browser  ↑↓/PgUp/PgDn scroll  Esc back"
 	if m.logBusy {
-		footer = activeStyle.Render("Fetching latest logs…  " + footer)
+		footer = activeStyle.Render("Fetching CheckRun details…  " + footer)
 	} else if m.logErr != "" {
 		footer = badStyle.Render(m.logErr + "  ·  " + footer)
 	}
@@ -5827,8 +5926,8 @@ func (m model) helpView() string {
 		"  1 / 2 / 3 / 4       Jump to Overview, Repositories, CI queue, In Flight / Waiting",
 		"  ↑ / ↓ or j / k     Select an item in the active list",
 		"  ← / → or Tab       Switch tabs without network requests",
-		"  Enter               Open selected item, enter repository detail, or open CI logs",
-		"  l                   Open logs for a selected workflow run",
+		"  Enter               Open selected item, enter repository detail, or open CI check details",
+		"  l                   Open CheckRun details for a selected workflow run",
 		"  o                   Open selected GitHub destination in browser",
 		"  c                   Copy selected repository URL or template output",
 		"  t                   Paste a hidden copy template (Ctrl+S save, Esc cancel)",
@@ -5843,7 +5942,7 @@ func (m model) helpView() string {
 		"  , / .                Select previous / next request; each request has a session sequence number",
 		"  [ / ]                Scroll the full request / response on the right",
 		"  r / R / C            No network action; Space is the only refresh trigger",
-		"  l / Enter on run     Open log view locally; Space fetches logs once", "",
+		"  l / Enter on run     Open CheckRun details locally; Space fetches output summaries through GraphQL", "",
 		"SOURCES + FRESHNESS",
 		m.agentRuntimeNotice(),
 		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
@@ -5854,7 +5953,7 @@ func (m model) helpView() string {
 		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",
 		"  Missing data is ?, request failures are ERR, and last-known values are shown without suffix markers.",
 		"  Repositories, CI queue, and In Flight / Waiting load their detailed data separately.",
-		"  Workflow logs are fetched through gh only when explicitly opened; rate-limit resets pause requests.",
+		"  CheckRun output summaries are fetched through GraphQL only when explicitly opened; full runner logs open in the GitHub browser.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
 		"  Space refreshes the active tab; r / R do not send requests; C clears local cache only.",
 		"  Agent events are read-only from --agent-events or GH_FLEET_AGENT_EVENTS.",

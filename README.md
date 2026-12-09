@@ -23,7 +23,7 @@ True agent lifecycle state requires explicit events from the agent runner/orches
 - **Human decisions first:** show a reason and next action, not just a count or chart.
 - **Evidence before inference:** distinguish GitHub facts, future runner-reported facts, and threshold-based hints.
 - **No productivity leaderboard:** commit, PR, and workflow actor counts are not measures of individual productivity.
-- **Progressive disclosure:** Overview first; In Flight / Waiting, repository details, CI runs, and logs live in independent views.
+- **Progressive disclosure:** Overview first; In Flight / Waiting, repository details, CI runs, and CheckRun output details live in independent views.
 - **Quiet by default:** startup and tab navigation never contact GitHub. Space is the only key that starts a GitHub request.
 - **Bounded resource use:** bounded concurrency, explicit user-triggered refreshes, cached data during errors, and detailed history loaded only on demand.
 - **Local-first security:** credentials never enter the cache; private repository metadata remains in an owner-only local cache.
@@ -62,12 +62,12 @@ Private repository names use a distinct purple-tinted background so visibility i
 | 1 / 2 / 3 / 4 | Jump directly to the corresponding tab (no request) |
 | ↑ / ↓, j / k | Move through the active tab's list |
 | Enter on a repository | Open repository detail locally; use ↑ / ↓ to select a PR |
-| Enter on a workflow run | Open its log view locally; Space fetches logs |
-| l on a workflow item | Open its log view locally; Space fetches logs |
+| Enter on a workflow run | Open its CheckRun detail view locally; Space fetches a bounded GraphQL output summary |
+| l on a workflow item | Open its CheckRun detail view locally; Space fetches a bounded GraphQL output summary |
 | a | Open the optional GitHub identity diagnostic locally; Space fetches its history |
-| Esc | Return from repository or log detail |
+| Esc | Return from repository or CheckRun detail |
 | / | Filter repositories |
-| Space | Fetch data for the active tab only; in log view, fetch the selected log once |
+| Space | Fetch data for the active tab only; in CheckRun detail view, fetch one bounded GraphQL summary |
 | r / R | No network action; use Space to refresh |
 | C | Clear the local cache only; no network action |
 | o | Open the selected GitHub page in a browser |
@@ -78,9 +78,9 @@ Private repository names use a distinct purple-tinted background so visibility i
 
 ## Network and execution trace
 
-Every primary dashboard tab includes a persistent bottom trace panel. It records each GitHub HTTP exchange with the exact method, URL, non-secret request headers, raw request body, response status, response headers, and complete raw response body. Background GitHub CLI operations such as `gh run view ... --log` are recorded with their command line, stdout, stderr, and exit error. The local `gh auth token` command is shown with its token output redacted.
+Every primary dashboard tab includes a persistent bottom trace panel. It records each GitHub GraphQL HTTP exchange with the exact method, URL, non-secret request headers, raw request body, response status, response headers, and complete raw response body. The only GitHub CLI command is the local `gh auth token` lookup; its token output is redacted. Workflow details are fetched through bounded GraphQL CheckRun output summaries, never through `gh run view` or REST.
 
-The left side lists recent executions; the right side displays the selected full exchange. Use `,` / `.` to select older / newer entries and `[` / `]` to scroll the request and response independently of the dashboard list. The trace is kept in process memory (latest 40 operations) and is not written to the cache or sent anywhere. The `API TOTAL` counter is separate: it is durably stored in a private `<cache path>.requests` sidecar, survives app restarts and the `C` cache-clear action, and counts each HTTP request sent by the shared API client (automatic retries are disabled); explicit workflow-log retrieval through the `gh` CLI is a separate on-demand subprocess and is not included in this counter. If the counter cannot be persisted, the request is not sent. The shared client limits concurrency to four requests, spaces request starts by at least 100 ms, honors primary/secondary rate-limit cooldowns, reserves GraphQL quota, and stops queued work after transient upstream failures. It rejects direct `api.github.com` REST URLs and rejects GraphQL GET; routine GitHub API traffic is POST GraphQL only. Authorization, proxy-authorization, cookie, and set-cookie header values are redacted; request and response bodies are not truncated or summarized.
+The left side lists recent exchanges; the right side displays the selected full exchange. Use `,` / `.` to select older / newer entries and `[` / `]` to scroll the request and response independently of the dashboard list. The trace is kept in process memory (latest 40 operations) and is not written to the cache or sent anywhere. The `API TOTAL` counter is durably stored in a private `<cache path>.requests` sidecar, survives app restarts and the `C` cache-clear action, and counts every GitHub GraphQL HTTP request sent by the shared API client (automatic retries are disabled). If the counter cannot be persisted, the request is not sent. The shared client limits concurrency to four requests, spaces request starts by at least 100 ms, honors primary/secondary rate-limit cooldowns, reserves GraphQL quota, and stops queued work after transient upstream failures. It accepts only the exact `https://api.github.com/graphql` endpoint with POST; all GitHub REST paths, alternate GitHub API hosts/URL variants, and GraphQL GET are rejected. Authorization, proxy-authorization, cookie, and set-cookie header values are redacted; request and response bodies are not truncated or summarized.
 
 ## Repository copy template
 
@@ -88,7 +88,7 @@ In the Overview's repository table, press **t** to open a hidden paste prompt fo
 
 ## Refresh and network behavior
 
-**The application is network-silent until Space is pressed.** This applies to cold starts, warm-cache starts, first display of every tab, tab switches, opening repository detail, and opening a workflow-log view.
+**The application is network-silent until Space is pressed.** This applies to cold starts, warm-cache starts, first display of every tab, tab switches, opening repository detail, and opening a CheckRun detail view.
 
 | User action / view | GitHub requests |
 | --- | ---: |
@@ -96,10 +96,10 @@ In the Overview's repository table, press **t** to open a hidden paste prompt fo
 | Any tab navigation / first tab display | **0** |
 | Overview + Space | Lightweight GraphQL discovery pages of 50 repositories, followed by metadata batches of up to 25; a second GraphQL CI snapshot is issued only for up to 10 activity-eligible repositories per refresh |
 | Repositories + Space | GraphQL metadata pages of up to 25 repositories, followed by a selective GraphQL CI snapshot for up to 10 eligible repositories |
-| CI queue + Space | GraphQL repository snapshot pages, followed by selective GraphQL branch/CheckSuite snapshots; no routine Actions REST calls |
-| In Flight / Waiting + Space | GraphQL repository snapshot pages, followed by selective GraphQL branch/CheckSuite snapshots; no routine Actions REST calls |
-| Workflow log view opened | **0** |
-| Workflow log view + Space | One `gh run view --log` operation for the selected run |
+| CI queue + Space | GraphQL repository snapshot pages, followed by selective GraphQL branch/CheckSuite snapshots |
+| In Flight / Waiting + Space | GraphQL repository snapshot pages, followed by selective GraphQL branch/CheckSuite snapshots |
+| CheckRun detail view opened | **0** |
+| CheckRun detail view + Space | One bounded GraphQL POST for up to 10 CheckRun output summaries; full runner logs remain on GitHub and open in the browser |
 
 For an account with **N accessible repositories**, the expected request counts for a normal Space refresh are:
 
@@ -110,7 +110,7 @@ For an account with **N accessible repositories**, the expected request counts f
 
 Overview uses an adaptive GraphQL contract. Discovery requests only repository identity, visibility, `pushedAt`, workflow-file presence, and default-branch identity, paginating 50 repositories at a time. Metadata enrichment then requests batches of up to 25 repositories and retrieves scalar open issue/PR/branch totals; it deliberately contains no CheckSuite or workflow-run fields. Only repositories admitted by the activity-aware scheduler receive a second GraphQL CI snapshot, with a fleet-wide cap of ten repositories per refresh. That snapshot samples up to five CheckSuites on the default-branch HEAD and up to ten branch refs, two recent commits per branch, and two CheckSuites per commit. RUNNING/QUEUED counts are derived from those returned GitHub Actions CheckSuites, deduplicated by workflow-run ID. When any nested connection is truncated, row counts are displayed as lower bounds (`≥n`) and fleet totals are marked partial; the sample is never presented as an exact all-branches total. Repositories without workflow YAML files resolve to zero without a CI query. A failed GraphQL request preserves the last successful cached values and stops the remaining queue; it never triggers per-repository REST fan-out. The UI applies each metadata batch as soon as it arrives, keeps unfinished repositories visible with a placeholder, and shows `FETCH completed/total`. At the default batch size, 100 repositories require two discovery pages, four metadata batches, and at most one CI snapshot request.
 
-Timer messages never refresh GitHub metadata, Actions runs, or workflow logs. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
+Timer messages never refresh GitHub metadata, Actions runs, or CheckRun details. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
 
 ## Agent runtime telemetry (optional)
 
