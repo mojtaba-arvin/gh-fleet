@@ -2526,26 +2526,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // refreshActiveTab bypasses view-level freshness schedules without discarding
 // HTTP validators. Conditional GETs remain useful during explicit refreshes.
 func (m *model) refreshActiveTab(_ bool) []tea.Cmd {
-	if m.focus == 0 || m.focus == 1 || m.focus == 2 || m.focus == 3 {
-		if m.busyRepos {
-			m.lastErr = "Refresh already in progress"
-			return nil
-		}
-		m.busyRepos = true
-		labels := []string{"Overview", "Repositories", "CI queue", "In Flight / Waiting"}
-		m.lastErr = "Refreshing " + labels[m.focus] + "…"
-		if m.focus == 0 {
-			// A single refresh may spend Actions status requests on at most ten
-			// repositories; changed/active repositories are considered first.
-			m.api.resetOverviewActionsBudget(10)
-			return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
-		}
-		return []tea.Cmd{fetchReposCmd(m.api, time.Time{}, append([]repository(nil), m.repos...))}
+	if m.busyRepos {
+		m.lastErr = "Refresh already in progress"
+		return nil
 	}
-	return nil
+	if m.api == nil {
+		m.lastErr = "GitHub client unavailable"
+		return nil
+	}
+	m.focus = 0
+	m.busyRepos = true
+	m.lastErr = "Refreshing repositories…"
+	m.api.resetOverviewActionsBudget(overviewActionsBudget)
+	return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 }
-
-// clearCacheAndRefresh clears local state only; it never initiates a request.
 func (m *model) clearCacheAndRefresh() []tea.Cmd {
 	if m.cachePath != "" {
 		if err := os.Remove(m.cachePath); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -2553,9 +2547,11 @@ func (m *model) clearCacheAndRefresh() []tea.Cmd {
 			return nil
 		}
 	}
-	m.api.mu.Lock()
-	m.api.etags = make(map[string]string)
-	m.api.mu.Unlock()
+	if m.api != nil {
+		m.api.mu.Lock()
+		m.api.etags = make(map[string]string)
+		m.api.mu.Unlock()
+	}
 	m.lastErr = "Local cache cleared. No request sent; press Space to fetch this tab."
 	return nil
 }
@@ -4465,7 +4461,7 @@ func (m model) renderHeader(w int) string {
 	}
 	indicator := goodStyle.Render("●")
 	if m.busyRepos && m.animationEnabled {
-		indicator = activeStyle.Render("◐")
+		indicator = activeStyle.Render(overviewSpinner(m.spinnerFrame))
 	}
 	status := goodStyle.Render(indicator + " " + state)
 	if m.lastErr != "" {
