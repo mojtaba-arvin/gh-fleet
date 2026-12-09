@@ -5,7 +5,7 @@
 The monitor displays only repository name, latest push age, running job count, and queued job count.
 
 - **Running** is the exact number of job records whose status is `in_progress`.
-- **Queued** is the exact number of job records whose status is `queued`.
+- **Queued** is the exact number of job records whose status is `queued` or `waiting`.
 - These are individual GitHub Actions jobs, not workflow-run counts.
 - Jobs are read from the latest attempt of each active workflow run.
 - A repository without workflow files has exact zero counts.
@@ -22,9 +22,9 @@ The new path enumerates active workflow runs, then reads each run's latest-attem
 - Discovery: one GraphQL request per page of up to 50 repositories.
 - Discovery fields: repository identity, visibility, latest push time, workflow-file presence, and default branch.
 - Repositories without workflow files require no Actions requests.
-- Each CI-enabled repository uses two filtered workflow-run listings: `in_progress` and `queued`, with `per_page=100`.
+- Each CI-enabled repository uses three filtered workflow-run listings: `in_progress`, `queued`, and `waiting`, with `per_page=100`.
 - Each returned workflow run uses the jobs endpoint with `filter=latest` and `per_page=100`. Job pages are fetched until the endpoint's `total_count` is fully covered.
-- Only job records with status `in_progress` or `queued` are counted.
+- Only job records with status `in_progress` are counted as Running; `queued` and `waiting` are counted as Queued.
 - GitHub caps status-filtered workflow-run searches at 1,000 results. If a repository exceeds that cap, the snapshot fails closed and preserves the previous values rather than presenting a partial count.
 - The shared scheduler admits up to 50 repositories per fleet refresh.
 - Four repository workers share the API client's global maximum of four concurrent requests and 100 ms minimum request-start spacing.
