@@ -91,13 +91,20 @@ type overviewBatchResponse struct {
 	} `json:"errors"`
 }
 
-
 type overviewRepoDetail struct {
 	FullName string `json:"nameWithOwner"`
-	Issues struct { Total int `json:"totalCount"` } `json:"issues"`
-	PRs struct { Total int `json:"totalCount"` } `json:"pullRequests"`
-	Branches struct { Total int `json:"totalCount"` } `json:"refs"`
-	Default *struct { Name string `json:"name"` } `json:"defaultBranchRef"`
+	Issues struct {
+		Total int `json:"totalCount"`
+	} `json:"issues"`
+	PRs struct {
+		Total int `json:"totalCount"`
+	} `json:"pullRequests"`
+	Branches struct {
+		Total int `json:"totalCount"`
+	} `json:"refs"`
+	Default *struct {
+		Name string `json:"name"`
+	} `json:"defaultBranchRef"`
 }
 
 type overviewMsg struct {
@@ -290,7 +297,9 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 		return repo
 	}
 	repo.Default = detail.Default.Name
-	if !repo.OverviewLatestCheckKnown { repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet" }
+	if !repo.OverviewLatestCheckKnown {
+		repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet"
+	}
 	return repo
 }
 
@@ -326,8 +335,6 @@ func markOverviewWorkflowStatusCountError(repo repository, metric string, err er
 	}
 	return repo
 }
-
-
 
 const (
 	overviewActiveCIPollInterval    = time.Minute
@@ -396,20 +403,34 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		requested[i].OverviewActionsProbe = shouldRefreshOverviewActions(requested[i], time.Now()) && c.reserveOverviewActionsProbe()
 	}
 	query, err := buildOverviewBatchQuery(requested)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	payload, _ := json.Marshal(map[string]string{"query": query})
 	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
 	if err != nil { return nil, err }
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		err = responseError(resp); resp.Body.Close(); return nil, err
+		err = responseError(resp)
+		resp.Body.Close()
+		return nil, err
 	}
 	responseBody, readErr := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if readErr != nil { return nil, fmt.Errorf("read Overview GraphQL batch: %w", readErr) }
+	if readErr != nil {
+		return nil, fmt.Errorf("read Overview GraphQL batch: %w", readErr)
+	}
 	var result overviewBatchResponse
-	if err := json.Unmarshal(responseBody, &result); err != nil { return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err) }
-	var budget struct { Data struct { RateLimit overviewGraphQLRateLimit `json:"rateLimit"` } `json:"data"` }
-	if err := json.Unmarshal(responseBody, &budget); err == nil { c.observeGraphQLRateLimit(budget.Data.RateLimit) }
+	if err := json.Unmarshal(responseBody, &result); err != nil {
+		return nil, fmt.Errorf("decode Overview GraphQL batch: %w", err)
+	}
+	var budget struct {
+		Data struct {
+			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(responseBody, &budget); err == nil {
+		c.observeGraphQLRateLimit(budget.Data.RateLimit)
+	}
 	if len(result.Errors) > 0 {
 		c.pauseForGraphQLFailure(result.Errors[0].Message)
 		return nil, fmt.Errorf("Overview GraphQL batch: %s", result.Errors[0].Message)
@@ -419,7 +440,9 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	var candidates []repository
 	for i, repo := range requested {
 		detail := result.Data[fmt.Sprintf("r%d", i)]
-		if detail == nil { return updated, fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName) }
+		if detail == nil {
+			return updated, fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName)
+	}
 		enriched := applyOverviewDetail(repo, detail, now)
 		if enriched.CIKnown && !enriched.HasCI {
 			enriched = applyOverviewNoCI(enriched, now)
@@ -435,10 +458,15 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		snapshot, snapshotErr := c.fetchRepositoryCISnapshot(ctx, candidates[start:end])
 		for _, item := range snapshot {
 			for i := range updated {
-				if updated[i].FullName == item.FullName { updated[i] = item; break }
+				if updated[i].FullName == item.FullName {
+					updated[i] = item
+					break
+				}
 			}
 		}
-		if snapshotErr != nil { return updated, snapshotErr }
+		if snapshotErr != nil {
+			return updated, snapshotErr
+	}
 	}
 	return updated, nil
 }
