@@ -528,3 +528,19 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 		t.Fatal("repository without workflow files was polled")
 	}
 }
+
+func TestMergeRepositorySnapshotClearsLegacyActionsRESTErrors(t *testing.T) {
+	checkedAt := time.Now().Add(-2 * time.Minute)
+	previous := repository{
+		FullName: "acme/api",
+		RunningWorkflowCount: 4, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: checkedAt, RunningWorkflowError: "HTTP 403: Actions access denied",
+		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: checkedAt, QueuedWorkflowError: "HTTP 403: Actions access denied",
+	}
+	merged := mergeRepositorySnapshot(repository{FullName: "acme/api"}, previous)
+	if merged.RunningWorkflowCount != 4 || !merged.RunningWorkflowCountKnown || merged.RunningWorkflowFetchedAt != checkedAt || merged.RunningWorkflowError != "" {
+		t.Fatalf("legacy running error was not migrated while preserving cached data: %+v", merged)
+	}
+	if merged.QueuedWorkflowCount != 2 || !merged.QueuedWorkflowCountKnown || merged.QueuedWorkflowFetchedAt != checkedAt || merged.QueuedWorkflowError != "" {
+		t.Fatalf("legacy queued error was not migrated while preserving cached data: %+v", merged)
+	}
+}
