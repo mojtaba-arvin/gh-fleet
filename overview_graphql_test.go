@@ -116,16 +116,22 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			body, _ := io.ReadAll(req.Body)
 			query := string(body)
 			for _, forbidden := range []string{"issues(", "pullRequests(", "refs(", "checkSuites", "history("} {
-				if strings.Contains(query, forbidden) { t.Fatalf("discovery query contains %q: %s", forbidden, query) }
+				if strings.Contains(query, forbidden) {
+					t.Fatalf("discovery query contains %q: %s", forbidden, query)
+				}
 			}
 			var nodes strings.Builder
 			for i := 0; i < 12; i++ {
-				if i > 0 { nodes.WriteByte(',') }
+				if i > 0 {
+					nodes.WriteByte(',')
+				}
 				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
-		if req.Method != http.MethodGet { t.Fatalf("unexpected request: %s %s", req.Method, req.URL) }
+		if req.Method != http.MethodGet {
+			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+		}
 		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
 		if len(parts) == 5 && parts[3] == "actions" && parts[4] == "runs" {
 			runListRequests.Add(1)
@@ -148,22 +154,36 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		return nil, fmt.Errorf("unexpected request")
 	})
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
-	if err != nil { t.Fatalf("fetchOverviewRepositories: %v", err) }
+	if err != nil {
+		t.Fatalf("fetchOverviewRepositories: %v", err)
+	}
 	if discoveryRequests.Load() != 1 || runListRequests.Load() != 24 || jobRequests.Load() != 24 {
 		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,24,24", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
 	}
-	if len(repos) != 12 { t.Fatalf("repositories=%d, want 12", len(repos)) }
+	if len(repos) != 12 {
+		t.Fatalf("repositories=%d, want 12", len(repos))
+	}
 	for i, repo := range repos {
-		if repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 0 { t.Fatalf("repo %s retained out-of-scope metadata: %+v", repo.FullName, repo) }
-		if repo.OverviewPending { t.Fatalf("repo %s remained pending", repo.FullName) }
+		if repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 0 {
+			t.Fatalf("repo %s retained out-of-scope metadata: %+v", repo.FullName, repo)
+		}
+		if repo.OverviewPending {
+			t.Fatalf("repo %s remained pending", repo.FullName)
+		}
 		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 2 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 3 {
 			t.Fatalf("repo %s exact job counts=%d/%d; want 2/3", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
 		}
-		if repo.CIRunsTruncated || repo.ActionsCountVersion != overviewActionsCountVersion { t.Fatalf("repo %s should have an exact job-count snapshot: %+v", repo.FullName, repo) }
-		if i > 0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) { t.Fatal("repositories are not sorted by most recent push") }
+		if repo.CIRunsTruncated || repo.ActionsCountVersion != overviewActionsCountVersion {
+			t.Fatalf("repo %s should have an exact job-count snapshot: %+v", repo.FullName, repo)
+		}
+		if i > 0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) {
+			t.Fatal("repositories are not sorted by most recent push")
+		}
 	}
 	for status, count := range statusRequests {
-		if count.Load() != 12 { t.Fatalf("status %s queried %d times, want 12", status, count.Load()) }
+		if count.Load() != 12 {
+			t.Fatalf("status %s queried %d times, want 12", status, count.Load())
+		}
 	}
 }
 func TestRepositoryCISnapshotQueryUsesBoundedCheckSuiteFields(t *testing.T) {
@@ -187,21 +207,33 @@ func TestRepositoryCISnapshotQueryUsesBoundedCheckSuiteFields(t *testing.T) {
 }
 func TestOverviewExactJobCountsAreIndependentOfBranchAndCommitSamples(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodPost { return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil }
+		if req.Method == http.MethodPost {
+			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
+		}
 		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
-		if len(parts) == 5 { return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil }
+		if len(parts) == 5 {
+			return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil
+		}
 		return overviewResponse(req, http.StatusOK, overviewJobsPayload(parts[5]), nil), nil
 	})
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := repos[0]
 	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 3 || got.CIRunsTruncated {
 		t.Fatalf("job counts should be exact, not sampled workflow-run counts: %+v", got)
 	}
 	running, queued, _, _, _, _ := overviewRowMetrics(&got, time.Now(), 0, false)
-	if running != "2" || queued != "3" { t.Fatalf("row labels=%s/%s; want exact 2/3 jobs", running, queued) }
-	if got.ActionsCountVersion != overviewActionsCountVersion { t.Fatalf("count method version=%d, want %d", got.ActionsCountVersion, overviewActionsCountVersion) }
-	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 { t.Fatalf("out-of-scope repository metadata was fetched: %+v", got) }
+	if running != "2" || queued != "3" {
+		t.Fatalf("row labels=%s/%s; want exact 2/3 jobs", running, queued)
+	}
+	if got.ActionsCountVersion != overviewActionsCountVersion {
+		t.Fatalf("count method version=%d, want %d", got.ActionsCountVersion, overviewActionsCountVersion)
+	}
+	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 {
+		t.Fatalf("out-of-scope repository metadata was fetched: %+v", got)
+	}
 }
 func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
 	if got := overviewTotalLabel(0, 1); got != "?" {
@@ -214,9 +246,13 @@ func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
 
 func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodPost { return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil }
+		if req.Method == http.MethodPost {
+			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
+		}
 		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
-		if len(parts) == 5 { return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil }
+		if len(parts) == 5 {
+			return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil
+		}
 		return overviewResponse(req, http.StatusOK, overviewJobsPayload(parts[5]), nil), nil
 	})
 	discovery, ok := fetchOverviewCmd(client, "tester", nil)().(overviewMsg)
@@ -371,14 +407,18 @@ func TestOverviewJobCountFailurePreservesLastSuccessfulSnapshot(t *testing.T) {
 	client.resetOverviewActionsBudget(1)
 	previous := []repository{{
 		FullName: "acme/api", CIKnown: true, HasCI: true, ActionsCountVersion: overviewActionsCountVersion,
-		PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339),
-		ActionsLastProbeAt: time.Now().Add(-10*time.Minute),
+		PushedAt:             time.Now().Add(-time.Hour).Format(time.RFC3339),
+		ActionsLastProbeAt:   time.Now().Add(-10 * time.Minute),
 		RunningWorkflowCount: 7, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true,
 	}}
 	updated, err := client.fetchOverviewBatch(context.Background(), previous)
-	if err == nil { t.Fatal("permission failure should be reported") }
-	if requested.Load() != 3 { t.Fatalf("requests=%d, want two run lists and one jobs query", requested.Load()) }
+	if err == nil {
+		t.Fatal("permission failure should be reported")
+	}
+	if requested.Load() != 3 {
+		t.Fatalf("requests=%d, want two run lists and one jobs query", requested.Load())
+	}
 	if len(updated) != 1 || updated[0].RunningWorkflowCount != 7 || updated[0].QueuedWorkflowCount != 2 ||
 		!updated[0].RunningWorkflowCountKnown || !updated[0].QueuedWorkflowCountKnown {
 		t.Fatalf("last successful counts were not preserved atomically: %+v", updated)
