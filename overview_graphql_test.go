@@ -587,6 +587,22 @@ func TestRepositoryWithoutWorkflowFilesSkipsActionsEndpoints(t *testing.T) {
 	}
 }
 
+func TestLegacySampledActionsCacheForcesExactJobRefresh(t *testing.T) {
+	now := time.Now()
+	repo := repository{
+		FullName: "acme/api", CIKnown: true, HasCI: true, WorkflowCount: 1,
+		ActionsCountVersion: 3,
+		ActionsLastProbeAt: now.Add(-time.Minute),
+		ActionsLastProbePushAt: now.UTC().Format(time.RFC3339),
+		RunningWorkflowCount: 0, RunningWorkflowCountKnown: true,
+		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
+		CIRunsTruncated: true,
+	}
+	if !shouldRefreshOverviewActions(repo, now) {
+		t.Fatal("version-3 sampled cache must be refreshed using exact job-level counting")
+	}
+}
+
 func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 	now := time.Now()
 	oldPush := now.Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
