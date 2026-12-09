@@ -443,7 +443,7 @@ func (c *apiClient) fetchWorkflowRunJobCounts(ctx context.Context, fullName stri
 func (c *apiClient) fetchRepositoryJobCounts(ctx context.Context, repo repository) (repository, error) {
 	seen := make(map[int64]struct{})
 	var activeRuns []workflowRunRef
-	for _, status := range []string{"in_progress", "queued"} {
+	for _, status := range []string{"in_progress", "queued", "waiting"} {
 		runs, err := c.fetchWorkflowRuns(ctx, repo.FullName, status)
 		if err != nil {
 			return repo, err
