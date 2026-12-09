@@ -44,6 +44,8 @@ The cap is deliberately conservative. Repeated manual refreshes cannot multiply 
 
 All GitHub API traffic uses one shared client:
 
+The runtime contract is GraphQL-only: the client rejects direct `https://api.github.com/...` REST URLs and rejects GraphQL GET. Routine GitHub API operations use POST to `https://api.github.com/graphql`; explicit workflow-log retrieval remains a separate on-demand `gh` CLI operation.
+
 - Maximum four concurrent HTTP requests across all features.
 - At least 100 ms between request starts.
 - Persistent request counter increments only when an HTTP request is actually sent.
