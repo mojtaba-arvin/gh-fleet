@@ -29,25 +29,25 @@ import (
 )
 
 const (
-	idleCIInactivityThreshold   = 10 * time.Minute
-	recentPushWindow            = 3 * 24 * time.Hour
-	idlePanelMaxHeight          = 8
-	graphQLURL                  = "https://api.github.com/graphql"
-	allRefreshInterval          = 5 * time.Minute
-	staleRepoRefreshInterval    = 15 * time.Minute
-	refsRefreshInterval         = 180 * time.Second
-	activityRefreshInterval     = 5 * time.Minute
-	selectedInterval            = 60 * time.Second
-	logRefreshInterval          = 15 * time.Second
-	maxConcurrentGitHubRequests = 4
-	minGitHubRequestSpacing     = 100 * time.Millisecond
-	maxLogBytes                 = 2 << 20
-	activityHistoryDays         = 30
-	attentionFailureWindow      = 24 * time.Hour
+	idleCIInactivityThreshold      = 10 * time.Minute
+	recentPushWindow               = 3 * 24 * time.Hour
+	idlePanelMaxHeight             = 8
+	graphQLURL                     = "https://api.github.com/graphql"
+	allRefreshInterval             = 5 * time.Minute
+	staleRepoRefreshInterval       = 15 * time.Minute
+	refsRefreshInterval            = 180 * time.Second
+	activityRefreshInterval        = 5 * time.Minute
+	selectedInterval               = 60 * time.Second
+	logRefreshInterval             = 15 * time.Second
+	maxConcurrentGitHubRequests    = 4
+	minGitHubRequestSpacing        = 100 * time.Millisecond
+	maxLogBytes                    = 2 << 20
+	activityHistoryDays            = 30
+	attentionFailureWindow         = 24 * time.Hour
 	overviewCountDisplayStaleAfter = 2 * time.Hour
-	queuedFollowUpAfter         = 15 * time.Minute
-	runningFollowUpAfter        = 45 * time.Minute
-	reviewFollowUpAfter         = 72 * time.Hour
+	queuedFollowUpAfter            = 15 * time.Minute
+	runningFollowUpAfter           = 45 * time.Minute
+	reviewFollowUpAfter            = 72 * time.Hour
 )
 
 var version = "dev"
