@@ -25,7 +25,7 @@ const (
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
-// Metrics and CI details are fetched later in bounded GraphQL batches.
+// Actions counts are fetched later through narrowly allowlisted, status-filtered REST queries.
 const overviewGraphQLQuery = `query($after:String) {
 	rateLimit { cost remaining resetAt }
 	viewer {
