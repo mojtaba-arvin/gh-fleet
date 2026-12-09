@@ -270,6 +270,9 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 	if repo.CIKnown && !repo.HasCI {
 		return false
 	}
+	if repo.HasCI && repo.ActionsCountVersion < 2 {
+		return true
+	}
 	pushed := parseTime(repo.PushedAt)
 	if repo.ActionsLastProbePushAt != "" && repo.PushedAt != repo.ActionsLastProbePushAt {
 		return true
@@ -308,6 +311,7 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 
 func applyOverviewNoCI(repo repository, now time.Time) repository {
 	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = 0, true
+	repo.ActionsCountVersion = 2
 	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
 	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = 0, true
 	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
@@ -374,6 +378,7 @@ func (c *apiClient) fetchRepositoryWorkflowCounts(ctx context.Context, repo repo
 	repo = applyOverviewWorkflowCounts(repo, running, queued, now)
 	repo.ActionsLastProbeAt = now
 	repo.ActionsLastProbePushAt = repo.PushedAt
+	repo.ActionsCountVersion = 2
 	repo.CIRunsTruncated = false
 	repo.Runs = nil
 	repo.OverviewLatestCheck = run{}
