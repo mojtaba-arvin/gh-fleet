@@ -2,16 +2,16 @@
 
 A compact terminal monitor for all repositories accessible to your authenticated GitHub account.
 
-The dashboard contains only four columns:
+The dashboard contains exactly four columns:
 
 | Column | Meaning |
 | --- | --- |
 | Repository | Repository name |
 | Push age | Time since the repository's latest push |
-| Running | Exact number of GitHub Actions workflow runs with status `in_progress` |
-| Queued | Exact number of workflow runs with status `queued`, `pending`, `waiting`, or `requested` |
+| Running | Exact number of GitHub Actions jobs with status `in_progress` |
+| Queued | Exact number of GitHub Actions jobs with status `queued` |
 
-These are **workflow-run counts**, not counts of individual jobs inside a workflow run. Counts come from GitHub Actions REST API `total_count` filters; they are not inferred from a sample of branches or commits. If GitHub cannot provide a count, the monitor keeps the last successful value and reports the error/freshness instead of inventing zero.
+These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. If GitHub cannot provide a complete snapshot, the monitor keeps the last successful values instead of inventing zero.
 
 ## Requirements
 
@@ -43,7 +43,7 @@ gh auth refresh -h github.com -s repo
 | `1` / `2` / `3` / `4` | Jump to one of the first four repositories |
 | `Home` / `End` | First / last repository |
 | `Enter`, `l`, `o` | Open the selected repository on GitHub |
-| `Space` | Refresh repositories and Actions counts |
+| `Space` | Refresh repositories and job counts |
 | `/` | Filter repositories |
 | `c` | Copy the selected repository URL |
 | `?` | Show help |
@@ -55,11 +55,12 @@ The terminal color palette, private-repository distinction, selected-row styling
 ## Data collection and API budget
 
 - One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, and workflow-file presence.
-- Repositories without workflow files are resolved to exact zero without an Actions request.
-- Each repository with workflows is counted with five narrowly scoped Actions requests: `in_progress`, `queued`, `pending`, `waiting`, and `requested`. Every request asks for `per_page=1` and reads only `total_count`; it does not download run history.
+- Repositories without workflow files are resolved to exact zero without Actions requests.
+- For each CI-enabled repository, the monitor lists workflow runs in `in_progress` and `queued` states (100 per page), then lists jobs for each returned run using `filter=latest` and 100 jobs per page.
+- Only job records with status `in_progress` or `queued` contribute to the two displayed counts. A workflow run is never counted as a job.
 - Four workers share one HTTP client, with at most four concurrent requests and at least 100 ms between request starts.
-- A refresh can probe up to 50 repositories, enough for a normal personal fleet. Active repositories are rechecked every three minutes; recent activity uses longer adaptive intervals, and dormant repositories are checked weekly.
-- The previous sampled-count cache is automatically migrated: repositories with the old count-method version are eligible for a fresh exact probe.
-- Rate-limit responses and permission failures never become zero. The last successful snapshot is retained.
+- A refresh can probe up to 50 repositories. Active repositories are rechecked every three minutes; recent activity uses longer adaptive intervals, and dormant repositories are checked weekly.
+- The previous sampled-count cache is automatically migrated: repositories with an older count-method version are eligible for a fresh exact job probe.
+- Rate-limit responses, incomplete pagination, and permission failures never become zero. The last successful snapshot is retained.
 
-The HTTP client permits only GraphQL repository discovery and the exact, read-only Actions run-count endpoint. It does not expose a generic REST client, write permissions, or arbitrary API paths.
+The HTTP client permits only GraphQL repository discovery and two narrowly scoped, read-only Actions endpoints: active workflow-run listing and latest-attempt job listing. It does not expose a generic REST client, write permissions, or arbitrary API paths.
