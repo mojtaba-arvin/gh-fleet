@@ -8,7 +8,7 @@ The dashboard shows exactly four columns:
 | --- | --- |
 | Repository | Repository name |
 | Last push | Relative time since the latest push |
-| Run | Sampled running GitHub Actions workflow runs |
+| Running | Sampled running GitHub Actions workflow runs |
 | Queued | Sampled queued GitHub Actions workflow runs |
 
 Running and queued values are workflow-run counts from GitHub's CheckSuite data, not individual job-step counts. Truncated samples are marked as lower bounds; stale or unavailable values are not silently shown as fresh zeroes.
