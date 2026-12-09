@@ -268,7 +268,7 @@ func buildOverviewBatchQuery(repos []repository) (string, error) {
 		if repo.NodeID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
-		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner issues(states:OPEN, first:1) { totalCount } pullRequests(states:OPEN, first:1) { totalCount } refs(refPrefix:\"refs/heads/\", first:1) { totalCount } defaultBranchRef { name", i, strconv.Quote(repo.NodeID))
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name", i, strconv.Quote(repo.NodeID))
 		query.WriteString(" } } }")
 	}
 	query.WriteString("}")
