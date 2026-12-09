@@ -657,3 +657,37 @@ func TestOverviewDiscoveryClearsLegacyActionsRESTErrors(t *testing.T) {
 		t.Fatalf("legacy REST errors survived GraphQL discovery: running=%q queued=%q", got.RunningWorkflowError, got.QueuedWorkflowError)
 	}
 }
+
+func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing.T) {
+	var requests atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
+			t.Fatalf("expected GraphQL CI snapshot POST, got %s %s", req.Method, req.URL)
+		}
+		body, _ := io.ReadAll(req.Body)
+		if !strings.Contains(string(body), "checkSuites") {
+			t.Fatalf("expected a CheckSuite GraphQL query: %s", body)
+		}
+		payload := strings.TrimSuffix(overviewCISnapshotPayload(1, 0, false), "}") + `,"errors":[{"message":"one repository unavailable"}]}`
+		return overviewResponse(req, http.StatusOK, payload, nil), nil
+	})
+	checkedAt := time.Now().Add(-time.Minute)
+	requested := []repository{
+		{FullName: "acme/api", GraphQLID: "node-api", Default: "main", CIKnown: true, HasCI: true},
+		{FullName: "acme/web", GraphQLID: "node-web", Default: "main", CIKnown: true, HasCI: true, RunningWorkflowCount: 7, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: checkedAt, QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: checkedAt},
+	}
+	updated, err := client.fetchRepositoryCISnapshot(context.Background(), requested)
+	if err == nil {
+		t.Fatal("expected the partial GraphQL error to be reported")
+	}
+	if requests.Load() != 1 || len(updated) != 2 {
+		t.Fatalf("requests=%d updated=%d; want one request and both repository results", requests.Load(), len(updated))
+	}
+	if !updated[0].RunningWorkflowCountKnown || updated[0].RunningWorkflowCount != 1 || !updated[0].QueuedWorkflowCountKnown || updated[0].QueuedWorkflowCount != 1 {
+		t.Fatalf("successful alias was not applied: %+v", updated[0])
+	}
+	if updated[1].RunningWorkflowCount != 7 || updated[1].QueuedWorkflowCount != 4 || updated[1].RunningWorkflowFetchedAt != checkedAt || updated[1].QueuedWorkflowFetchedAt != checkedAt {
+		t.Fatalf("failed alias did not preserve its cached values: %+v", updated[1])
+	}
+}
