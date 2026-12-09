@@ -240,6 +240,63 @@ func TestOverviewExactJobCountsAreIndependentOfBranchAndCommitSamples(t *testing
 		t.Fatalf("out-of-scope repository metadata was fetched: %+v", got)
 	}
 }
+func TestWorkflowRunAndJobPaginationCountsEveryPage(t *testing.T) {
+	var runPages, jobPages atomic.Int32
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+		page := req.URL.Query().Get("page")
+		switch {
+		case len(parts) == 5 && parts[4] == "runs":
+			runPages.Add(1)
+			if page == "1" {
+				var runs strings.Builder
+				for id := 1; id <= 100; id++ {
+					if id > 1 {
+						runs.WriteByte(',')
+					}
+					fmt.Fprintf(&runs, `{"id":%d}`, id)
+				}
+				return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"total_count":101,"workflow_runs":[%s]}`, runs.String()), nil), nil
+			}
+			return overviewResponse(req, http.StatusOK, `{"total_count":101,"workflow_runs":[{"id":101}]}`, nil), nil
+		case len(parts) == 7 && parts[6] == "jobs":
+			jobPages.Add(1)
+			if page == "1" {
+				var jobs strings.Builder
+				for i := 0; i < 100; i++ {
+					if i > 0 {
+						jobs.WriteByte(',')
+					}
+					status := "in_progress"
+					if i >= 50 {
+						status = "queued"
+					}
+					fmt.Fprintf(&jobs, `{"status":%q}`, status)
+				}
+				return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"total_count":101,"jobs":[%s]}`, jobs.String()), nil), nil
+			}
+			return overviewResponse(req, http.StatusOK, `{"total_count":101,"jobs":[{"status":"waiting"}]}`, nil), nil
+		default:
+			t.Fatalf("unexpected endpoint: %s", req.URL)
+			return nil, fmt.Errorf("unexpected endpoint")
+		}
+	})
+	runs, err := client.fetchWorkflowRuns(context.Background(), "acme/api", "in_progress")
+	if err != nil {
+		t.Fatalf("fetchWorkflowRuns: %v", err)
+	}
+	if len(runs) != 101 || runs[100].ID != 101 || runPages.Load() != 2 {
+		t.Fatalf("workflow run pagination: count=%d last=%+v pages=%d", len(runs), runs[len(runs)-1], runPages.Load())
+	}
+	running, queued, err := client.fetchWorkflowRunJobCounts(context.Background(), "acme/api", 1)
+	if err != nil {
+		t.Fatalf("fetchWorkflowRunJobCounts: %v", err)
+	}
+	if running != 50 || queued != 51 || jobPages.Load() != 2 {
+		t.Fatalf("job pagination counts=%d/%d pages=%d; want 50/51 across two pages", running, queued, jobPages.Load())
+	}
+}
+
 func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
 	if got := overviewTotalLabel(0, 1); got != "?" {
 		t.Fatalf("partial zero label=%q, want ?", got)
