@@ -77,22 +77,13 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithSelectiveCIQue
 	ciSnapshot := fmt.Sprintf(`{"data":{"rateLimit":{"cost":2,"remaining":3998,"resetAt":"2026-12-09T00:00:00Z"},"r0":{"nameWithOwner":"acme/api","defaultBranchRef":{"name":"main","target":{"checkSuites":{"totalCount":1,"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/101","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":%q,"updatedAt":%q,"displayTitle":"Build main"}}]}}},"refs":{"nodes":[{"name":"main","target":{"recentHistory":{"nodes":[{"checkSuites":{"totalCount":1,"nodes":[{"status":"IN_PROGRESS","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/101","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":101,"runNumber":7,"event":"push","url":"https://github.com/acme/api/actions/runs/101","createdAt":%q,"updatedAt":%q,"displayTitle":"Build main"}}]}}]}}},{"name":"feature/login","target":{"recentHistory":{"nodes":[{"checkSuites":{"totalCount":11,"nodes":[{"status":"QUEUED","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/202","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":202,"runNumber":3,"event":"pull_request","url":"https://github.com/acme/api/actions/runs/202","createdAt":%q,"updatedAt":%q,"displayTitle":"Test feature"}},{"status":"IN_PROGRESS","conclusion":null,"createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/api/actions/runs/303","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":303,"runNumber":2,"event":"push","url":"https://github.com/acme/api/actions/runs/303","createdAt":%q,"updatedAt":%q,"displayTitle":"Previous feature build"}}]}}]}}}],"pageInfo":{"hasNextPage":false}}}}}`,
 		recentAt, recentAt, recentAt, recentAt, recentAt, recentAt, recentAt, recentAt,
 		recentAt, recentAt, recentAt, recentAt, recentAt, recentAt, recentAt, recentAt)
-	var requests, graphqlRequests, actionsRequests atomic.Int32
+	var requests, graphqlRequests atomic.Int32
 	client := &apiClient{
 		token: "test",
 		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			requests.Add(1)
-			if req.Method == http.MethodGet {
-				actionsRequests.Add(1)
-				status := req.URL.Query().Get("status")
-				if status != "in_progress" && status != "queued" {
-					t.Fatalf("unexpected Actions status request: %s", req.URL)
-				}
-				count := 2
-				if status == "queued" {
-					count = 1
-				}
-				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"total_count":%d,"workflow_runs":[{"id":%d,"status":%q}]}`, count, count, status))), Request: req}, nil
+			if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
+				t.Fatalf("expected GraphQL POST, got %s %s", req.Method, req.URL)
 			}
 			graphqlRequests.Add(1)
 			body, _ := io.ReadAll(req.Body)
@@ -122,8 +113,8 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithSelectiveCIQue
 	if err != nil {
 		t.Fatalf("fetchRepositories: %v", err)
 	}
-	if requests.Load() != 4 || graphqlRequests.Load() != 2 || actionsRequests.Load() != 2 {
-		t.Fatalf("requests=%d GraphQL=%d Actions=%d; want 4, 2, 2 (one summary, one CI batch, two exact counts)", requests.Load(), graphqlRequests.Load(), actionsRequests.Load())
+	if requests.Load() != 2 || graphqlRequests.Load() != 2 {
+		t.Fatalf("requests=%d GraphQL=%d; want exactly two GraphQL requests and no REST calls", requests.Load(), graphqlRequests.Load())
 	}
 	if len(repos) != 1 || len(repos[0].Runs) != 3 {
 		t.Fatalf("deduplicated cross-branch workflow runs = %+v, want exactly 3", repos)
