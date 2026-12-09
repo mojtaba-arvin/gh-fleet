@@ -93,7 +93,7 @@ type overviewBatchResponse struct {
 
 type overviewRepoDetail struct {
 	FullName string `json:"nameWithOwner"`
-	Issues struct {
+	Issues   struct {
 		Total int `json:"totalCount"`
 	} `json:"issues"`
 	PRs struct {
@@ -408,7 +408,9 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	}
 	payload, _ := json.Marshal(map[string]string{"query": query})
 	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		err = responseError(resp)
 		resp.Body.Close()
@@ -442,7 +444,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		detail := result.Data[fmt.Sprintf("r%d", i)]
 		if detail == nil {
 			return updated, fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName)
-	}
+		}
 		enriched := applyOverviewDetail(repo, detail, now)
 		if enriched.CIKnown && !enriched.HasCI {
 			enriched = applyOverviewNoCI(enriched, now)
@@ -466,10 +468,11 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		}
 		if snapshotErr != nil {
 			return updated, snapshotErr
-	}
+		}
 	}
 	return updated, nil
 }
+
 // fetchOverviewRepositories is retained as a synchronous helper for tests and
 // non-interactive callers. The TUI uses discovery + streamed batches instead.
 func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
