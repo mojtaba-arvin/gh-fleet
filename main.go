@@ -1002,13 +1002,9 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 			for _, suite := range commit.CheckSuites.Nodes {
 				appendSuite(ref.Name, suite, false)
 			}
-			if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
-				repo.CIRunsTruncated = true
-			}
-			if commit.RecentHistory.Page.HasNext {
-				repo.CIRunsTruncated = true
-			}
+			if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) { repo.CIRunsTruncated = true }
 		}
+		if ref.Target.RecentHistory.Page.HasNext { repo.CIRunsTruncated = true }
 	}
 	repo.CIRunsTruncated = repo.CIRunsTruncated || snapshot.Refs.Page.HasNext
 	repo.CIFetchedAt = now
@@ -5811,7 +5807,7 @@ func (m model) helpView() string {
 		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",
 		"  Missing data is ?, request failures are ERR, and last-known values are shown without suffix markers.",
 		"  Repositories, CI queue, and In Flight / Waiting load their detailed data separately.",
-		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause requests.",
+		"  Workflow logs are fetched through gh only when explicitly opened; rate-limit resets pause requests.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
 		"  Space refreshes the active tab; r / R do not send requests; C clears local cache only.",
 		"  Agent events are read-only from --agent-events or GH_FLEET_AGENT_EVENTS.",
