@@ -94,21 +94,21 @@ In the Overview's repository table, press **t** to open a hidden paste prompt fo
 | --- | ---: |
 | App startup (cold or warm cache) | **0** |
 | Any tab navigation / first tab display | **0** |
-| Overview + Space | One lightweight GraphQL discovery request per 100 repositories, followed by one bounded GraphQL enrichment request per batch of 5 repositories (configurable); at most 2 enrichment requests concurrently |
-| Repositories + Space | GraphQL: one request per page of up to 100 repositories |
-| CI queue + Space | One GraphQL repository snapshot, then one Actions REST request per repository with detected CI; max 4 concurrent |
-| In Flight / Waiting + Space | GraphQL repository snapshot pages, then one Actions REST request per repository with detected CI |
+| Overview + Space | Lightweight GraphQL discovery pages of 50 repositories, followed by metadata batches of up to 25; a second GraphQL CI snapshot is issued only for up to 10 activity-eligible repositories per refresh |
+| Repositories + Space | GraphQL metadata pages of up to 25 repositories, followed by a selective GraphQL CI snapshot for up to 10 eligible repositories |
+| CI queue + Space | GraphQL repository snapshot pages, followed by selective GraphQL branch/CheckSuite snapshots; no routine Actions REST calls |
+| In Flight / Waiting + Space | GraphQL repository snapshot pages, followed by selective GraphQL branch/CheckSuite snapshots; no routine Actions REST calls |
 | Workflow log view opened | **0** |
 | Workflow log view + Space | One `gh run view --log` operation for the selected run |
 
 For an account with **N accessible repositories**, the expected request counts for a normal Space refresh are:
 
-- Overview: `ceil(N / 100) + ceil(N / B) + 2N` requests, where `B` is the configured enrichment batch size (default 5, maximum 10). The first two terms are GraphQL discovery/enrichment; the final term is two small Actions REST count requests per repository. At most two enrichment batches run concurrently.
-- Repositories: `ceil(N / 100)` GraphQL requests.
-- CI queue: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for the `W` repositories with detected workflows or check suites).
-- In Flight / Waiting: `ceil(N / 100) + W` requests (GraphQL pages plus Actions REST requests for repositories with detected CI).
+- Overview: `ceil(N / 50) + ceil(N / B) + ceil(min(P, 10) / min(B, 10))` requests, where `B` is the metadata batch size (default 25, maximum 25) and `P` is the number of repositories admitted by the activity-aware CI scheduler. The final term is zero when no repository needs CI enrichment; no REST fan-out is used.
+- Repositories: `ceil(N / 25) + I` GraphQL requests, where `I` is 1 when at least one repository is admitted to the CI snapshot budget, otherwise 0.
+- CI queue: `ceil(N / 25) + I` GraphQL requests; `I` is at most 1 because the per-refresh CI probe budget is ten repositories.
+- In Flight / Waiting: `ceil(N / 25) + I` GraphQL requests; `I` is at most 1 because the per-refresh CI probe budget is ten repositories.
 
-Overview uses a two-stage GraphQL contract. Discovery requests only repository identity, visibility, `pushedAt`, and default-branch identity, paginating 100 repositories at a time. Enrichment then requests batches of five repositories (set `GH_FLEET_GRAPHQL_BATCH_SIZE` to 1–10) and retrieves open issue/PR/branch totals plus up to 20 check suites attached to each repository’s default-branch HEAD. Repository-wide RUNNING/QUEUED totals come from GitHub Actions REST status filters and include workflows on every branch, not just the default-branch HEAD. Each status query requests only one representative run while using GitHub's exact `total_count`, so counts do not depend on a recent-run sample or pagination. Repositories with no active runs return an exact zero from the Actions API. A failed status lookup is shown as `ERR`, never as a misleading zero. The separate CI indicator remains scoped to the latest eligible check on the default-branch HEAD; when its 20-suite sample overflows, gh-fleet reads the exact HEAD SHA and uses an Actions REST fallback for that indicator. The UI applies each batch as soon as it arrives, keeps unfinished repositories visible with an animated placeholder, and shows `FETCH completed/total`. At most two enrichment batches are in flight. For 100 repositories at the default batch size, the GraphQL path remains 21 requests, plus two lightweight Actions count requests per repository. The Repositories, CI queue, and In Flight / Waiting tabs retain their richer, separately requested data paths.
+Overview uses an adaptive GraphQL contract. Discovery requests only repository identity, visibility, `pushedAt`, workflow-file presence, and default-branch identity, paginating 50 repositories at a time. Metadata enrichment then requests batches of up to 25 repositories and retrieves scalar open issue/PR/branch totals; it deliberately contains no CheckSuite or workflow-run fields. Only repositories admitted by the activity-aware scheduler receive a second GraphQL CI snapshot, with a fleet-wide cap of ten repositories per refresh. That snapshot samples up to five CheckSuites on the default-branch HEAD and up to ten branch refs, two recent commits per branch, and two CheckSuites per commit. RUNNING/QUEUED counts are derived from those returned GitHub Actions CheckSuites, deduplicated by workflow-run ID. When any nested connection is truncated, row counts are displayed as lower bounds (`≥n`) and fleet totals are marked partial; the sample is never presented as an exact all-branches total. Repositories without workflow YAML files resolve to zero without a CI query. A failed GraphQL request preserves the last successful cached values and stops the remaining queue; it never triggers per-repository REST fan-out. The UI applies each metadata batch as soon as it arrives, keeps unfinished repositories visible with a placeholder, and shows `FETCH completed/total`. At the default batch size, 100 repositories require two discovery pages, four metadata batches, and at most one CI snapshot request.
 
 Timer messages never refresh GitHub metadata, Actions runs, or workflow logs. Optional agent telemetry reads a local JSONL file and is not a GitHub request. The `a` diagnostic view is also local-only until Space is pressed.
 
@@ -130,7 +130,7 @@ For Python-based runners, the repository includes a dependency-free producer SDK
 
 gh-fleet calls the GitHub API directly. It obtains the active github.com token by running gh auth token; it does not write or print that token. The token is not included in the cache.
 
-All fleet views use adaptive, activity-aware CI polling and one shared per-refresh Actions budget. Dormant repositories are not polled like active ones, repositories without workflow YAML files do not call Actions, and API failures stop queued work instead of triggering REST fan-out. See [GitHub API budget and adaptive refresh](docs/API_BUDGET_AND_ADAPTIVE_REFRESH.md) for the exact policy.
+All fleet views use adaptive, activity-aware GraphQL CI polling and one shared per-refresh budget. Dormant repositories are not polled like active ones, repositories without workflow YAML files do not receive CI snapshot queries, and API failures stop queued work instead of triggering REST fan-out. See [GitHub API budget and adaptive refresh](docs/API_BUDGET_AND_ADAPTIVE_REFRESH.md) for the exact policy.
 
 The cache contains repository names and metadata, branch names and commit summaries, Actions run metadata, and ETags. It may therefore contain information about private repositories. The cache is stored under the operating system's user cache directory with owner-only file permissions. On macOS this is typically ~/Library/Caches/gh-fleet/cache.json.
 
