@@ -411,9 +411,12 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	if err := json.Unmarshal(responseBody, &budget); err == nil {
 		c.observeGraphQLRateLimit(budget.Data.RateLimit)
 	}
-	if len(result.Errors) > 0 {
-		c.pauseForGraphQLFailure(result.Errors[0].Message)
-		return nil, fmt.Errorf("Overview GraphQL batch: %s", result.Errors[0].Message)
+	var batchErr error
+	for _, graphErr := range result.Errors {
+		c.pauseForGraphQLFailure(graphErr.Message)
+		if batchErr == nil {
+			batchErr = fmt.Errorf("Overview GraphQL batch: %s", graphErr.Message)
+		}
 	}
 	now := time.Now()
 	updated := make([]repository, 0, len(requested))
@@ -421,7 +424,12 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	for i, repo := range requested {
 		detail := result.Data[fmt.Sprintf("r%d", i)]
 		if detail == nil {
-			return updated, fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName)
+			repo.OverviewPending = false
+			updated = append(updated, repo)
+			if batchErr == nil {
+				batchErr = fmt.Errorf("Overview GraphQL detail for %s unavailable: GitHub returned no detail", repo.FullName)
+			}
+			continue
 		}
 		enriched := applyOverviewDetail(repo, detail, now)
 		if enriched.CIKnown && !enriched.HasCI {
@@ -433,7 +441,7 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 	}
 	// Only repositories admitted by the activity-aware scheduler receive a second,
 	// GraphQL-only branch/check-suite snapshot. No per-repository REST fan-out.
-	for start := 0; start < len(candidates); start += 10 {
+	for start := 0; start < len(candidates) && !c.requestPaused(); start += 10 {
 		end := min(start+10, len(candidates))
 		snapshot, snapshotErr := c.fetchRepositoryCISnapshot(ctx, candidates[start:end])
 		for _, item := range snapshot {
@@ -445,10 +453,13 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 			}
 		}
 		if snapshotErr != nil {
-			return updated, snapshotErr
+			if batchErr == nil {
+				batchErr = snapshotErr
+			}
+			break
 		}
 	}
-	return updated, nil
+	return updated, batchErr
 }
 
 // fetchOverviewRepositories is retained as a synchronous helper for tests and
