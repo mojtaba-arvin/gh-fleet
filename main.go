@@ -1044,7 +1044,7 @@ func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []r
 	}
 	var budget struct {
 		Data struct {
-			RateLimit  overviewGraphQLRateLimit `json:"rateLimit"`
+			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &budget); err == nil {
