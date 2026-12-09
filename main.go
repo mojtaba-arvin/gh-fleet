@@ -3409,22 +3409,19 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "prs":
 			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		}
+		partial := (metric == "running" || metric == "queued") && repo.CIRunsTruncated
+		if partial { incomplete++ }
 		if !known && !repo.OverviewPending && errText == "" {
-			// Older cache snapshots already contain these GraphQL counts.
-			if metric == "issues" || metric == "branches" || metric == "prs" {
-				known = !repo.Fetched.IsZero()
-				fetched = repo.Fetched
-			}
+			if metric == "issues" || metric == "branches" || metric == "prs" { known = !repo.Fetched.IsZero(); fetched = repo.Fetched }
 		}
 		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
-			incomplete++
+			if !partial { incomplete++ }
 			continue
 		}
 		total += value
 	}
 	return total, incomplete
 }
-
 func overviewTotalLabel(total, incomplete int) string {
 	if incomplete > 0 {
 		if total == 0 {
@@ -3450,17 +3447,16 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 			incomplete++
 			continue
 		}
+		partial := repo.CIRunsTruncated
+		if partial { incomplete++ }
 		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
-			incomplete++
+			if !partial { incomplete++ }
 			continue
 		}
-		if value > 0 {
-			total++
-		}
+		if value > 0 { total++ }
 	}
 	return total, incomplete
 }
-
 func (m model) renderOverviewSummary() string {
 	now := time.Now()
 	runningRepos, runningIncomplete := overviewActiveRepoTotal(m.repos, "running", now)
@@ -3566,12 +3562,15 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 	return strconv.Itoa(value)
 }
 
-func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
+func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time, lowerBound bool) string {
 	if errText != "" {
 		return "ERR"
 	}
 	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 		return "?"
+	}
+	if lowerBound {
+		return fmt.Sprintf("≥%d", value)
 	}
 	if value == 0 {
 		return "-"
@@ -3628,8 +3627,8 @@ func overviewIsSpinner(value string) bool {
 }
 
 func overviewRowMetrics(repo *repository, now time.Time, frame int, animate bool) (running, queued, latest, issues, branches, prs string) {
-	running = overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
-	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
+	running = overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
+	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
 	latest = latestWorkflowCompactLabel(&latestRepo, now)
 	if repo.OverviewLatestCheckKnown && (repo.OverviewLatestCheckFetchedAt.IsZero() || repo.OverviewLatestCheckFetchedAt.After(now.Add(time.Minute)) || now.Sub(repo.OverviewLatestCheckFetchedAt) > allRefreshInterval) {
