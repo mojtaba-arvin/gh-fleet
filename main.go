@@ -44,6 +44,7 @@ const (
 	maxLogBytes                 = 2 << 20
 	activityHistoryDays         = 30
 	attentionFailureWindow      = 24 * time.Hour
+	overviewCountDisplayStaleAfter = 2 * time.Hour
 	queuedFollowUpAfter         = 15 * time.Minute
 	runningFollowUpAfter        = 45 * time.Minute
 	reviewFollowUpAfter         = 72 * time.Hour
@@ -3512,7 +3513,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 				fetched = repo.Fetched
 			}
 		}
-		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > overviewCountDisplayStaleAfter {
 			if !partial {
 				incomplete++
 			}
@@ -3678,7 +3679,7 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 }
 
 func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time, lowerBound bool) string {
-	if errText != "" || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+	if errText != "" || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > overviewCountDisplayStaleAfter {
 		return "-"
 	}
 	if value == 0 {
