@@ -29,14 +29,14 @@ These references inform interaction patterns; gh-fleet remains an opinionated de
 The first screen shows one row per repository with all requested operational signals:
 
 - repository name;
-- exact running Actions count (`in_progress`);
-- exact queued Actions count (`queued`);
-- latest workflow run state/conclusion and age;
+- sampled running Actions count (`in_progress`), exact only when the GraphQL sample is complete;
+- sampled queued Actions count (`queued`), exact only when the GraphQL sample is complete;
+- latest eligible CheckSuite state/conclusion on the default-branch HEAD and its age;
 - open issue count;
 - branch count;
 - open PR count.
 
-Failed latest runs are prioritized first, followed by repositories with running CI, queued CI, incomplete data, and then the remaining repositories. This is an inspection order, not a health or productivity score.
+Failed latest default-branch HEAD checks are prioritized first, followed by repositories with sampled running CI, queued CI, incomplete data, and then the remaining repositories. This is an inspection order, not a health or productivity score.
 
 The summary strip shows fleet totals for repositories, running Actions, queued Actions, open issues, branches, and open PRs. Exact totals are plain numbers, partial totals use `≥`, and totals with no known values use `?`. A failed request must never silently become zero.
 
@@ -44,7 +44,7 @@ At widths of 70 columns and above, the table uses one row per repository. Below 
 
 ### 2. Data freshness is part of the value
 
-A latest-run result includes its actual status/conclusion and age. Stale cached values retain their value with a `*` marker. Unfetched or unavailable values are explicitly marked. Cached values remain visible during transient failures; a successful zero is distinct from an unknown value.
+The default-branch HEAD CheckSuite result includes its actual status/conclusion and age. Stale cached values retain their value with a `*` marker. Unfetched or unavailable values are explicitly marked. Cached values remain visible during transient failures; a successful zero is distinct from an unknown value.
 
 ### 3. Progressive disclosure keeps the first screen light
 
@@ -93,11 +93,11 @@ A second repository snapshot refresh is not started while one is already running
 The Go test suite covers:
 
 - every required Overview metric in wide and narrow layouts;
-- exact running/queued totals from complete samples and filtered totals from truncated samples;
-- latest workflow state and age;
-- one GraphQL page per 100 repositories;
-- four-worker Actions concurrency;
-- ETag/304 reuse and independent stale-value handling;
+- sampled running/queued totals, exact only when the relevant GraphQL connections are complete and lower-bound when truncated;
+- latest default-branch HEAD CheckSuite state and age;
+- one lightweight GraphQL discovery page per 50 repositories and metadata batches of up to 25;
+- shared HTTP concurrency limit, request spacing, GraphQL quota reserve, and circuit-breaker behavior;
+- cache preservation and independent stale-value handling during GraphQL failures;
 - partial aggregate totals never appearing as verified zero;
 - startup and tab navigation making no GitHub requests;
 - Unicode-safe filter backspace and bounded terminal layouts.
