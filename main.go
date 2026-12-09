@@ -87,17 +87,17 @@ type run struct {
 	ID               int64  `json:"id"`
 	CheckSuiteNodeID string `json:"check_suite_node_id,omitempty"`
 	Name             string `json:"name"`
-	Title      string `json:"display_title"`
-	Branch     string `json:"head_branch"`
-	SHA        string `json:"head_sha"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	Event      string `json:"event"`
-	RunNumber  int    `json:"run_number"`
-	CreatedAt  string `json:"created_at"`
-	StartedAt  string `json:"run_started_at"`
-	UpdatedAt  string `json:"updated_at"`
-	Actor      struct {
+	Title            string `json:"display_title"`
+	Branch           string `json:"head_branch"`
+	SHA              string `json:"head_sha"`
+	Status           string `json:"status"`
+	Conclusion       string `json:"conclusion"`
+	Event            string `json:"event"`
+	RunNumber        int    `json:"run_number"`
+	CreatedAt        string `json:"created_at"`
+	StartedAt        string `json:"run_started_at"`
+	UpdatedAt        string `json:"updated_at"`
+	Actor            struct {
 		Login string `json:"login"`
 	} `json:"actor"`
 	URL string `json:"html_url"`
@@ -1546,7 +1546,9 @@ func (c *apiClient) fetchCheckSuiteDetails(ctx context.Context, nodeID string) (
 	}`
 	payload, _ := json.Marshal(map[string]any{"query": query, "variables": map[string]string{"id": nodeID}})
 	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		err = responseError(resp)
 		resp.Body.Close()
@@ -1554,58 +1556,88 @@ func (c *apiClient) fetchCheckSuiteDetails(ctx context.Context, nodeID string) (
 	}
 	body, readErr := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if readErr != nil { return "", fmt.Errorf("read CheckSuite GraphQL details: %w", readErr) }
+	if readErr != nil {
+		return "", fmt.Errorf("read CheckSuite GraphQL details: %w", readErr)
+	}
 	var result struct {
 		Data struct {
 			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
-			Node *struct {
+			Node      *struct {
 				CheckRuns struct {
 					Nodes []struct {
-						Name string `json:"name"`
-						Status string `json:"status"`
+						Name       string `json:"name"`
+						Status     string `json:"status"`
 						Conclusion string `json:"conclusion"`
-						Output struct {
-							Title string `json:"title"`
+						Output     struct {
+							Title   string `json:"title"`
 							Summary string `json:"summary"`
 						} `json:"output"`
 					} `json:"nodes"`
-					PageInfo struct { HasNextPage bool `json:"hasNextPage"` } `json:"pageInfo"`
+					PageInfo struct {
+						HasNextPage bool `json:"hasNextPage"`
+					} `json:"pageInfo"`
 				} `json:"checkRuns"`
 			} `json:"node"`
 		} `json:"data"`
 		Errors []graphQLError `json:"errors"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil { return "", fmt.Errorf("decode CheckSuite GraphQL details: %w", err) }
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("decode CheckSuite GraphQL details: %w", err)
+	}
 	c.observeGraphQLRateLimit(result.Data.RateLimit)
-	for _, graphErr := range result.Errors { c.pauseForGraphQLFailure(graphErr.Message) }
+	for _, graphErr := range result.Errors {
+		c.pauseForGraphQLFailure(graphErr.Message)
+	}
 	if result.Data.Node == nil {
-		if len(result.Errors)>0 { return "", fmt.Errorf("CheckSuite GraphQL details: %s", result.Errors[0].Message) }
+		if len(result.Errors) > 0 {
+			return "", fmt.Errorf("CheckSuite GraphQL details: %s", result.Errors[0].Message)
+		}
 		return "", errors.New("GitHub GraphQL returned no CheckSuite node")
 	}
 	var output strings.Builder
 	for _, check := range result.Data.Node.CheckRuns.Nodes {
 		name := strings.TrimSpace(check.Name)
-		if name=="" { name="Unnamed CheckRun" }
-		fmt.Fprintf(&output,"%s\nStatus: %s",name,strings.ToLower(check.Status))
-		if check.Conclusion!="" { fmt.Fprintf(&output," · %s",strings.ToLower(check.Conclusion)) }
+		if name == "" {
+			name = "Unnamed CheckRun"
+		}
+		fmt.Fprintf(&output, "%s\nStatus: %s", name, strings.ToLower(check.Status))
+		if check.Conclusion != "" {
+			fmt.Fprintf(&output, " · %s", strings.ToLower(check.Conclusion))
+		}
 		output.WriteString("\n")
-		if title:=strings.TrimSpace(check.Output.Title); title!="" { output.WriteString(title+"\n") }
-		if summary:=strings.TrimSpace(check.Output.Summary); summary!="" { output.WriteString(summary+"\n") }
+		if title := strings.TrimSpace(check.Output.Title); title != "" {
+			output.WriteString(title + "\n")
+		}
+		if summary := strings.TrimSpace(check.Output.Summary); summary != "" {
+			output.WriteString(summary + "\n")
+		}
 		output.WriteString("\n")
-		if output.Len()>=maxLogBytes { break }
+		if output.Len() >= maxLogBytes {
+			break
+		}
 	}
-	if output.Len()==0 { output.WriteString("No CheckRun output summaries are available for this CheckSuite.") }
-	if result.Data.Node.CheckRuns.PageInfo.HasNextPage { output.WriteString("\nShowing the first 10 CheckRuns; additional checks are available in GitHub.") }
-	if len(result.Errors)>0 { output.WriteString("\nPartial GraphQL response: some CheckRun details may be unavailable.") }
-	return truncateCheckRunDetails(output.String()),nil
+	if output.Len() == 0 {
+		output.WriteString("No CheckRun output summaries are available for this CheckSuite.")
+	}
+	if result.Data.Node.CheckRuns.PageInfo.HasNextPage {
+		output.WriteString("\nShowing the first 10 CheckRuns; additional checks are available in GitHub.")
+	}
+	if len(result.Errors) > 0 {
+		output.WriteString("\nPartial GraphQL response: some CheckRun details may be unavailable.")
+	}
+	return truncateCheckRunDetails(output.String()), nil
 }
 
 func truncateCheckRunDetails(value string) string {
-	const suffix="\n...[truncated]"
-	if len(value)<=maxLogBytes { return value }
-	limit:=maxLogBytes-len(suffix)
-	for limit>0 && limit<len(value) && !utf8.RuneStart(value[limit]) { limit-- }
-	return value[:limit]+suffix
+	const suffix = "\n...[truncated]"
+	if len(value) <= maxLogBytes {
+		return value
+	}
+	limit := maxLogBytes - len(suffix)
+	for limit > 0 && limit < len(value) && !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit] + suffix
 }
 
 type reposMsg struct {
@@ -1914,7 +1946,9 @@ func loadCache(path string) diskCache {
 	if err == nil {
 		_ = json.Unmarshal(data, &c)
 		for i := range c.Repos {
-			if c.Repos[i].NodeID == "" { c.Repos[i].NodeID = c.Repos[i].LegacyGraphQLID }
+			if c.Repos[i].NodeID == "" {
+				c.Repos[i].NodeID = c.Repos[i].LegacyGraphQLID
+			}
 			c.Repos[i].LegacyGraphQLID = ""
 		}
 	}
@@ -2147,7 +2181,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc", "backspace", "delete":
 				m.logMode = false
 			case "o":
-				if m.logURL != "" { _ = openURL(m.logURL) }
+				if m.logURL != "" {
+					_ = openURL(m.logURL)
+				}
 			case "u", "w":
 				m.lastErr = "Live CheckRun polling is disabled. Press Space to fetch one GraphQL details snapshot."
 			case "up", "k":
@@ -4043,16 +4079,16 @@ func signalsFirst(signals []string) string {
 }
 
 type inFlightItem struct {
-	Priority int
-	Kind string
-	Repo string
-	Subject string
-	Detail string
-	Actor string
-	Event string
-	Age time.Duration
-	URL string
-	RunID int64
+	Priority         int
+	Kind             string
+	Repo             string
+	Subject          string
+	Detail           string
+	Actor            string
+	Event            string
+	Age              time.Duration
+	URL              string
+	RunID            int64
 	CheckSuiteNodeID string
 }
 
@@ -5854,18 +5890,32 @@ func (m model) renderTracePanel(w, h int) string {
 
 func (m model) logView() string {
 	w, h := m.width, m.height
-	if w < 30 || h < 8 { return "Terminal too small for CheckRun detail view." }
+	if w < 30 || h < 8 {
+		return "Terminal too small for CheckRun detail view."
+	}
 	head := titleStyle.Render("CHECK RUN DETAILS") + mutedStyle.Render(fmt.Sprintf("  %s · #%d", shortName(m.logRepo), m.logRun))
-	if !m.logUpdated.IsZero() { head += mutedStyle.Render("  updated " + shortAge(m.logUpdated.Format(time.RFC3339)) + " ago") }
+	if !m.logUpdated.IsZero() {
+		head += mutedStyle.Render("  updated " + shortAge(m.logUpdated.Format(time.RFC3339)) + " ago")
+	}
 	lines := strings.Split(strings.TrimSuffix(m.logText, "\n"), "\n")
 	maxLines := h - 3
 	start := max(0, len(lines)-maxLines)
-	if m.logOffset > 0 { start = max(0, start-m.logOffset) }
+	if m.logOffset > 0 {
+		start = max(0, start-m.logOffset)
+	}
 	body := make([]string, 0, maxLines)
-	for _, line := range lines[start:min(len(lines), start+maxLines)] { body = append(body, fit(line, w)) }
-	for len(body) < maxLines { body = append(body, "") }
+	for _, line := range lines[start:min(len(lines), start+maxLines)] {
+		body = append(body, fit(line, w))
+	}
+	for len(body) < maxLines {
+		body = append(body, "")
+	}
 	footer := "Space fetch GraphQL details  o open run in browser  ↑↓/PgUp/PgDn scroll  Esc back"
-	if m.logBusy { footer = activeStyle.Render("Fetching CheckRun details…  " + footer) } else if m.logErr != "" { footer = badStyle.Render(m.logErr + "  ·  " + footer) }
+	if m.logBusy {
+		footer = activeStyle.Render("Fetching CheckRun details…  " + footer)
+	} else if m.logErr != "" {
+		footer = badStyle.Render(m.logErr + "  ·  " + footer)
+	}
 	return head + "\n" + strings.Join(body, "\n") + "\n" + footer
 }
 func (m model) helpView() string {

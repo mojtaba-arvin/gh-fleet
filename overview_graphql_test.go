@@ -694,7 +694,7 @@ func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing
 
 func TestAPIClientRejectsGitHubRESTRequests(t *testing.T) {
 	client := &apiClient{}
-	for _, rawURL := range []string{"https://api.github.com/repos/acme/api","http://api.github.com/repos/acme/api","https://api.github.com/graphql?query=viewer","https://github.com/api/v3/repos/acme/api"} {
+	for _, rawURL := range []string{"https://api.github.com/repos/acme/api", "http://api.github.com/repos/acme/api", "https://api.github.com/graphql?query=viewer", "https://github.com/api/v3/repos/acme/api"} {
 		if _, err := client.request(context.Background(), http.MethodGet, rawURL, nil, ""); err == nil || !strings.Contains(err.Error(), "REST API requests are disabled") {
 			t.Fatalf("GitHub REST/alternate endpoint %q error = %v, want explicit GraphQL-only rejection", rawURL, err)
 		}
