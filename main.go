@@ -871,10 +871,10 @@ type repoResponse struct {
 						} `json:"pageInfo"`
 					} `json:"refs"`
 				} `json:"nodes"`
-					Page struct {
-						HasNext bool   `json:"hasNextPage"`
-						End     string `json:"endCursor"`
-					} `json:"pageInfo"`
+				Page struct {
+					HasNext bool   `json:"hasNextPage"`
+					End     string `json:"endCursor"`
+				} `json:"pageInfo"`
 			} `json:"repositories"`
 		} `json:"viewer"`
 	} `json:"data"`
@@ -1044,7 +1044,7 @@ func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []r
 	}
 	var budget struct {
 		Data struct {
-			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+			RateLimit  overviewGraphQLRateLimit `json:"rateLimit"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &budget); err == nil {
@@ -1452,6 +1452,7 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 	}
 	return commits, nil
 }
+
 type commitHistoryMsg struct {
 	commits map[string][]commitInfo
 	errors  map[string]string
