@@ -20,7 +20,6 @@ const (
 	overviewGraphQLBatchSizeDefault = 25
 	overviewGraphQLBatchSizeMax     = 25
 	overviewBatchConcurrency        = 1
-	overviewChecksPerRepository     = 5
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
@@ -95,46 +94,10 @@ type overviewBatchResponse struct {
 
 type overviewRepoDetail struct {
 	FullName string `json:"nameWithOwner"`
-	Issues   struct {
-		Total int `json:"totalCount"`
-	} `json:"issues"`
-	PRs struct {
-		Total int `json:"totalCount"`
-	} `json:"pullRequests"`
-	Branches struct {
-		Total int `json:"totalCount"`
-	} `json:"refs"`
-	Default *struct {
-		Name   string `json:"name"`
-		Target *struct {
-			OID         string `json:"oid"`
-			CheckSuites struct {
-				Total int                  `json:"totalCount"`
-				Nodes []overviewCheckSuite `json:"nodes"`
-			} `json:"checkSuites"`
-		} `json:"target"`
-	} `json:"defaultBranchRef"`
-}
-
-type overviewCheckSuite struct {
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	CreatedAt  string `json:"createdAt"`
-	UpdatedAt  string `json:"updatedAt"`
-	URL        string `json:"url"`
-	Branch     struct {
-		Name string `json:"name"`
-	} `json:"branch"`
-	WorkflowRun *struct {
-		DatabaseID   int64  `json:"databaseId"`
-		DisplayTitle string `json:"displayTitle"`
-		CreatedAt    string `json:"createdAt"`
-		UpdatedAt    string `json:"updatedAt"`
-		URL          string `json:"url"`
-		Workflow     struct {
-			Name string `json:"name"`
-		} `json:"workflow"`
-	} `json:"workflowRun"`
+	Issues struct { Total int `json:"totalCount"` } `json:"issues"`
+	PRs struct { Total int `json:"totalCount"` } `json:"pullRequests"`
+	Branches struct { Total int `json:"totalCount"` } `json:"refs"`
+	Default *struct { Name string `json:"name"` } `json:"defaultBranchRef"`
 }
 
 type overviewMsg struct {
@@ -315,86 +278,21 @@ func overviewSuiteStatus(status string) string {
 	}
 }
 
-func overviewSuiteRun(suite overviewCheckSuite) run {
-	item := run{
-		Status:     overviewSuiteStatus(suite.Status),
-		Conclusion: strings.ToLower(suite.Conclusion),
-		CreatedAt:  suite.CreatedAt,
-		StartedAt:  suite.CreatedAt,
-		UpdatedAt:  suite.UpdatedAt,
-		URL:        suite.URL,
-		Branch:     suite.Branch.Name,
-	}
-	if suite.WorkflowRun != nil {
-		item.ID = suite.WorkflowRun.DatabaseID
-		item.Name = suite.WorkflowRun.Workflow.Name
-		item.Title = suite.WorkflowRun.DisplayTitle
-		if suite.WorkflowRun.CreatedAt != "" {
-			item.CreatedAt = suite.WorkflowRun.CreatedAt
-		}
-		if suite.WorkflowRun.UpdatedAt != "" {
-			item.UpdatedAt = suite.WorkflowRun.UpdatedAt
-		}
-		if suite.WorkflowRun.URL != "" {
-			item.URL = suite.WorkflowRun.URL
-		}
-	}
-	if item.Name == "" {
-		item.Name = "GitHub check suite"
-	}
-	return item
-}
-
 func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.Time) repository {
 	repo.OverviewPending = false
 	repo.OverviewCountsKnown = true
 	repo.OverviewCountsFetchedAt = now
 	repo.OverviewCountsError = ""
 	repo.Issues, repo.PRs, repo.BranchN = detail.Issues.Total, detail.PRs.Total, detail.Branches.Total
-	if detail.Default != nil {
-		repo.Default = detail.Default.Name
-	}
-	var suites []overviewCheckSuite
-	totalSuites := 0
 	if detail.Default == nil {
 		repo.OverviewLatestCheckKnown = false
 		repo.OverviewLatestCheckError = "default branch unavailable"
 		return repo
 	}
-	if detail.Default.Target == nil {
-		if !repo.OverviewLatestCheckKnown {
-			repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet"
-		}
-		return repo
-	}
-	repo.OverviewLatestCheck = run{}
-	repo.OverviewLatestCheckKnown = true
-	repo.OverviewLatestCheckFetchedAt = now
-	repo.OverviewLatestCheckError = ""
-	suites = detail.Default.Target.CheckSuites.Nodes
-	totalSuites = detail.Default.Target.CheckSuites.Total
-	headRuns := make([]run, 0, len(suites))
-	for _, suite := range suites {
-		if suite.WorkflowRun == nil {
-			continue
-		}
-		item := overviewSuiteRun(suite)
-		headRuns = append(headRuns, item)
-		if len(headRuns) == 1 || runUpdatedAt(item).After(runUpdatedAt(repo.OverviewLatestCheck)) {
-			repo.OverviewLatestCheck = item
-		}
-	}
-
-	// CI run counts are derived from the bounded GraphQL branch/check-suite snapshot.
-	// The snapshot is explicitly marked partial when any nested connection is truncated.
-	if totalSuites > len(suites) {
-		errText := fmt.Sprintf("default-branch HEAD has more than %d check suites; latest check unavailable", overviewChecksPerRepository)
-		repo.OverviewLatestCheckKnown = false
-		repo.OverviewLatestCheckError = errText
-	}
+	repo.Default = detail.Default.Name
+	if !repo.OverviewLatestCheckKnown { repo.OverviewLatestCheckError = "default-branch CI has not been sampled yet" }
 	return repo
 }
-
 
 func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.Time) repository {
 	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = running, true
