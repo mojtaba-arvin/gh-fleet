@@ -94,6 +94,8 @@ func overviewRunListPayload(status string) string {
 		return `{"total_count":1,"workflow_runs":[{"id":123}]}`
 	case "queued":
 		return `{"total_count":1,"workflow_runs":[{"id":124}]}`
+	case "waiting":
+		return `{"total_count":1,"workflow_runs":[{"id":125}]}`
 	default:
 		return `{"total_count":0,"workflow_runs":[]}`
 	}
@@ -103,13 +105,16 @@ func overviewJobsPayload(runID string) string {
 	if runID == "123" {
 		return `{"total_count":3,"jobs":[{"status":"in_progress"},{"status":"queued"},{"status":"completed"}]}`
 	}
-	return `{"total_count":3,"jobs":[{"status":"in_progress"},{"status":"queued"},{"status":"queued"}]}`
+	if runID == "124" {
+		return `{"total_count":3,"jobs":[{"status":"in_progress"},{"status":"queued"},{"status":"queued"}]}`
+	}
+	return `{"total_count":1,"jobs":[{"status":"waiting"}]}`
 }
 
 func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
 	var discoveryRequests, runListRequests, jobRequests atomic.Int32
-	statusRequests := map[string]*atomic.Int32{"in_progress": new(atomic.Int32), "queued": new(atomic.Int32)}
+	statusRequests := map[string]*atomic.Int32{"in_progress": new(atomic.Int32), "queued": new(atomic.Int32), "waiting": new(atomic.Int32)}
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost && req.URL.String() == graphQLURL {
 			discoveryRequests.Add(1)
@@ -157,8 +162,8 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 	if err != nil {
 		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
-	if discoveryRequests.Load() != 1 || runListRequests.Load() != 24 || jobRequests.Load() != 24 {
-		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,24,24", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
+	if discoveryRequests.Load() != 1 || runListRequests.Load() != 36 || jobRequests.Load() != 36 {
+		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,36,36", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
 	}
 	if len(repos) != 12 {
 		t.Fatalf("repositories=%d, want 12", len(repos))
@@ -170,8 +175,8 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		if repo.OverviewPending {
 			t.Fatalf("repo %s remained pending", repo.FullName)
 		}
-		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 2 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 3 {
-			t.Fatalf("repo %s exact job counts=%d/%d; want 2/3", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
+		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 2 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 4 {
+			t.Fatalf("repo %s exact job counts=%d/%d; want 2/4", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
 		}
 		if repo.CIRunsTruncated || repo.ActionsCountVersion != overviewActionsCountVersion {
 			t.Fatalf("repo %s should have an exact job-count snapshot: %+v", repo.FullName, repo)
@@ -221,12 +226,12 @@ func TestOverviewExactJobCountsAreIndependentOfBranchAndCommitSamples(t *testing
 		t.Fatal(err)
 	}
 	got := repos[0]
-	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 3 || got.CIRunsTruncated {
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 4 || got.CIRunsTruncated {
 		t.Fatalf("job counts should be exact, not sampled workflow-run counts: %+v", got)
 	}
 	running, queued, _, _, _, _ := overviewRowMetrics(&got, time.Now(), 0, false)
-	if running != "2" || queued != "3" {
-		t.Fatalf("row labels=%s/%s; want exact 2/3 jobs", running, queued)
+	if running != "2" || queued != "4" {
+		t.Fatalf("row labels=%s/%s; want exact 2/4 jobs", running, queued)
 	}
 	if got.ActionsCountVersion != overviewActionsCountVersion {
 		t.Fatalf("count method version=%d, want %d", got.ActionsCountVersion, overviewActionsCountVersion)
@@ -264,8 +269,8 @@ func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 	if !ok || batch.err != nil || len(batch.repos) != 1 || batch.repos[0].OverviewPending {
 		t.Fatalf("batch message = %#v; want one completed repository", batch)
 	}
-	if batch.repos[0].RunningWorkflowCount != 2 || batch.repos[0].QueuedWorkflowCount != 3 {
-		t.Fatalf("streamed exact job counts=%d/%d; want 2/3", batch.repos[0].RunningWorkflowCount, batch.repos[0].QueuedWorkflowCount)
+	if batch.repos[0].RunningWorkflowCount != 2 || batch.repos[0].QueuedWorkflowCount != 4 {
+		t.Fatalf("streamed exact job counts=%d/%d; want 2/4", batch.repos[0].RunningWorkflowCount, batch.repos[0].QueuedWorkflowCount)
 	}
 }
 func TestOverviewBatchSizeEnvironmentIsBounded(t *testing.T) {
