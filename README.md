@@ -57,7 +57,7 @@ The terminal color palette, private-repository distinction, selected-row styling
 - One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, and workflow-file presence.
 - Repositories without workflow files are resolved to exact zero without Actions requests.
 - For each CI-enabled repository, the monitor lists workflow runs in `in_progress` and `queued` states (100 per page), then lists jobs for each returned run using `filter=latest` and 100 jobs per page.
-- Only job records with status `in_progress` or `queued` contribute to the two displayed counts. A workflow run is never counted as a job.
+- Only job records with status `in_progress` contribute to Running; `queued` and `waiting` contribute to Queued to the two displayed counts. A workflow run is never counted as a job.
 - Four workers share one HTTP client, with at most four concurrent requests and at least 100 ms between request starts.
 - A refresh can probe up to 50 repositories. Active repositories are rechecked every three minutes; recent activity uses longer adaptive intervals, and dormant repositories are checked weekly.
 - The previous sampled-count cache is automatically migrated: repositories with an older count-method version are eligible for a fresh exact job probe.
