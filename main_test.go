@@ -1055,7 +1055,7 @@ func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 	}
 	m := model{width: 120, height: 24, repos: []repository{repo}}
 	view := m.overviewView()
-	for _, want := range []string{"REPOSITORY", "LAST PUSH", "RUN", "QUEUED", "acme/payments", "2", "3"} {
+	for _, want := range []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "acme/payments", "2", "3"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("repository monitor missing %q: %s", want, view)
 		}
