@@ -2,10 +2,12 @@
 
 ## Project invariants
 
-- Preserve the GraphQL-only runtime API contract. Routine GitHub API traffic must use lightweight POST GraphQL queries and conditional GraphQL follow-ups; do not add REST polling or REST fallbacks.
-- Preserve adaptive request budgeting, activity-aware enrichment, and cached values when upstream requests fail. Do not turn partial/truncated GraphQL data into exact totals.
+- Keep the runtime API surface narrow: GraphQL POST is allowed only at the exact `https://api.github.com/graphql` endpoint for repository discovery. Actions counts may use GET only at `/repos/{owner}/{repo}/actions/runs`, with one allowlisted status (`in_progress`, `queued`, `pending`, `waiting`, or `requested`) and `per_page=1`. Reject every other REST path, host, method, or query parameter.
+- Running and queued values must come from the Actions endpoint's `total_count`; never infer exact counts from sampled CheckSuites, branch refs, or recent commits. Queued is the sum of queued, pending, waiting, and requested workflow-run states. These are workflow-run counts, not individual job counts.
+- Preserve adaptive request budgeting, activity-aware refresh, shared rate-limit controls, and cached values when upstream requests fail. Apply a repository's two displayed counts atomically; one failed status query must not replace either value with a partial count or zero.
+- Cached counts from the previous CheckSuite sampler must be migrated by forcing a v2 exact-count probe. Never silently treat a stale sampled cache as exact.
 - Before changing GitHub API behavior, read `README.md` and `docs/API_BUDGET_AND_ADAPTIVE_REFRESH.md`, then update the relevant tests and documentation.
-- Use the repository's existing Go conventions and CI checks. Do not introduce credentials or token storage; authentication remains delegated to `gh`.
+- Authentication remains delegated to `gh auth token`; do not store credentials or introduce a GitHub App private key/token flow without explicit product need.
 
 ## Gateway installation
 
