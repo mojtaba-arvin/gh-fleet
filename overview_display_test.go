@@ -10,7 +10,7 @@ func TestVisibleReposShowsOnlyLastSevenDays(t *testing.T) {
 	m := model{repos: []repository{
 		{FullName: "acme/recent", Name: "recent", PushedAt: now.Add(-6 * 24 * time.Hour).UTC().Format(time.RFC3339)},
 		{FullName: "acme/boundary", Name: "boundary", PushedAt: now.Add(-7*24*time.Hour + time.Minute).UTC().Format(time.RFC3339)},
-		{FullName: "acme/old", Name: "old", PushedAt:            now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339)},
+		{FullName: "acme/old", Name: "old", PushedAt: now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339)},
 		{FullName: "acme/unknown", Name: "unknown"},
 	}}
 	got := m.visibleRepos()
@@ -29,7 +29,7 @@ func TestOverviewActionsSkipsRepositoriesOlderThanSevenDays(t *testing.T) {
 	repo := repository{
 		FullName: "acme/old", CIKnown: true, HasCI: true, WorkflowCount: 1,
 		ActionsCountVersion: 1,
-		PushedAt: now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339),
+		PushedAt:            now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339),
 	}
 	if shouldRefreshOverviewActions(repo, now) {
 		t.Fatal("repository older than seven days must not trigger Actions API requests")
