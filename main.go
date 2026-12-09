@@ -2537,7 +2537,7 @@ func (m *model) refreshActiveTab(_ bool) []tea.Cmd {
 	m.focus = 0
 	m.busyRepos = true
 	m.lastErr = "Refreshing repositories…"
-	m.api.resetOverviewActionsBudget(overviewActionsBudget)
+	m.api.resetOverviewActionsBudget(10)
 	return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 }
 func (m *model) clearCacheAndRefresh() []tea.Cmd {
