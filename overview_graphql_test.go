@@ -594,6 +594,7 @@ func TestLegacySampledActionsCacheForcesExactJobRefresh(t *testing.T) {
 		ActionsCountVersion:    3,
 		ActionsLastProbeAt:     now.Add(-time.Minute),
 		ActionsLastProbePushAt: now.UTC().Format(time.RFC3339),
+		PushedAt:               now.UTC().Format(time.RFC3339),
 		RunningWorkflowCount:   0, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
 		CIRunsTruncated: true,
