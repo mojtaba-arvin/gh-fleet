@@ -4461,7 +4461,7 @@ func (m model) renderHeader(w int) string {
 	}
 	indicator := goodStyle.Render("●")
 	if m.busyRepos && m.animationEnabled {
-		indicator = activeStyle.Render(overviewSpinner(m.spinnerFrame))
+		indicator = activeStyle.Render(overviewSpinner(m.animationFrame))
 	}
 	status := goodStyle.Render(indicator + " " + state)
 	if m.lastErr != "" {
