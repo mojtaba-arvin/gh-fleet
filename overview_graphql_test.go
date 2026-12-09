@@ -632,7 +632,7 @@ func TestCommitHistoryUsesOneBoundedGraphQLRequest(t *testing.T) {
 func TestOverviewDiscoveryClearsLegacyActionsRESTErrors(t *testing.T) {
 	checkedAt := time.Now().Add(-3 * time.Minute)
 	previous := repository{
-		FullName: "acme/api",
+		FullName:             "acme/api",
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: checkedAt, RunningWorkflowError: "HTTP 403: Actions access denied",
 		QueuedWorkflowCount: 1, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: checkedAt, QueuedWorkflowError: "HTTP 403: Actions access denied",
 	}
