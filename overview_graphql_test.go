@@ -101,11 +101,28 @@ func overviewRESTCountPayload(status string) string {
 	}
 }
 
+func overviewRunListPayload(status string) string {
+	switch status {
+	case "in_progress":
+		return `{"total_count":1,"workflow_runs":[{"id":123}]}`
+	case "queued":
+		return `{"total_count":1,"workflow_runs":[{"id":124}]}`
+	default:
+		return `{"total_count":0,"workflow_runs":[]}`
+	}
+}
+
+func overviewJobsPayload(runID string) string {
+	if runID == "123" {
+		return `{"total_count":3,"jobs":[{"status":"in_progress"},{"status":"queued"},{"status":"completed"}]}`
+	}
+	return `{"total_count":3,"jobs":[{"status":"in_progress"},{"status":"queued"},{"status":"queued"}]}`
+}
+
 func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
-	var discoveryRequests, restRequests atomic.Int32
-	statusRequests := map[string]*atomic.Int32{}
-	for _, status := range overviewWorkflowRunStatuses { statusRequests[status] = &atomic.Int32{} }
+	var discoveryRequests, runListRequests, jobRequests atomic.Int32
+	statusRequests := map[string]*atomic.Int32{"in_progress": new(atomic.Int32), "queued": new(atomic.Int32)}
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost && req.URL.String() == graphQLURL {
 			discoveryRequests.Add(1)
@@ -122,30 +139,44 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
 		if req.Method != http.MethodGet { t.Fatalf("unexpected request: %s %s", req.Method, req.URL) }
-		restRequests.Add(1)
-		status := req.URL.Query().Get("status")
-		counter, ok := statusRequests[status]
-		if !ok || req.URL.Query().Get("per_page") != "1" { t.Fatalf("unexpected Actions count query: %s", req.URL) }
-		counter.Add(1)
-		return overviewResponse(req, http.StatusOK, overviewRESTCountPayload(status), nil), nil
+		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+		if len(parts) == 5 && parts[3] == "actions" && parts[4] == "runs" {
+			runListRequests.Add(1)
+			status := req.URL.Query().Get("status")
+			counter, ok := statusRequests[status]
+			if !ok || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
+				t.Fatalf("unexpected workflow-run query: %s", req.URL)
+			}
+			counter.Add(1)
+			return overviewResponse(req, http.StatusOK, overviewRunListPayload(status), nil), nil
+		}
+		if len(parts) == 7 && parts[6] == "jobs" {
+			jobRequests.Add(1)
+			if req.URL.Query().Get("filter") != "latest" || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
+				t.Fatalf("unexpected workflow-job query: %s", req.URL)
+			}
+			return overviewResponse(req, http.StatusOK, overviewJobsPayload(parts[5]), nil), nil
+		}
+		t.Fatalf("unexpected Actions endpoint: %s", req.URL)
+		return nil, fmt.Errorf("unexpected request")
 	})
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
 	if err != nil { t.Fatalf("fetchOverviewRepositories: %v", err) }
-	if discoveryRequests.Load() != 1 || restRequests.Load() != 12*len(overviewWorkflowRunStatuses) {
-		t.Fatalf("requests: discovery=%d REST=%d; want 1 and %d", discoveryRequests.Load(), restRequests.Load(), 12*len(overviewWorkflowRunStatuses))
+	if discoveryRequests.Load() != 1 || runListRequests.Load() != 24 || jobRequests.Load() != 24 {
+		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,24,24", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
 	}
 	if len(repos) != 12 { t.Fatalf("repositories=%d, want 12", len(repos)) }
 	for i, repo := range repos {
 		if repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 0 { t.Fatalf("repo %s retained out-of-scope metadata: %+v", repo.FullName, repo) }
 		if repo.OverviewPending { t.Fatalf("repo %s remained pending", repo.FullName) }
-		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 2 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 4 {
-			t.Fatalf("repo %s exact counts=%d/%d; want 2/4", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
+		if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 2 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 3 {
+			t.Fatalf("repo %s exact job counts=%d/%d; want 2/3", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
 		}
-		if repo.CIRunsTruncated || repo.ActionsCountVersion != 2 { t.Fatalf("repo %s should have an exact v2 count snapshot: %+v", repo.FullName, repo) }
+		if repo.CIRunsTruncated || repo.ActionsCountVersion != overviewActionsCountVersion { t.Fatalf("repo %s should have an exact job-count snapshot: %+v", repo.FullName, repo) }
 		if i > 0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) { t.Fatal("repositories are not sorted by most recent push") }
 	}
-	for _, status := range overviewWorkflowRunStatuses {
-		if statusRequests[status].Load() != 12 { t.Fatalf("status %s queried %d times, want 12", status, statusRequests[status].Load()) }
+	for status, count := range statusRequests {
+		if count.Load() != 12 { t.Fatalf("status %s queried %d times, want 12", status, count.Load()) }
 	}
 }
 func TestRepositoryCISnapshotQueryUsesBoundedCheckSuiteFields(t *testing.T) {
@@ -167,20 +198,22 @@ func TestRepositoryCISnapshotQueryUsesBoundedCheckSuiteFields(t *testing.T) {
 		t.Fatal("CI snapshot builder accepted more than ten repositories")
 	}
 }
-func TestOverviewExactRESTCountsAreIndependentOfBranchAndCommitSamples(t *testing.T) {
+func TestOverviewExactJobCountsAreIndependentOfBranchAndCommitSamples(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost { return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil }
-		return overviewResponse(req, http.StatusOK, overviewRESTCountPayload(req.URL.Query().Get("status")), nil), nil
+		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+		if len(parts) == 5 { return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil }
+		return overviewResponse(req, http.StatusOK, overviewJobsPayload(parts[5]), nil), nil
 	})
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
 	if err != nil { t.Fatal(err) }
 	got := repos[0]
-	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 4 || got.CIRunsTruncated {
-		t.Fatalf("counts should be exact, not sampled lower bounds: %+v", got)
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 3 || got.CIRunsTruncated {
+		t.Fatalf("job counts should be exact, not sampled workflow-run counts: %+v", got)
 	}
 	running, queued, _, _, _, _ := overviewRowMetrics(&got, time.Now(), 0, false)
-	if running != "2" || queued != "4" { t.Fatalf("row labels=%s/%s; want exact 2/4", running, queued) }
-	if got.ActionsCountVersion != 2 { t.Fatalf("count method version=%d, want 2", got.ActionsCountVersion) }
+	if running != "2" || queued != "3" { t.Fatalf("row labels=%s/%s; want exact 2/3 jobs", running, queued) }
+	if got.ActionsCountVersion != overviewActionsCountVersion { t.Fatalf("count method version=%d, want %d", got.ActionsCountVersion, overviewActionsCountVersion) }
 	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 { t.Fatalf("out-of-scope repository metadata was fetched: %+v", got) }
 }
 func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
@@ -195,7 +228,9 @@ func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
 func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost { return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil }
-		return overviewResponse(req, http.StatusOK, overviewRESTCountPayload(req.URL.Query().Get("status")), nil), nil
+		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+		if len(parts) == 5 { return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil }
+		return overviewResponse(req, http.StatusOK, overviewJobsPayload(parts[5]), nil), nil
 	})
 	discovery, ok := fetchOverviewCmd(client, "tester", nil)().(overviewMsg)
 	if !ok || discovery.err != nil || len(discovery.repos) != 1 || !discovery.repos[0].OverviewPending {
@@ -205,8 +240,8 @@ func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 	if !ok || batch.err != nil || len(batch.repos) != 1 || batch.repos[0].OverviewPending {
 		t.Fatalf("batch message = %#v; want one completed repository", batch)
 	}
-	if batch.repos[0].RunningWorkflowCount != 2 || batch.repos[0].QueuedWorkflowCount != 4 {
-		t.Fatalf("streamed exact counts=%d/%d; want 2/4", batch.repos[0].RunningWorkflowCount, batch.repos[0].QueuedWorkflowCount)
+	if batch.repos[0].RunningWorkflowCount != 2 || batch.repos[0].QueuedWorkflowCount != 3 {
+		t.Fatalf("streamed exact job counts=%d/%d; want 2/3", batch.repos[0].RunningWorkflowCount, batch.repos[0].QueuedWorkflowCount)
 	}
 }
 func TestOverviewBatchSizeEnvironmentIsBounded(t *testing.T) {
@@ -336,18 +371,19 @@ func TestPendingOverviewRowsUseStaticOrAnimatedPlaceholdersAsConfigured(t *testi
 	}
 }
 
-func TestOverviewRESTCountFailurePreservesLastSuccessfulSnapshot(t *testing.T) {
+func TestOverviewJobCountFailurePreservesLastSuccessfulSnapshot(t *testing.T) {
 	var requested atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		requested.Add(1)
-		if req.URL.Query().Get("status") == "pending" {
-			return overviewResponse(req, http.StatusForbidden, `{"message":"Resource not accessible by integration"}`, nil), nil
+		parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
+		if len(parts) == 5 {
+			return overviewResponse(req, http.StatusOK, overviewRunListPayload(req.URL.Query().Get("status")), nil), nil
 		}
-		return overviewResponse(req, http.StatusOK, overviewRESTCountPayload(req.URL.Query().Get("status")), nil), nil
+		return overviewResponse(req, http.StatusForbidden, `{"message":"Resource not accessible by integration"}`, nil), nil
 	})
 	client.resetOverviewActionsBudget(1)
 	previous := []repository{{
-		FullName: "acme/api", CIKnown: true, HasCI: true, ActionsCountVersion: 2,
+		FullName: "acme/api", CIKnown: true, HasCI: true, ActionsCountVersion: overviewActionsCountVersion,
 		PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339),
 		ActionsLastProbeAt: time.Now().Add(-10*time.Minute),
 		RunningWorkflowCount: 7, RunningWorkflowCountKnown: true,
@@ -355,7 +391,7 @@ func TestOverviewRESTCountFailurePreservesLastSuccessfulSnapshot(t *testing.T) {
 	}}
 	updated, err := client.fetchOverviewBatch(context.Background(), previous)
 	if err == nil { t.Fatal("permission failure should be reported") }
-	if requested.Load() != 2 { t.Fatalf("requests=%d, want running and pending only", requested.Load()) }
+	if requested.Load() != 3 { t.Fatalf("requests=%d, want two run lists and one jobs query", requested.Load()) }
 	if len(updated) != 1 || updated[0].RunningWorkflowCount != 7 || updated[0].QueuedWorkflowCount != 2 ||
 		!updated[0].RunningWorkflowCountKnown || !updated[0].QueuedWorkflowCountKnown {
 		t.Fatalf("last successful counts were not preserved atomically: %+v", updated)
@@ -390,7 +426,7 @@ func TestDormantRepositorySkipsCheckSuiteAndActionsPolling(t *testing.T) {
 	oldRun := run{ID: 8, Status: "completed", Conclusion: "success", UpdatedAt: "2026-10-02T10:00:00Z"}
 	previous := []repository{{
 		FullName: "acme/api", NodeID: "node-api", Name: "api", CIKnown: true, HasCI: true, WorkflowCount: 1,
-		PushedAt: oldPush, ActionsLastProbeAt: lastProbe, ActionsLastProbePushAt: oldPush, ActionsCountVersion: 2,
+		PushedAt: oldPush, ActionsLastProbeAt: lastProbe, ActionsLastProbePushAt: oldPush, ActionsCountVersion: overviewActionsCountVersion,
 		RunningWorkflowCount: 0, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
 		OverviewLatestCheck: oldRun, OverviewLatestCheckKnown: true,
@@ -465,7 +501,7 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 	now := time.Now()
 	oldPush := now.Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	base := repository{
-		CIKnown: true, HasCI: true, WorkflowCount: 1, ActionsCountVersion: 2, PushedAt: oldPush,
+		CIKnown: true, HasCI: true, WorkflowCount: 1, ActionsCountVersion: overviewActionsCountVersion, PushedAt: oldPush,
 		ActionsLastProbeAt: now.Add(-time.Hour), ActionsLastProbePushAt: oldPush,
 		OverviewLatestCheck: run{Status: "completed", UpdatedAt: now.Add(-20 * 24 * time.Hour).UTC().Format(time.RFC3339)},
 	}
@@ -618,22 +654,27 @@ func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing
 	}
 }
 
-func TestAPIClientAllowsOnlyScopedActionsRunCountRESTRequests(t *testing.T) {
+func TestAPIClientAllowsOnlyScopedActionsMonitoringRESTRequests(t *testing.T) {
 	client := &apiClient{}
 	for _, rawURL := range []string{
 		"https://api.github.com/repos/acme/api",
-		"http://api.github.com/repos/acme/api/actions/runs?status=in_progress&per_page=1",
-		"https://api.github.com/repos/acme/api/actions/runs?status=completed&per_page=1",
+		"http://api.github.com/repos/acme/api/actions/runs?status=in_progress&per_page=100&page=1",
+		"https://api.github.com/repos/acme/api/actions/runs?status=completed&per_page=100&page=1",
+		"https://api.github.com/repos/acme/api/actions/runs?status=in_progress&per_page=1&page=1",
 		"https://api.github.com/repos/acme/api/actions/runs?status=in_progress&per_page=100",
-		"https://api.github.com/repos/acme/api/actions/runs?status=in_progress&per_page=1&branch=main",
-		"https://github.com/api/v3/repos/acme/api/actions/runs?status=in_progress&per_page=1",
+		"https://api.github.com/repos/acme/api/actions/runs/0/jobs?filter=latest&per_page=100&page=1",
+		"https://api.github.com/repos/acme/api/actions/runs/123/jobs?filter=all&per_page=100&page=1",
+		"https://api.github.com/repos/acme/api/actions/runs/123/jobs?filter=latest&per_page=100",
+		"https://api.github.com/repos/acme/api/actions/runs/123/jobs?filter=latest&per_page=100&page=1&extra=1",
+		"https://api.github.com:443/repos/acme/api/actions/runs?status=in_progress&per_page=100&page=1",
+		"https://github.com/api/v3/repos/acme/api/actions/runs?status=in_progress&per_page=100&page=1",
 	} {
 		if _, err := client.request(context.Background(), http.MethodGet, rawURL, nil, ""); err == nil {
 			t.Fatalf("unsupported GitHub endpoint %q was accepted", rawURL)
 		}
 	}
 	for _, method := range []string{http.MethodPost, http.MethodDelete} {
-		if _, err := client.request(context.Background(), method, "https://api.github.com/repos/acme/api/actions/runs?status=in_progress&per_page=1", nil, ""); err == nil {
+		if _, err := client.request(context.Background(), method, "https://api.github.com/repos/acme/api/actions/runs?status=in_progress&per_page=100&page=1", nil, ""); err == nil {
 			t.Fatalf("REST method %s was accepted", method)
 		}
 	}
