@@ -39,8 +39,8 @@ go build -o gh-fleet .
 
 | Key | Action |
 | --- | --- |
-| `↑` / `↓`, `j` / `k` | Select a repository |
-| `Home` / `End` | First / last repository |
+| `↑` / `↓`, `←` / `→`, `j` / `k`, `Tab` / `Shift+Tab` | Select previous / next repository |
+| `1` / `2` / `3` / `4` | Jump to one of the first four repositories |\n| `Home` / `End` | First / last repository |
 | `Enter`, `l`, `o` | Open the selected repository on GitHub |
 | `Space` | Refresh the repository and Actions snapshot |
 | `/` | Filter repositories |
