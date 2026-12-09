@@ -691,3 +691,13 @@ func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing
 		t.Fatalf("failed alias did not preserve its cached values: %+v", updated[1])
 	}
 }
+
+func TestAPIClientRejectsGitHubRESTRequests(t *testing.T) {
+	client := &apiClient{}
+	if _, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/api", nil, ""); err == nil || !strings.Contains(err.Error(), "REST API requests are disabled") {
+		t.Fatalf("REST request error = %v, want explicit GraphQL-only rejection", err)
+	}
+	if _, err := client.request(context.Background(), http.MethodGet, graphQLURL, nil, ""); err == nil || !strings.Contains(err.Error(), "GraphQL requests must use POST") {
+		t.Fatalf("GraphQL GET error = %v, want POST-only rejection", err)
+	}
+}
