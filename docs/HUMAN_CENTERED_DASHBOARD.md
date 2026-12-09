@@ -17,7 +17,7 @@ The table contains exactly four columns:
 | Repository | Repository discovery |
 | Push age | Repository `pushedAt` |
 | Running | Exact count of job records with status `in_progress` |
-| Queued | Exact count of job records with status `queued` |
+| Queued | Exact count of job records with status `queued` or `waiting` |
 
 Counts are individual jobs from the latest attempt of active/queued workflow runs, not workflow-run counts. The monitor enumerates all matching workflow runs and paginates their job lists. It never infers job counts from sampled CheckSuites, branch refs, or recent commits.
 
@@ -33,7 +33,7 @@ Counts are individual jobs from the latest attempt of active/queued workflow run
 ## Refresh and resource policy
 
 - Repository discovery is one GraphQL page per up to 50 repositories.
-- Each CI-enabled repository lists workflow runs in `in_progress` and `queued` states, then lists the latest-attempt jobs for every returned run.
+- Each CI-enabled repository lists workflow runs in `in_progress`, `queued`, and `waiting` states, then lists the latest-attempt jobs for every returned run.
 - Job lists use pages of 100 and are fully paginated.
 - Up to 50 repositories can be admitted per refresh.
 - Four workers share a four-request global concurrency limit and a 100 ms request-start interval.
