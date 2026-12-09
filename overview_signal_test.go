@@ -151,7 +151,7 @@ func TestRequestDoesNotRetryTransientGatewayFailuresAndOpensCircuitBreaker(t *te
 		})},
 		etags: map[string]string{},
 	}
-	resp, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/demo", nil, "")
+	resp, err := client.request(context.Background(), http.MethodGet, "https://example.test/repos/acme/demo", nil, "")
 	if err != nil {
 		t.Fatalf("first request should return the upstream response: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestRequestDoesNotRetryTransientGatewayFailuresAndOpensCircuitBreaker(t *te
 	if resp.StatusCode != http.StatusBadGateway || attempts.Load() != 1 {
 		t.Fatalf("first request status=%d attempts=%d; want 502 and exactly one attempt", resp.StatusCode, attempts.Load())
 	}
-	_, err = client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/demo", nil, "")
+	_, err = client.request(context.Background(), http.MethodGet, "https://example.test/repos/acme/demo", nil, "")
 	if err == nil || !strings.Contains(err.Error(), "circuit breaker") {
 		t.Fatalf("second request error=%v; want circuit-breaker pause", err)
 	}
