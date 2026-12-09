@@ -2264,40 +2264,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = 0
 			m.filtering = true
 			m.filter = ""
-		case "o":
-			switch m.focus {
-			case 0:
-				if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
-					_ = openURL(repo.URL)
-				}
-			case 1:
-				if r := m.selectedRepo(); r != nil {
-					if m.detail && m.prCursor >= 0 && m.prCursor < len(r.PullRequests) {
-						_ = openURL(r.PullRequests[m.prCursor].URL)
-					} else {
-						_ = openURL(r.URL)
-					}
-				}
-			case 2:
-				if r := m.selectedRun(); r != nil {
-					_ = openURL(r.item.URL)
-				}
-			case 3:
-				if item := m.selectedInFlight(); item != nil {
-					_ = openURL(item.URL)
-				}
-			}
-		case "l":
-			if m.focus == 2 {
-				if r := m.selectedRun(); r != nil {
-					m.openRunDetails(r.repo, r.item)
-				}
-			}
-			if m.focus == 3 {
-				if item := m.selectedInFlight(); item != nil && item.RunID != 0 {
-					m.openRunDetails(item.Repo, run{ID: item.RunID, CheckSuiteNodeID: item.CheckSuiteNodeID, URL: item.URL})
-				}
-			}
 		case "up", "k":
 			m.move(-1)
 		case "down", "j":
