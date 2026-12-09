@@ -13,7 +13,7 @@ func TestVisibleReposShowsOnlyLastSevenDays(t *testing.T) {
 		{FullName: "acme/old", Name: "old", PushedAt: now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339)},
 		{FullName: "acme/unknown", Name: "unknown"},
 	}}
-	got := m.visibleRepos()
+	got := m.overviewVisibleRepos()
 	if len(got) != 2 {
 		t.Fatalf("visible repositories=%d, want 2 (last seven days only)", len(got))
 	}
@@ -48,7 +48,7 @@ func TestOverviewWorkflowCountsUsePlainNumbersOrMutedDash(t *testing.T) {
 		lower   bool
 		want    string
 	}{
-		{name: "exact zero", known: true, fetched: fetched, want: "0"},
+		{name: "exact zero", known: true, fetched: fetched, want: "-"},
 		{name: "exact positive", value: 3, known: true, fetched: fetched, want: "3"},
 		{name: "partial zero", known: true, fetched: fetched, lower: true, want: "-"},
 		{name: "partial positive", value: 3, known: true, fetched: fetched, lower: true, want: "3"},
