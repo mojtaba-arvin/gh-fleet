@@ -390,7 +390,7 @@ func TestDormantRepositorySkipsCheckSuiteAndActionsPolling(t *testing.T) {
 	oldRun := run{ID: 8, Status: "completed", Conclusion: "success", UpdatedAt: "2026-10-02T10:00:00Z"}
 	previous := []repository{{
 		FullName: "acme/api", NodeID: "node-api", Name: "api", CIKnown: true, HasCI: true, WorkflowCount: 1,
-		PushedAt: oldPush, ActionsLastProbeAt: lastProbe, ActionsLastProbePushAt: oldPush,
+		PushedAt: oldPush, ActionsLastProbeAt: lastProbe, ActionsLastProbePushAt: oldPush, ActionsCountVersion: 2,
 		RunningWorkflowCount: 0, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
 		OverviewLatestCheck: oldRun, OverviewLatestCheckKnown: true,
@@ -465,7 +465,7 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 	now := time.Now()
 	oldPush := now.Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	base := repository{
-		CIKnown: true, HasCI: true, WorkflowCount: 1, PushedAt: oldPush,
+		CIKnown: true, HasCI: true, WorkflowCount: 1, ActionsCountVersion: 2, PushedAt: oldPush,
 		ActionsLastProbeAt: now.Add(-time.Hour), ActionsLastProbePushAt: oldPush,
 		OverviewLatestCheck: run{Status: "completed", UpdatedAt: now.Add(-20 * 24 * time.Hour).UTC().Format(time.RFC3339)},
 	}
@@ -492,13 +492,13 @@ func TestAdaptiveActionsPollingIntervals(t *testing.T) {
 	active := base
 	active.RunningWorkflowCountKnown = true
 	active.RunningWorkflowCount = 1
-	active.ActionsLastProbeAt = now.Add(-30 * time.Second)
+	active.ActionsLastProbeAt = now.Add(-2 * time.Minute)
 	if shouldRefreshOverviewActions(active, now) {
-		t.Fatal("active workflow was polled more than once per minute")
+		t.Fatal("active workflow was polled before the three-minute interval")
 	}
-	active.ActionsLastProbeAt = now.Add(-61 * time.Second)
+	active.ActionsLastProbeAt = now.Add(-4 * time.Minute)
 	if !shouldRefreshOverviewActions(active, now) {
-		t.Fatal("active workflow was not polled after one minute")
+		t.Fatal("active workflow was not polled after three minutes")
 	}
 
 	changed := base
