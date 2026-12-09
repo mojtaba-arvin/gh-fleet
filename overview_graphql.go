@@ -474,7 +474,9 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 	for start := 0; start < len(repos); start += size {
 		end := min(start+size, len(repos))
 		batch, err := c.fetchOverviewBatch(ctx, repos[start:end])
-		copy(repos[start:end], batch)
+		if len(batch) > 0 {
+			copy(repos[start:end], batch)
+		}
 		if err != nil {
 			return repos, fmt.Errorf("Overview batch %d-%d: %w", start+1, end, err)
 		}
