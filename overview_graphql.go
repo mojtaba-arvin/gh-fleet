@@ -324,7 +324,8 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 	return repo
 }
 
-const overviewActionsCountVersion = 3
+// Version 4 invalidates every cache written by the earlier sampled-count implementation.
+const overviewActionsCountVersion = 4
 
 type workflowRunRef struct {
 	ID int64 `json:"id"`
