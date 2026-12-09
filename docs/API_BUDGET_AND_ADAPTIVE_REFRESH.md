@@ -15,7 +15,7 @@ gh-fleet must remain useful during slow or partially unavailable GitHub APIs wit
 
 ### Actions eligibility
 
-Repositories without `.yml` or `.yaml` workflow files are resolved to zero running/queued workflows without an Actions request.
+Repositories without `.yml` or `.yaml` workflow files are resolved to zero running/queued workflows without a CI CheckSuite query.
 
 For repositories with workflows, the scheduler uses evidence and elapsed time rather than polling every repository on every refresh:
 
