@@ -422,8 +422,8 @@ func TestOverviewJobCountFailurePreservesLastSuccessfulSnapshot(t *testing.T) {
 	if err == nil {
 		t.Fatal("permission failure should be reported")
 	}
-	if requested.Load() != 3 {
-		t.Fatalf("requests=%d, want two run lists and one jobs query", requested.Load())
+	if requested.Load() != 4 {
+		t.Fatalf("requests=%d, want three run lists and one jobs query", requested.Load())
 	}
 	if len(updated) != 1 || updated[0].RunningWorkflowCount != 7 || updated[0].QueuedWorkflowCount != 2 ||
 		!updated[0].RunningWorkflowCountKnown || !updated[0].QueuedWorkflowCountKnown {
