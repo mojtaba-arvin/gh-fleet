@@ -67,170 +67,99 @@ func overviewBatchPayloadWithoutChecks(aliasCount, firstIndex int) string {
 	return data.String()
 }
 
+func overviewCISnapshotPayload(aliasCount, firstIndex int, truncated bool) string {
+	var data strings.Builder
+	data.WriteString(`{"data":{`)
+	for i := 0; i < aliasCount; i++ {
+		if i > 0 { data.WriteByte(',') }
+		now := time.Now().UTC().Format(time.RFC3339)
+		total := 2
+		if truncated { total = 21 }
+		fmt.Fprintf(&data, `"r%d":{"nameWithOwner":"acme/r%03d","defaultBranchRef":{"name":"main","target":{"checkSuites":{"totalCount":%d,"nodes":[
+			{"status":"IN_PROGRESS","createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/actions/runs/%d","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":%d,"runNumber":1,"event":"push","url":"https://github.com/acme/actions/runs/%d","createdAt":%q,"updatedAt":%q,"displayTitle":"build"}},
+			{"status":"QUEUED","createdAt":%q,"updatedAt":%q,"url":"https://github.com/acme/actions/runs/%d","app":{"name":"GitHub Actions","slug":"github-actions"},"creator":{"login":"ci-bot"},"workflowRun":{"databaseId":%d,"runNumber":2,"event":"push","url":"https://github.com/acme/actions/runs/%d","createdAt":%q,"updatedAt":%q,"displayTitle":"queued build"}}
+		]}}},"refs":{"nodes":[],"pageInfo":{"hasNextPage":false}}}`, i, firstIndex+i, total, now, now, firstIndex+i+100, firstIndex+i+100, firstIndex+i+100, now, now, now, now, firstIndex+i+200, firstIndex+i+200, firstIndex+i+200, now, now)
+	}
+	data.WriteString(`}}`)
+	return data.String()
+}
 func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
-	var discoveryRequests, enrichmentRequests, totalGraphQL atomic.Int32
+	var discoveryRequests, enrichmentRequests, ciRequests, totalGraphQL atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodGet {
-			status := req.URL.Query().Get("status")
-			if status != "in_progress" && status != "queued" {
-				t.Fatalf("unexpected Actions status query: %s", req.URL)
-			}
-			return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":1,"status":%q}]}`, status), nil), nil
-		}
-		if req.URL.String() != graphQLURL {
-			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
-		}
+		if req.Method != http.MethodPost || req.URL.String() != graphQLURL { t.Fatalf("unexpected request: %s %s", req.Method, req.URL) }
 		body, _ := io.ReadAll(req.Body)
 		query := string(body)
 		totalGraphQL.Add(1)
 		if strings.Contains(query, "repositories(first:50") {
 			discoveryRequests.Add(1)
 			for _, forbidden := range []string{"issues(", "pullRequests(", "refs(", "checkSuites", "history("} {
-				if strings.Contains(query, forbidden) {
-					t.Fatalf("discovery query is not lightweight; contains %q: %s", forbidden, query)
-				}
+				if strings.Contains(query, forbidden) { t.Fatalf("discovery query is not lightweight; contains %q: %s", forbidden, query) }
 			}
 			var nodes strings.Builder
 			for i := 0; i < 12; i++ {
-				if i > 0 {
-					nodes.WriteByte(',')
-				}
+				if i > 0 { nodes.WriteByte(',') }
 				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
+		if strings.Contains(query, "checkSuites") {
+			ciRequests.Add(1)
+			count := strings.Count(query, "node(id:")
+			if count < 1 || count > 10 { t.Fatalf("CI snapshot contains %d repositories; want 1..10", count) }
+			first := int(ciRequests.Load()-1)*5
+			return overviewResponse(req, http.StatusOK, overviewCISnapshotPayload(count, first, false), nil), nil
+		}
 		enrichmentRequests.Add(1)
-		if !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
-			t.Fatalf("enrichment query omitted repository metrics: %s", query)
-		}
-		if enrichmentRequests.Load() <= 2 && !strings.Contains(query, "checkSuites(first:5)") {
-			t.Fatalf("eligible repository batch omitted bounded CI sample: %s", query)
-		}
-		if enrichmentRequests.Load() > 2 && strings.Contains(query, "checkSuites") {
-			t.Fatalf("fleet Actions budget exhausted but query still requested CheckSuites: %s", query)
-		}
+		if !strings.Contains(query, "pullRequests(states:OPEN, first:1)") { t.Fatalf("metadata query omitted repository metrics: %s", query) }
+		if strings.Contains(query, "checkSuites") { t.Fatalf("metadata query unexpectedly loaded CI: %s", query) }
 		count := strings.Count(query, "node(id:")
-		if count < 1 || count > 5 {
-			t.Fatalf("batch contains %d repositories; want 1..5", count)
-		}
-		if enrichmentRequests.Load() > 2 {
-			return overviewResponse(req, http.StatusOK, overviewBatchPayloadWithoutChecks(count, 10), nil), nil
-		}
-		return overviewResponse(req, http.StatusOK, overviewBatchPayload(count, int(enrichmentRequests.Load()-1)*5, 15*time.Minute), nil), nil
+		if count < 1 || count > 5 { t.Fatalf("metadata batch contains %d repositories; want 1..5", count) }
+		return overviewResponse(req, http.StatusOK, overviewBatchPayloadWithoutChecks(count, int(enrichmentRequests.Load()-1)*5), nil), nil
 	})
-
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("fetchOverviewRepositories: %v", err)
+	if err != nil { t.Fatalf("fetchOverviewRepositories: %v", err) }
+	if discoveryRequests.Load()!=1 || enrichmentRequests.Load()!=3 || ciRequests.Load()!=2 || totalGraphQL.Load()!=6 {
+		t.Fatalf("requests: discovery=%d metadata=%d CI=%d total=%d; want 1,3,2,6", discoveryRequests.Load(), enrichmentRequests.Load(), ciRequests.Load(), totalGraphQL.Load())
 	}
-	if discoveryRequests.Load() != 1 || enrichmentRequests.Load() != 3 || totalGraphQL.Load() != 4 {
-		t.Fatalf("requests: discovery=%d enrichment=%d total=%d; want 1, 3, 4", discoveryRequests.Load(), enrichmentRequests.Load(), totalGraphQL.Load())
-	}
-	if len(repos) != 12 {
-		t.Fatalf("repositories=%d, want 12", len(repos))
-	}
+	if len(repos)!=12 { t.Fatalf("repositories=%d, want 12",len(repos)) }
 	for i, repo := range repos {
-		if !repo.OverviewCountsKnown || repo.Issues != 17 || repo.PRs != 4 || repo.BranchN != 9 {
-			t.Fatalf("repo %s metrics not enriched: %+v", repo.FullName, repo)
+		if !repo.OverviewCountsKnown || repo.Issues!=17 || repo.PRs!=4 || repo.BranchN!=9 { t.Fatalf("repo %s metrics not enriched: %+v",repo.FullName,repo) }
+		if repo.OverviewPending { t.Fatalf("repo %s remained pending",repo.FullName) }
+		if i<10 {
+			if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount!=1 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount!=1 { t.Fatalf("repo %s GraphQL-derived counts=%d/%d; want 1/1",repo.FullName,repo.RunningWorkflowCount,repo.QueuedWorkflowCount) }
+			if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheck.Name!="GitHub Actions" || repo.OverviewLatestCheck.Branch!="main" { t.Fatalf("repo %s latest check=%+v",repo.FullName,repo.OverviewLatestCheck) }
+		} else if repo.RunningWorkflowCountKnown || repo.QueuedWorkflowCountKnown || repo.OverviewLatestCheckKnown {
+			t.Fatalf("repo %s exceeded the ten-repository CI snapshot budget",repo.FullName)
 		}
-		if repo.OverviewPending {
-			t.Fatalf("repo %s remained pending after all batches", repo.FullName)
-		}
-		if i < 10 {
-			if !repo.RunningWorkflowCountKnown || repo.RunningWorkflowCount != 1 || !repo.QueuedWorkflowCountKnown || repo.QueuedWorkflowCount != 1 {
-				t.Fatalf("repo %s repository-wide Actions counts = %d/%d; want 1/1 within the ten-repository probe budget", repo.FullName, repo.RunningWorkflowCount, repo.QueuedWorkflowCount)
-			}
-		} else if repo.RunningWorkflowCountKnown || repo.QueuedWorkflowCountKnown {
-			t.Fatalf("repo %s exceeded the fleet Actions probe budget", repo.FullName)
-		}
-		if i < 10 {
-			if !repo.OverviewLatestCheckKnown || repo.OverviewLatestCheck.Name != "CI" || repo.OverviewLatestCheck.Branch != "main" {
-				t.Fatalf("repo %s latest default-branch check = %+v", repo.FullName, repo.OverviewLatestCheck)
-			}
-		} else if repo.OverviewLatestCheckKnown {
-			t.Fatalf("repo %s exceeded the fleet CheckSuite budget", repo.FullName)
-		}
-		if i > 0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) {
-			t.Fatal("repositories are not sorted by most recent push")
-		}
+		if i>0 && parseTime(repos[i-1].PushedAt).Before(parseTime(repo.PushedAt)) { t.Fatal("repositories are not sorted by most recent push") }
 	}
-}
-
-func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
-	repos := []repository{
-		{FullName: "acme/api", GraphQLID: "gid-api", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
-		{FullName: "acme/web", GraphQLID: "gid-web", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
-		{FullName: "acme/worker", GraphQLID: "gid-worker", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
-	}
-	query, err := buildOverviewBatchQuery(repos)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"r0: node(id:\"gid-api\")",
-		"r1: node(id:\"gid-web\")",
-		"r2: node(id:\"gid-worker\")",
-		"issues(states:OPEN, first:1)",
-		"pullRequests(states:OPEN, first:1)",
-		"refs(refPrefix:\"refs/heads/\", first:1)",
-		"checkSuites(first:5)",
-	} {
-		if !strings.Contains(query, want) {
-			t.Fatalf("batch query missing %q: %s", want, query)
-		}
-	}
-	if _, err := buildOverviewBatchQuery(make([]repository, overviewGraphQLBatchSizeMax+1)); err == nil {
-		t.Fatal("batch builder accepted more than the maximum repository count")
-	}
-}
-
-func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testing.T) {
-	var actionsRequests atomic.Int32
-	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodPost {
-			body, _ := io.ReadAll(req.Body)
-			if strings.Contains(string(body), "repositories(first:50") {
-				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(overviewDiscoveryNode("api"), false, ""), nil), nil
-			}
-			if !strings.Contains(string(body), "checkSuites(first:5)") {
-				t.Fatalf("expected a bounded five-suite sample: %s", body)
-			}
-			return overviewResponse(req, http.StatusOK,
-				`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main","target":{"checkSuites":{"totalCount":21,"nodes":[]}}}}}}`, nil), nil
-		}
-		actionsRequests.Add(1)
-		status := req.URL.Query().Get("status")
-		if status != "in_progress" && status != "queued" {
-			t.Fatalf("unexpected Actions endpoint: %s", req.URL)
-		}
-		count := 2
-		if status == "queued" {
-			count = 3
-		}
-		return overviewResponse(req, http.StatusOK, fmt.Sprintf(`{"total_count":%d,"workflow_runs":[{"id":99,"status":%q}]}`, count, status), nil), nil
+}func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
+	repos := []repository{{FullName:"acme/api",GraphQLID:"gid-api",CIKnown:true,HasCI:true,OverviewActionsProbe:true},{FullName:"acme/web",GraphQLID:"gid-web",CIKnown:true,HasCI:true,OverviewActionsProbe:true},{FullName:"acme/worker",GraphQLID:"gid-worker",CIKnown:true,HasCI:true,OverviewActionsProbe:true}}
+	query,err:=buildOverviewBatchQuery(repos); if err!=nil { t.Fatal(err) }
+	for _,want:=range []string{"r0: node(id:\"gid-api\")","r1: node(id:\"gid-web\")","r2: node(id:\"gid-worker\")","issues(states:OPEN, first:1)","pullRequests(states:OPEN, first:1)","refs(refPrefix:\"refs/heads/\", first:1)"} { if !strings.Contains(query,want) { t.Fatalf("metadata query missing %q: %s",want,query) } }
+	if strings.Contains(query,"checkSuites") || strings.Contains(query,"workflowRun") { t.Fatalf("lightweight metadata query included CI details: %s",query) }
+	ciQuery,err:=buildRepositoryCISnapshotQuery(repos); if err!=nil { t.Fatal(err) }
+	for _,want:=range []string{"checkSuites(last:5)","refs(refPrefix:\"refs/heads/\", first:10)","recentHistory: history(first:2)","checkSuites(last:2)","workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }"} { if !strings.Contains(ciQuery,want) { t.Fatalf("follow-up CI query missing %q: %s",want,ciQuery) } }
+	if _,err:=buildOverviewBatchQuery(make([]repository,overviewGraphQLBatchSizeMax+1));err==nil { t.Fatal("batch builder accepted more than maximum repositories") }
+}func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testing.T) {
+	var graphqlRequests, actionsRequests atomic.Int32
+	client:=overviewTestClient(func(req *http.Request)(*http.Response,error){
+		if req.Method!=http.MethodPost { actionsRequests.Add(1); t.Fatalf("unexpected REST request: %s",req.URL) }
+		graphqlRequests.Add(1); body,_:=io.ReadAll(req.Body); query:=string(body)
+		if strings.Contains(query,"repositories(first:50") { return overviewResponse(req,http.StatusOK,overviewDiscoveryPayload(overviewDiscoveryNode("api"),false,""),nil),nil }
+		if strings.Contains(query,"checkSuites") { return overviewResponse(req,http.StatusOK,overviewCISnapshotPayload(1,0,true),nil),nil }
+		return overviewResponse(req,http.StatusOK,`{"data":{"r0":{"issues":{"totalCount":1},"pullRequests":{"totalCount":2},"refs":{"totalCount":3},"defaultBranchRef":{"name":"main"}}}}`,nil),nil
 	})
-	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := repos[0]
-	if actionsRequests.Load() != 2 {
-		t.Fatalf("Actions requests=%d, want exactly two status counts and no HEAD pagination fallback", actionsRequests.Load())
-	}
-	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 2 ||
-		!got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 3 {
-		t.Fatalf("repository-wide Actions counts = %d/%d; want 2/3", got.RunningWorkflowCount, got.QueuedWorkflowCount)
-	}
-	if got.OverviewLatestCheckKnown || !strings.Contains(got.OverviewLatestCheckError, "more than 5") {
-		t.Fatalf("truncated HEAD sample should be explicitly unknown without extra requests: %+v", got)
-	}
-	if !got.OverviewCountsKnown || got.Issues != 1 || got.PRs != 2 || got.BranchN != 3 {
-		t.Fatalf("repository metrics were lost: %+v", got)
-	}
-}
-
-func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
+	repos,err:=client.fetchOverviewRepositories(context.Background(),nil); if err!=nil { t.Fatal(err) }
+	got:=repos[0]
+	if graphqlRequests.Load()!=3 || actionsRequests.Load()!=0 { t.Fatalf("GraphQL=%d REST=%d; want 3 GraphQL and zero REST",graphqlRequests.Load(),actionsRequests.Load()) }
+	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount!=1 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount!=1 || !got.CIRunsTruncated { t.Fatalf("sampled counts should be known lower bounds: %+v",got) }
+	running,queued,_,_,_,_:=overviewRowMetrics(&got,time.Now(),0,false)
+	if running!="≥1" || queued!="≥1" { t.Fatalf("truncated row labels=%s/%s; want lower bounds",running,queued) }
+	if !got.OverviewLatestCheckKnown { t.Fatalf("default HEAD latest check should remain available from the GraphQL snapshot: %+v",got) }
+	if !got.OverviewCountsKnown || got.Issues!=1 || got.PRs!=2 || got.BranchN!=3 { t.Fatalf("repository metrics were lost: %+v",got) }
+}func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
 	if got := overviewTotalLabel(0, 1); got != "?" {
 		t.Fatalf("partial zero label=%q, want ?", got)
 	}
