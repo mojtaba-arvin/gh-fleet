@@ -29,7 +29,7 @@ The new path enumerates active workflow runs, then reads each run's latest-attem
 - The shared scheduler admits up to 50 repositories per fleet refresh.
 - Four repository workers share the API client's global maximum of four concurrent requests and 100 ms minimum request-start spacing.
 
-A fleet with 30 CI-enabled repositories and no active workflow runs uses 60 Actions requests for the initial exact snapshot. Each active workflow run adds one jobs-list request per 100-job page. The monitor does not download logs, artifacts, or job details beyond status.
+A fleet with 30 CI-enabled repositories and no active workflow runs uses 90 Actions requests for the initial exact snapshot. Each active workflow run adds one jobs-list request per 100-job page. The monitor does not download logs, artifacts, or job details beyond status.
 
 ## Adaptive refresh
 
