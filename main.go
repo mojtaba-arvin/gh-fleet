@@ -2152,6 +2152,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, tea.Batch(cmds...)
 			}
+			m.focus = 0
 			cmds := m.refreshActiveTab(false)
 			return m, tea.Batch(cmds...)
 		}
@@ -2245,64 +2246,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if msg.String() == "a" {
-			m.agentWorkloadMode = true
-			m.workloadScroll = 0
-			return m, nil
-		}
 		if msg.String() == "ctrl+c" || msg.String() == "q" {
 			return m, tea.Quit
 		}
 		switch msg.String() {
 		case "?":
 			m.showHelp = true
-		case "1":
+		case "1", "2", "3", "4", "left", "right", "shift+tab", "tab":
 			m.focus = 0
-		case "2":
-			m.focus = 1
-		case "3":
-			m.focus = 2
-		case "4":
-			m.focus = 3
-		case "left", "shift+tab":
-			m.focus = (m.focus + 3) % 4
-		case "right", "tab":
-			m.focus = (m.focus + 1) % 4
 		case "esc", "delete":
 			if m.filter != "" {
 				m.filter = ""
 			} else if m.detail {
 				m.detail = false
 			}
-		case "enter":
-			switch m.focus {
-			case 0:
-				if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
-					_ = openURL(repo.URL)
-				}
-			case 1:
-				if m.detail {
-					if r := m.selectedRepo(); r != nil && m.prCursor >= 0 && m.prCursor < len(r.PullRequests) {
-						_ = openURL(r.PullRequests[m.prCursor].URL)
-					}
-				} else if len(m.visibleRepos()) > 0 {
-					m.detail = true
-					m.prCursor = 0
-					// Opening detail is local navigation only; Space performs refreshes.
-				}
-			case 2:
-				if r := m.selectedRun(); r != nil {
-					m.openRunDetails(r.repo, r.item)
-				}
-			case 3:
-				if item := m.selectedInFlight(); item != nil && item.URL != "" {
-					_ = openURL(item.URL)
-				}
+		case "enter", "o", "l":
+			if repo := m.selectedRepo(); repo != nil && repo.URL != "" {
+				_ = openURL(repo.URL)
 			}
 		case "r":
 			m.lastErr = "No request sent. Press Space in the active tab to refresh."
 		case "/":
-			m.focus = 1
+			m.focus = 0
 			m.filtering = true
 			m.filter = ""
 		case "o":
