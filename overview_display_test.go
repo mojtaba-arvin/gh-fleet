@@ -9,7 +9,7 @@ func TestVisibleReposShowsOnlyLastSevenDays(t *testing.T) {
 	now := time.Now()
 	m := model{repos: []repository{
 		{FullName: "acme/recent", Name: "recent", PushedAt: now.Add(-6 * 24 * time.Hour).UTC().Format(time.RFC3339)},
-		{FullName: "acme/boundary", Name: "boundary", PushedAt: now.Add(-7 * 24 * time.Hour).UTC().Format(time.RFC3339)},
+		{FullName: "acme/boundary", Name: "boundary", PushedAt: now.Add(-7*24*time.Hour + time.Minute).UTC().Format(time.RFC3339)},
 		{FullName: "acme/old", Name: "old", PushedAt: now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339)},
 		{FullName: "acme/unknown", Name: "unknown"},
 	}}
@@ -43,6 +43,7 @@ func TestOverviewWorkflowCountsUsePlainNumbersOrMutedDash(t *testing.T) {
 		name string
 		value int
 		known bool
+		fetched time.Time
 		err string
 		lower bool
 		want string
@@ -50,6 +51,7 @@ func TestOverviewWorkflowCountsUsePlainNumbersOrMutedDash(t *testing.T) {
 		{name: "exact zero", known: true, fetched: fetched, want: "0"},
 		{name: "exact positive", value: 3, known: true, fetched: fetched, want: "3"},
 		{name: "partial zero", known: true, fetched: fetched, lower: true, want: "-"},
+		{name: "partial positive", value: 3, known: true, fetched: fetched, lower: true, want: "3"},
 		{name: "unknown", want: "-"},
 		{name: "error", known: true, fetched: fetched, err: "forbidden", want: "-"},
 	}
