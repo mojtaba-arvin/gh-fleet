@@ -39,10 +39,10 @@ A fleet with 30 CI-enabled repositories and no active workflow runs uses 90 Acti
 | Known running or queued job | 3 minutes |
 | Recent completed CI activity (within 24 hours) | 15 minutes |
 | Last push within 3 days | 5 minutes |
-| Last push within 14 days | 1 hour |
-| No push for more than 14 days and no recent CI activity | 7 days |
+| Last push within 7 days (but more than 3 days) | 1 hour |
+| Older than 7 days or no push timestamp | Not probed |
 
-The first exact-job probe is forced for cached repositories using the old sampled-count method, but only when their latest push is within the last seven days. The cache stores `actions_count_version=4` after a successful exact job snapshot. Version 4 deliberately invalidates every earlier sampled-count cache, including caches that were incorrectly stamped by an intermediate build. Repositories without workflow files are also marked version 4 because their zero counts are exact.
+The first exact-job probe is forced for cached repositories using the old sampled-count method, but only when their latest push is within the last seven days. Repositories outside that window are not probed. The cache stores `actions_count_version=4` after a successful exact job snapshot. Version 4 deliberately invalidates every earlier sampled-count cache, including caches that were incorrectly stamped by an intermediate build. Repositories without workflow files are also marked version 4 because their zero counts are exact.
 
 ## Narrow HTTP allowlist
 
