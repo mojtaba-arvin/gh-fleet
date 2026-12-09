@@ -146,6 +146,7 @@ type repository struct {
 	OverviewLatestCheckError     string               `json:"overview_latest_check_error,omitempty"`
 	ActionsLastProbeAt           time.Time            `json:"actions_last_probe_at,omitempty"`
 	ActionsLastProbePushAt       string               `json:"actions_last_probe_push_at,omitempty"`
+	ActionsCountVersion          int                  `json:"actions_count_version,omitempty"`
 	QueuedWorkflowCount          int                  `json:"queued_workflow_count"`
 	QueuedWorkflowCountKnown     bool                 `json:"queued_workflow_count_known"`
 	QueuedWorkflowFetchedAt      time.Time            `json:"queued_workflow_fetched_at,omitempty"`
