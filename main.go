@@ -2246,8 +2246,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "?":
 			m.showHelp = true
-		case "1", "2", "3", "4", "left", "right", "shift+tab", "tab":
+		case "1", "2", "3", "4":
 			m.focus = 0
+			m.cursor = min(int(msg.String()[0]-'1'), max(0, len(m.visibleRepos())-1))
+		case "left", "shift+tab":
+			m.focus = 0
+			m.move(-1)
+		case "right", "tab":
+			m.focus = 0
+			m.move(1)
 		case "esc", "delete":
 			if m.filter != "" {
 				m.filter = ""
@@ -5521,7 +5528,7 @@ func stateStyle(r run) lipgloss.Style {
 	}
 }
 func (m model) renderFooter(w int) string {
-	left := "↑/↓ j/k select · Home/End jump · Enter/l/o open repo · Space refresh · / filter · c copy · ? help · q quit"
+	left := "↑/↓ ←/→ j/k Tab select · 1–4 jump · Home/End · Enter/l/o open · Space refresh · / filter · c copy · ? help · q quit"
 	right := ""
 	if m.lastErr != "" {
 		right = badStyle.Render("⚠ " + m.lastErr)
@@ -5670,7 +5677,8 @@ func (m model) helpView() string {
 		"  LAST PUSH    Time since the repository's latest push",
 		"  RUNNING      Sampled running GitHub Actions workflow runs",
 		"  QUEUED       Sampled queued GitHub Actions workflow runs", "",
-		"  ↑ / ↓, j / k     Select repository",
+		"  ↑ / ↓, ← / →, j / k, Tab / Shift+Tab  Previous / next repository",
+		"  1 / 2 / 3 / 4    Jump to one of the first four repositories",
 		"  Home / End       First / last repository",
 		"  Enter / l / o    Open selected repository on GitHub",
 		"  Space            Refresh repository and Actions snapshot",
