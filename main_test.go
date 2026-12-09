@@ -91,25 +91,25 @@ func TestInFlightWaitingIsAnIndependentTab(t *testing.T) {
 	}
 }
 
-func TestInFlightWorkflowLogsHaveAnExplicitShortcut(t *testing.T) {
+func TestInFlightCheckRunDetailsHaveAnExplicitGraphQLShortcut(t *testing.T) {
 	m := model{
 		width: 120, height: 30, focus: 3,
 		repos: []repository{{FullName: "acme/ops", Runs: []run{{
-			ID: 41, Name: "unit-tests", Status: "in_progress", StartedAt: time.Now().Format(time.RFC3339),
+			ID: 41, CheckSuiteNodeID: "CS_node_41", Name: "unit-tests", Status: "in_progress", StartedAt: time.Now().Format(time.RFC3339),
 			URL: "https://github.com/acme/ops/actions/runs/41",
 		}}}},
 	}
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
 	got := updated.(model)
-	if !got.logMode || got.logRepo != "acme/ops" || got.logRun != 41 {
-		t.Fatalf("l did not open logs for the selected workflow: %+v", got)
+	if !got.logMode || got.logRepo != "acme/ops" || got.logRun != 41 || got.logNodeID != "CS_node_41" || got.logURL != "https://github.com/acme/ops/actions/runs/41" {
+		t.Fatalf("l did not open CheckRun details for the selected workflow: %+v", got)
 	}
 	if cmd != nil {
-		t.Fatal("opening workflow logs must be local navigation")
+		t.Fatal("opening CheckRun details must be local navigation")
 	}
 	updated, cmd = got.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	if cmd == nil || !updated.(model).logBusy {
-		t.Fatal("Space in the log view must explicitly request log data")
+		t.Fatal("Space in the CheckRun detail view must explicitly request GraphQL data")
 	}
 }
 
