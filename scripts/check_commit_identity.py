@@ -91,7 +91,7 @@ def normalize_git_actor(actor):
     # name and canonical no-reply email also match exactly.
     if login:
         for bot_login, expected in AUTOMATION.items():
-            bare_login = bot_login.removesuffix("[bot]")
+            bare_login = bot_login[:-5]
             if (
                 login.casefold() == bare_login.casefold()
                 and name.casefold() == bot_login.casefold()
