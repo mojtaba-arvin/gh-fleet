@@ -903,7 +903,9 @@ type repositoryCISnapshot struct {
 							Nodes []graphQLCheckSuite `json:"nodes"`
 						} `json:"checkSuites"`
 					} `json:"nodes"`
-				} `json:"recentHistory"`
+				
+				Page struct { HasNext bool `json:"hasNextPage"` } `json:"pageInfo"`
+			} `json:"recentHistory"`
 			} `json:"target"`
 		} `json:"nodes"`
 		Page struct {
