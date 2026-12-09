@@ -54,7 +54,7 @@ func TestRepositoryMetadataQueryExcludesCIAndUsesBoundedPages(t *testing.T) {
 			t.Errorf("repository metadata query still loads CI details %q", forbidden)
 		}
 	}
-	ciQuery, err := buildRepositoryCISnapshotQuery([]repository{{FullName: "acme/api", GraphQLID: "gid-api"}})
+	ciQuery, err := buildRepositoryCISnapshotQuery([]repository{{FullName: "acme/api", NodeID: "gid-api"}})
 	if err != nil {
 		t.Fatal(err)
 	}

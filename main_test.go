@@ -1257,7 +1257,7 @@ func TestRepositoryMetadataQuerySeparatesBoundedCIAndBaselineData(t *testing.T) 
 	if strings.Contains(repoQuery, "checkSuites(") || strings.Contains(repoQuery, "workflowRun {") {
 		t.Fatal("repository metadata query must not load CI details")
 	}
-	ciQuery, err := buildRepositoryCISnapshotQuery([]repository{{FullName: "acme/api", GraphQLID: "gid-api"}})
+	ciQuery, err := buildRepositoryCISnapshotQuery([]repository{{FullName: "acme/api", NodeID: "gid-api"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -171,9 +171,9 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 
 func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 	repos := []repository{
-		{FullName: "acme/api", GraphQLID: "gid-api", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
-		{FullName: "acme/web", GraphQLID: "gid-web", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
-		{FullName: "acme/worker", GraphQLID: "gid-worker", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
+		{FullName: "acme/api", NodeID: "gid-api", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
+		{FullName: "acme/web", NodeID: "gid-web", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
+		{FullName: "acme/worker", NodeID: "gid-worker", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
 	}
 	query, err := buildOverviewBatchQuery(repos)
 	if err != nil {
@@ -191,7 +191,7 @@ func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"checkSuites(last:5)", "refs(refPrefix:\"refs/heads/\", first:10)", "recentHistory: history(first:2)", "checkSuites(last:2)", "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }"} {
+	for _, want := range []string{"checkSuites(last:5)", "nodes { id status", "refs(refPrefix:\"refs/heads/\", first:10)", "recentHistory: history(first:2)", "checkSuites(last:2)", "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }"} {
 		if !strings.Contains(ciQuery, want) {
 			t.Fatalf("follow-up CI query missing %q: %s", want, ciQuery)
 		}
@@ -463,7 +463,7 @@ func TestDormantRepositorySkipsCheckSuiteAndActionsPolling(t *testing.T) {
 	lastProbe := time.Now().Add(-24 * time.Hour)
 	oldRun := run{ID: 8, Status: "completed", Conclusion: "success", UpdatedAt: "2026-10-02T10:00:00Z"}
 	previous := []repository{{
-		FullName: "acme/api", GraphQLID: "node-api", Name: "api", CIKnown: true, HasCI: true, WorkflowCount: 1,
+		FullName: "acme/api", NodeID: "node-api", Name: "api", CIKnown: true, HasCI: true, WorkflowCount: 1,
 		PushedAt: oldPush, ActionsLastProbeAt: lastProbe, ActionsLastProbePushAt: oldPush,
 		RunningWorkflowCount: 0, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
@@ -674,8 +674,8 @@ func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing
 	})
 	checkedAt := time.Now().Add(-time.Minute)
 	requested := []repository{
-		{FullName: "acme/api", GraphQLID: "node-api", Default: "main", CIKnown: true, HasCI: true},
-		{FullName: "acme/web", GraphQLID: "node-web", Default: "main", CIKnown: true, HasCI: true, RunningWorkflowCount: 7, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: checkedAt, QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: checkedAt},
+		{FullName: "acme/api", NodeID: "node-api", Default: "main", CIKnown: true, HasCI: true},
+		{FullName: "acme/web", NodeID: "node-web", Default: "main", CIKnown: true, HasCI: true, RunningWorkflowCount: 7, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: checkedAt, QueuedWorkflowCount: 4, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: checkedAt},
 	}
 	updated, err := client.fetchRepositoryCISnapshot(context.Background(), requested)
 	if err == nil {
@@ -694,8 +694,10 @@ func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing
 
 func TestAPIClientRejectsGitHubRESTRequests(t *testing.T) {
 	client := &apiClient{}
-	if _, err := client.request(context.Background(), http.MethodGet, "https://api.github.com/repos/acme/api", nil, ""); err == nil || !strings.Contains(err.Error(), "REST API requests are disabled") {
-		t.Fatalf("REST request error = %v, want explicit GraphQL-only rejection", err)
+	for _, rawURL := range []string{"https://api.github.com/repos/acme/api","http://api.github.com/repos/acme/api","https://api.github.com/graphql?query=viewer","https://github.com/api/v3/repos/acme/api"} {
+		if _, err := client.request(context.Background(), http.MethodGet, rawURL, nil, ""); err == nil || !strings.Contains(err.Error(), "REST API requests are disabled") {
+			t.Fatalf("GitHub REST/alternate endpoint %q error = %v, want explicit GraphQL-only rejection", rawURL, err)
+		}
 	}
 	if _, err := client.request(context.Background(), http.MethodGet, graphQLURL, nil, ""); err == nil || !strings.Contains(err.Error(), "GraphQL requests must use POST") {
 		t.Fatalf("GraphQL GET error = %v, want POST-only rejection", err)
