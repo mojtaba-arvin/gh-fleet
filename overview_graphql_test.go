@@ -517,7 +517,7 @@ func TestDormantRepositorySkipsCheckSuiteAndActionsPolling(t *testing.T) {
 	previous := []repository{{
 		FullName: "acme/api", NodeID: "node-api", Name: "api", CIKnown: true, HasCI: true, WorkflowCount: 1,
 		PushedAt: oldPush, ActionsLastProbeAt: lastProbe, ActionsLastProbePushAt: oldPush, ActionsCountVersion: overviewActionsCountVersion,
-		RunningWorkflowCount:   0, RunningWorkflowCountKnown: true,
+		RunningWorkflowCount: 0, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
 		OverviewLatestCheck: oldRun, OverviewLatestCheckKnown: true,
 	}}
@@ -594,7 +594,7 @@ func TestLegacySampledActionsCacheForcesExactJobRefresh(t *testing.T) {
 		ActionsCountVersion:    3,
 		ActionsLastProbeAt:     now.Add(-time.Minute),
 		ActionsLastProbePushAt: now.UTC().Format(time.RFC3339),
-		RunningWorkflowCount: 0, RunningWorkflowCountKnown: true,
+		RunningWorkflowCount:   0, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 0, QueuedWorkflowCountKnown: true,
 		CIRunsTruncated: true,
 	}
