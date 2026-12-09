@@ -146,6 +146,7 @@ type repository struct {
 	OverviewLatestCheckError     string               `json:"overview_latest_check_error,omitempty"`
 	ActionsLastProbeAt           time.Time            `json:"actions_last_probe_at,omitempty"`
 	ActionsLastProbePushAt       string               `json:"actions_last_probe_push_at,omitempty"`
+	ActionsCountVersion          int                  `json:"actions_count_version,omitempty"`
 	QueuedWorkflowCount          int                  `json:"queued_workflow_count"`
 	QueuedWorkflowCountKnown     bool                 `json:"queued_workflow_count_known"`
 	QueuedWorkflowFetchedAt      time.Time            `json:"queued_workflow_fetched_at,omitempty"`
@@ -433,19 +434,48 @@ func parseRetryAfter(value string, now time.Time) time.Time {
 }
 
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
-	// Every GitHub network request must use the exact GraphQL endpoint. This
-	// rejects REST paths, alternate GitHub API hosts, URL variants, and GraphQL GET.
 	parsedURL, parseErr := url.Parse(rawURL)
 	if parseErr != nil {
 		return nil, fmt.Errorf("invalid GitHub API URL: %w", parseErr)
 	}
-	if strings.Contains(strings.ToLower(parsedURL.Hostname()), "github") {
-		if rawURL != graphQLURL {
-			return nil, fmt.Errorf("GitHub REST API requests are disabled; only the exact GraphQL endpoint is allowed")
+	if parsedURL.Hostname() == "api.github.com" {
+		if parsedURL.Scheme != "https" || parsedURL.Port() != "" || parsedURL.User != nil || parsedURL.Fragment != "" {
+			return nil, fmt.Errorf("GitHub API requests must use a clean HTTPS URL")
 		}
-		if method != http.MethodPost {
-			return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+		if rawURL == graphQLURL {
+			if method != http.MethodPost {
+				return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+			}
+		} else {
+			if method != http.MethodGet {
+				return nil, fmt.Errorf("GitHub Actions monitoring requests must use GET")
+			}
+			parts := strings.Split(strings.Trim(parsedURL.Path, "/"), "/")
+			query := parsedURL.Query()
+			validPage := func() bool {
+				page, err := strconv.Atoi(query.Get("page"))
+				return err == nil && page >= 1
+			}
+			validPerPage := len(query["per_page"]) == 1 && query.Get("per_page") == "100"
+			switch {
+			case len(parts) == 5 && parts[0] == "repos" && parts[1] != "" && parts[2] != "" && parts[3] == "actions" && parts[4] == "runs":
+				status := query.Get("status")
+				if len(query) != 3 || len(query["status"]) != 1 || (status != "in_progress" && status != "queued" && status != "waiting") ||
+					!validPerPage || len(query["page"]) != 1 || !validPage() {
+					return nil, fmt.Errorf("unsupported GitHub Actions workflow-run query")
+				}
+			case len(parts) == 7 && parts[0] == "repos" && parts[1] != "" && parts[2] != "" && parts[3] == "actions" && parts[4] == "runs" && parts[6] == "jobs":
+				runID, err := strconv.ParseInt(parts[5], 10, 64)
+				if err != nil || runID <= 0 || len(query) != 3 || len(query["filter"]) != 1 || query.Get("filter") != "latest" ||
+					!validPerPage || len(query["page"]) != 1 || !validPage() {
+					return nil, fmt.Errorf("unsupported GitHub Actions workflow-job query")
+				}
+			default:
+				return nil, fmt.Errorf("unsupported GitHub REST API endpoint")
+			}
 		}
+	} else if strings.Contains(strings.ToLower(parsedURL.Hostname()), "github") {
+		return nil, fmt.Errorf("unsupported GitHub API host")
 	}
 	var requestBody []byte
 	var err error
@@ -1756,7 +1786,7 @@ func fetchReposCmd(c *apiClient, baseline time.Time, previous []repository) tea.
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		c.resetOverviewActionsBudget(10)
+		c.resetOverviewActionsBudget(overviewActionsProbeBudget)
 		login, repos, err := c.fetchRepositories(ctx, baseline, snapshot)
 		return reposMsg{login, repos, err}
 	}
@@ -2544,7 +2574,7 @@ func (m *model) refreshActiveTab(_ bool) []tea.Cmd {
 	m.focus = 0
 	m.busyRepos = true
 	m.lastErr = "Refreshing repositories…"
-	m.api.resetOverviewActionsBudget(10)
+	m.api.resetOverviewActionsBudget(overviewActionsProbeBudget)
 	return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 }
 func (m *model) clearCacheAndRefresh() []tea.Cmd {
@@ -2756,8 +2786,8 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 		next.RunningWorkflowCount = previous.RunningWorkflowCount
 		next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
 		next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
-		// Drop cached errors from the former per-repository Actions REST probes.
-		// The current snapshot path is GraphQL-only and will set a fresh error if needed.
+		// Clear the previous transient error during snapshot merge; the exact
+		// status-filtered probe will attach any current failure.
 		next.RunningWorkflowError = ""
 	}
 	if next.QueuedWorkflowFetchedAt.IsZero() {
@@ -2769,6 +2799,9 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 	if next.ActionsLastProbeAt.IsZero() {
 		next.ActionsLastProbeAt = previous.ActionsLastProbeAt
 		next.ActionsLastProbePushAt = previous.ActionsLastProbePushAt
+	}
+	if next.ActionsCountVersion == 0 {
+		next.ActionsCountVersion = previous.ActionsCountVersion
 	}
 	if next.CIFetchedAt.IsZero() {
 		next.Runs = previous.Runs

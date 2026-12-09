@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,11 +20,12 @@ import (
 const (
 	overviewGraphQLBatchSizeDefault = 25
 	overviewGraphQLBatchSizeMax     = 25
-	overviewBatchConcurrency        = 1
+	overviewBatchConcurrency        = 4
+	overviewActionsProbeBudget      = 50
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
-// Metrics and CI details are fetched later in bounded GraphQL batches.
+// Actions counts are fetched later through narrowly allowlisted, status-filtered REST queries.
 const overviewGraphQLQuery = `query($after:String) {
 	rateLimit { cost remaining resetAt }
 	viewer {
@@ -153,8 +156,8 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			if !ok {
 				repo = repository{FullName: item.FullName, Name: item.Name}
 			}
-			// Cached ERR values came from the removed Actions REST count path.
-			// Keep the cached numbers and timestamps, but do not keep that obsolete error state.
+			// Clear transient errors at the start of a new refresh; a failed exact
+			// status query below will attach the current error to this repository.
 			repo.RunningWorkflowError, repo.QueuedWorkflowError = "", ""
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.NodeID = item.NodeID
@@ -256,7 +259,7 @@ func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.
 }
 
 const (
-	overviewActiveCIPollInterval    = time.Minute
+	overviewActiveCIPollInterval    = 3 * time.Minute
 	overviewRecentCIPollInterval    = 15 * time.Minute
 	overviewRecentPushInterval      = 5 * time.Minute
 	overviewWarmRepoPollInterval    = time.Hour
@@ -266,6 +269,9 @@ const (
 func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 	if repo.CIKnown && !repo.HasCI {
 		return false
+	}
+	if repo.HasCI && repo.ActionsCountVersion < overviewActionsCountVersion {
+		return true
 	}
 	pushed := parseTime(repo.PushedAt)
 	if repo.ActionsLastProbePushAt != "" && repo.PushedAt != repo.ActionsLastProbePushAt {
@@ -305,6 +311,7 @@ func shouldRefreshOverviewActions(repo repository, now time.Time) bool {
 
 func applyOverviewNoCI(repo repository, now time.Time) repository {
 	repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = 0, true
+	repo.ActionsCountVersion = overviewActionsCountVersion
 	repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
 	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = 0, true
 	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
@@ -317,10 +324,175 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 	return repo
 }
 
+const overviewActionsCountVersion = 3
+
+type workflowRunRef struct {
+	ID int64 `json:"id"`
+}
+
+type workflowRunListResponse struct {
+	TotalCount   int              `json:"total_count"`
+	WorkflowRuns []workflowRunRef `json:"workflow_runs"`
+}
+
+type workflowJobRecord struct {
+	Status string `json:"status"`
+}
+
+type workflowJobListResponse struct {
+	TotalCount int                 `json:"total_count"`
+	Jobs       []workflowJobRecord `json:"jobs"`
+}
+
+func (c *apiClient) fetchWorkflowRuns(ctx context.Context, fullName, status string) ([]workflowRunRef, error) {
+	parts := strings.SplitN(fullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return nil, fmt.Errorf("invalid repository name %q", fullName)
+	}
+	var runs []workflowRunRef
+	total := -1
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("status", status)
+		query.Set("per_page", "100")
+		query.Set("page", strconv.Itoa(page))
+		endpoint := "https://api.github.com/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/actions/runs?" + query.Encode()
+		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			err = responseError(resp)
+			resp.Body.Close()
+			return nil, fmt.Errorf("list %s workflow runs for %s: %w", status, fullName, err)
+		}
+		var result workflowRunListResponse
+		decodeErr := json.NewDecoder(resp.Body).Decode(&result)
+		resp.Body.Close()
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode %s workflow runs for %s: %w", status, fullName, decodeErr)
+		}
+		if total < 0 {
+			total = result.TotalCount
+			// GitHub caps status-filtered workflow-run searches at 1,000 results.
+			// Fail closed instead of presenting a partial job count as exact.
+			if total > 1000 {
+				return nil, fmt.Errorf("%s has %d %s workflow runs; GitHub's filtered listing is capped at 1,000", fullName, total, status)
+			}
+		}
+		runs = append(runs, result.WorkflowRuns...)
+		if len(runs) >= total {
+			return runs, nil
+		}
+		if len(result.WorkflowRuns) == 0 {
+			return nil, fmt.Errorf("incomplete %s workflow-run pagination for %s: received %d of %d", status, fullName, len(runs), total)
+		}
+	}
+}
+
+func (c *apiClient) fetchWorkflowRunJobCounts(ctx context.Context, fullName string, runID int64) (running, queued int, err error) {
+	parts := strings.SplitN(fullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || runID <= 0 {
+		return 0, 0, fmt.Errorf("invalid workflow run reference for %q", fullName)
+	}
+	total := -1
+	for page := 1; ; page++ {
+		query := url.Values{}
+		query.Set("filter", "latest")
+		query.Set("per_page", "100")
+		query.Set("page", strconv.Itoa(page))
+		endpoint := "https://api.github.com/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) +
+			"/actions/runs/" + strconv.FormatInt(runID, 10) + "/jobs?" + query.Encode()
+		resp, requestErr := c.request(ctx, http.MethodGet, endpoint, nil, "")
+		if requestErr != nil {
+			return 0, 0, requestErr
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			requestErr = responseError(resp)
+			resp.Body.Close()
+			return 0, 0, fmt.Errorf("list jobs for %s run %d: %w", fullName, runID, requestErr)
+		}
+		var result workflowJobListResponse
+		decodeErr := json.NewDecoder(resp.Body).Decode(&result)
+		resp.Body.Close()
+		if decodeErr != nil {
+			return 0, 0, fmt.Errorf("decode jobs for %s run %d: %w", fullName, runID, decodeErr)
+		}
+		if total < 0 {
+			total = result.TotalCount
+		}
+		for _, job := range result.Jobs {
+			switch strings.ToLower(job.Status) {
+			case "in_progress":
+				running++
+			case "queued", "waiting", "pending", "requested":
+				queued++
+			}
+		}
+		if page*100 >= total {
+			return running, queued, nil
+		}
+		if len(result.Jobs) == 0 {
+			return 0, 0, fmt.Errorf("incomplete job pagination for %s run %d: received page %d of %d jobs", fullName, runID, page*100, total)
+		}
+	}
+}
+
+// fetchRepositoryJobCounts enumerates active workflow runs and counts their
+// actual job records. A workflow run is never treated as a job.
+func (c *apiClient) fetchRepositoryJobCounts(ctx context.Context, repo repository) (repository, error) {
+	seen := make(map[int64]struct{})
+	var activeRuns []workflowRunRef
+	for _, status := range []string{"in_progress", "queued", "waiting"} {
+		runs, err := c.fetchWorkflowRuns(ctx, repo.FullName, status)
+		if err != nil {
+			return repo, err
+		}
+		for _, item := range runs {
+			if item.ID <= 0 {
+				return repo, fmt.Errorf("GitHub returned an invalid workflow run ID for %s", repo.FullName)
+			}
+			if _, ok := seen[item.ID]; ok {
+				continue
+			}
+			seen[item.ID] = struct{}{}
+			activeRuns = append(activeRuns, item)
+		}
+	}
+	running, queued := 0, 0
+	for _, item := range activeRuns {
+		runRunning, runQueued, err := c.fetchWorkflowRunJobCounts(ctx, repo.FullName, item.ID)
+		if err != nil {
+			return repo, err
+		}
+		running += runRunning
+		queued += runQueued
+	}
+	now := time.Now()
+	repo = applyOverviewWorkflowCounts(repo, running, queued, now)
+	repo.ActionsLastProbeAt = now
+	repo.ActionsLastProbePushAt = repo.PushedAt
+	repo.ActionsCountVersion = overviewActionsCountVersion
+	repo.CIRunsTruncated = false
+	repo.Runs = nil
+	repo.OverviewLatestCheck = run{}
+	repo.OverviewLatestCheckKnown = false
+	repo.OverviewLatestCheckFetchedAt = now
+	repo.OverviewLatestCheckError = ""
+	repo.CIFetchedAt = now
+	repo.Fetched = now
+	repo.CIKnown = true
+	return repo, nil
+}
+
 func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []repository) ([]repository, error) {
 	now := time.Now()
 	updated := make([]repository, len(requested))
-	var candidates []repository
+	type candidate struct {
+		index int
+		repo  repository
+	}
+	var candidates []candidate
 	for i, repo := range requested {
 		repo.OverviewPending = false
 		repo.OverviewActionsProbe = false
@@ -330,34 +502,54 @@ func (c *apiClient) fetchOverviewBatch(ctx context.Context, requested []reposito
 		}
 		if shouldRefreshOverviewActions(repo, now) && c.reserveOverviewActionsProbe() {
 			repo.OverviewActionsProbe = true
-			candidates = append(candidates, repo)
+			candidates = append(candidates, candidate{index: i, repo: repo})
 		}
 		updated[i] = repo
 	}
-	// Discovery already includes identity, pushedAt, workflow files, and
-	// default-branch identity. Avoid a redundant metadata request per batch.
-	// Only repositories admitted by the adaptive budget receive a CI snapshot.
+
+	// Four workers share the API client's global concurrency, pacing, and
+	// rate-limit controls. Each repository needs one count query per run state.
+	sem := make(chan struct{}, overviewBatchConcurrency)
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
 	var batchErr error
-	for start := 0; start < len(candidates) && !c.requestPaused(); start += 10 {
-		end := min(start+10, len(candidates))
-		snapshot, snapshotErr := c.fetchRepositoryCISnapshot(ctx, candidates[start:end])
-		for _, item := range snapshot {
-			for i := range updated {
-				if updated[i].FullName == item.FullName {
-					updated[i] = item
-					break
+	for _, item := range candidates {
+		wg.Add(1)
+		go func(item candidate) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				errMu.Lock()
+				if batchErr == nil {
+					batchErr = ctx.Err()
 				}
+				errMu.Unlock()
+				return
 			}
-		}
-		if snapshotErr != nil {
-			batchErr = snapshotErr
-			break
-		}
+			defer func() { <-sem }()
+			enriched, err := c.fetchRepositoryJobCounts(ctx, item.repo)
+			if err != nil {
+				updated[item.index].RunningWorkflowError = err.Error()
+				updated[item.index].QueuedWorkflowError = err.Error()
+				errMu.Lock()
+				if batchErr == nil {
+					batchErr = fmt.Errorf("%s: %w", item.repo.FullName, err)
+				}
+				errMu.Unlock()
+				return
+			}
+			enriched.OverviewPending = false
+			enriched.OverviewActionsProbe = false
+			updated[item.index] = enriched
+		}(item)
 	}
+	wg.Wait()
 	return updated, batchErr
 }
+
 func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []repository) ([]repository, error) {
-	c.resetOverviewActionsBudget(10)
+	c.resetOverviewActionsBudget(overviewActionsProbeBudget)
 	_, repos, err := c.fetchOverviewRepositoryList(ctx, previous)
 	if err != nil {
 		return nil, err

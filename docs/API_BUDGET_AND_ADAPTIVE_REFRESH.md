@@ -1,54 +1,76 @@
-# Repository monitor: API budget and refresh policy
+# Repository monitor: exact Actions job counts and API budget
 
-## Data displayed
+## Display contract
 
-The single-screen monitor displays repository name, the latest push timestamp, and sampled running/queued GitHub Actions workflow-run counts.
+The monitor displays only repository name, latest push age, running job count, and queued job count.
 
-Running/queued values are workflow-run counts derived from GitHub GraphQL CheckSuite `workflowRun` metadata. They are not individual job-step counts. The query samples the default branch and up to ten branch refs, with a bounded recent commit/check-suite window. If GitHub reports more matching suites than the sample contains, the UI marks the count as a lower bound rather than presenting it as exact.
+- **Running** is the exact number of job records whose status is `in_progress`.
+- **Queued** is the exact number of job records whose status is `queued` or `waiting`.
+- These are individual GitHub Actions jobs, not workflow-run counts.
+- Jobs are read from the latest attempt of each active workflow run.
+- A repository without workflow files has exact zero counts.
+- Permission, disabled-Actions, transport, rate-limit, or incomplete-pagination failures preserve the previous successful snapshot. Unknown data is never converted to zero.
+
+## Why the CheckSuite sampler was replaced
+
+The former GraphQL sampler inspected only a small set of CheckSuites on the default branch and recent commits on up to ten branch refs. That sample could miss active runs on older commits, additional branches, or busy repositories. It also counted workflow runs rather than individual jobs. It could not support the requested fleet job monitor.
+
+The new path enumerates active workflow runs, then reads each run's latest-attempt jobs and counts job-level statuses. A workflow run is never treated as a job.
 
 ## Request plan
 
-- Repository discovery uses one GraphQL request per page of up to 50 repositories.
-- Discovery returns repository identity, visibility, `pushedAt`, workflow-file presence, and default-branch identity.
-- No second repository-metadata request is made. The discovery response already contains the fields needed by the monitor.
-- Only repositories admitted by the shared adaptive scheduler receive a CheckSuite snapshot. Each snapshot query contains at most ten repositories.
-- A manual fleet refresh admits at most ten repositories for Actions enrichment. The budget is shared across all discovery batches.
-- Repositories without workflow files are resolved to known zero running/queued counts without a CheckSuite request.
+- Discovery: one GraphQL request per page of up to 50 repositories.
+- Discovery fields: repository identity, visibility, latest push time, workflow-file presence, and default branch.
+- Repositories without workflow files require no Actions requests.
+- Each CI-enabled repository uses three filtered workflow-run listings: `in_progress`, `queued`, and `waiting`, with `per_page=100`.
+- Each returned workflow run uses the jobs endpoint with `filter=latest` and `per_page=100`. Job pages are fetched until the endpoint's `total_count` is fully covered.
+- Only job records with status `in_progress` are counted as Running; `queued` and `waiting` are counted as Queued.
+- GitHub caps status-filtered workflow-run searches at 1,000 results. If a repository exceeds that cap, the snapshot fails closed and preserves the previous values rather than presenting a partial count.
+- The shared scheduler admits up to 50 repositories per fleet refresh.
+- Four repository workers share the API client's global maximum of four concurrent requests and 100 ms minimum request-start spacing.
 
-## Adaptive Actions eligibility
+A fleet with 30 CI-enabled repositories and no active workflow runs uses 90 Actions requests for the initial exact snapshot. Each active workflow run adds one jobs-list request per 100-job page. The monitor does not download logs, artifacts, or job details beyond status.
+
+## Adaptive refresh
 
 | Evidence | Earliest next probe |
 | --- | ---: |
-| Push timestamp changed since last probe | Immediately |
-| Known running or queued workflow | 1 minute |
-| Latest completed run updated within 24 hours | 15 minutes |
+| Push timestamp changed | Immediately |
+| Known running or queued job | 3 minutes |
+| Recent completed CI activity (within 24 hours) | 15 minutes |
 | Last push within 3 days | 5 minutes |
 | Last push within 14 days | 1 hour |
 | No push for more than 14 days and no recent CI activity | 7 days |
 
-A new push makes a repository eligible immediately. Repositories not admitted retain their last successful counts and timestamps. Unknown or stale data is never rewritten as a fresh zero.
+The first exact-job probe is forced for cached repositories using the old sampled-count method. The cache stores `actions_count_version=3` after a successful exact job snapshot. Repositories without workflow files are also marked version 3 because their zero counts are exact.
 
-## Shared HTTP safety controls
+## Narrow HTTP allowlist
 
-All runtime GitHub API traffic uses one shared client and GraphQL POST requests to the exact `https://api.github.com/graphql` endpoint. REST paths, alternate API hosts, GraphQL GET, and automatic REST fallbacks are rejected.
+All requests use one shared authenticated HTTP client.
+
+- GraphQL: POST only to the exact `https://api.github.com/graphql` URL, for repository discovery.
+- Workflow runs: GET only to `/repos/{owner}/{repo}/actions/runs`, with status `in_progress` or `queued`, `per_page=100`, and a positive page number.
+- Workflow jobs: GET only to `/repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, with `filter=latest`, `per_page=100`, and a positive page number.
+- Other GitHub REST paths, hosts, methods, query parameters, and arbitrary endpoints are rejected.
+- No write-capable Actions permission is requested or used.
+
+## Rate limits and failure behavior
 
 - Maximum four concurrent HTTP requests across the process.
 - At least 100 ms between request starts.
 - No automatic retries for transport errors, 5xx, 403, or 429 responses.
 - Primary rate-limit exhaustion honors `X-RateLimit-Reset`.
 - Secondary rate limits honor `Retry-After`; otherwise exponential cooldown is capped at 64 minutes.
-- GraphQL quota reserve stops requests before consuming the final 100 points.
+- GraphQL quota reserve stops discovery before consuming the final 100 points.
 - Transient transport and upstream failures open a short circuit breaker.
+- A repository's counts are applied atomically: if one workflow-run listing or job page fails, neither displayed count is overwritten with a partial value or zero.
+- One repository's failure does not prevent other repositories in the same batch from refreshing.
+- Cached successful values remain visible during API outages and permission failures.
 
-## Failure behavior
+## Authentication
 
-- Discovery failure: keep the previous repository snapshot and do not start enrichment.
-- CI snapshot failure: keep last successful counts and timestamps for affected repositories; stop remaining queued CI work.
-- No REST fan-out or alternate endpoint is used after a GraphQL failure.
-- Cached values remain visible during API outages.
-- Startup and navigation are network-silent. Pressing `Space` is the only refresh trigger.
+The application obtains its token from `gh auth token --hostname github.com`; it does not store credentials or create a GitHub App. For private repositories, use a classic token with `repo` scope or a fine-grained token with `Actions: read` and repository metadata access. If an endpoint returns 403, show the permission error and keep the last successful counts; do not silently display zero.
 
-## Intentional limits
+## Deliberate scope
 
-The monitor favors predictable API use over continuously polling every repository. A manual refresh probes at most ten repositories for Actions state; other repositories retain cached values until their adaptive interval makes them eligible. Workflow-run counts are sampled CheckSuite counts, not a complete count of individual jobs.
-
+This monitor counts job records in the latest attempt of active/queued workflow runs. It does not count workflow runs as jobs, and it does not fetch logs or artifacts. GitHub's status-filtered workflow-run listing is capped at 1,000 results; exceeding that limit is reported as incomplete rather than misrepresented as an exact number.

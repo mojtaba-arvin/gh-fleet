@@ -1,22 +1,25 @@
 # gh-fleet
 
-A small terminal monitor for all repositories accessible to your authenticated GitHub account.
+A compact terminal monitor for all repositories accessible to your authenticated GitHub account.
 
-The dashboard shows exactly four columns:
+The dashboard contains exactly four columns:
 
 | Column | Meaning |
 | --- | --- |
 | Repository | Repository name |
-| Last push | Relative time since the latest push |
-| Running | Sampled running GitHub Actions workflow runs |
-| Queued | Sampled queued GitHub Actions workflow runs |
+| Push age | Time since the repository's latest push |
+| Running | Exact number of GitHub Actions jobs with status `in_progress` |
+| Queued | Exact number of GitHub Actions jobs with status `queued` or `waiting` |
 
-Running and queued values are workflow-run counts from GitHub's CheckSuite data, not individual job-step counts. Truncated samples are marked as lower bounds; stale or unavailable values are not silently shown as fresh zeroes.
+These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. If GitHub cannot provide a complete snapshot, the monitor keeps the last successful values instead of inventing zero.
 
 ## Requirements
 
-- GitHub CLI (`gh`) installed and authenticated with `gh auth login`.
-- Go 1.26 or newer to install from source.
+- GitHub CLI (`gh`) installed and authenticated.
+- Read access to private repositories.
+- Go 1.26 or newer only if installing from source.
+
+The app reads the token from `gh auth token`; it does not store credentials. For private repositories, the token must have the classic `repo` scope, or a fine-grained token with `Actions: read` and repository metadata access. No GitHub App installation is required.
 
 ## Install
 
@@ -26,13 +29,10 @@ go install github.com/mojtaba-arvin/gh-fleet@latest
 gh-fleet
 ```
 
-Or build locally:
+If the existing GitHub CLI token lacks private-repository access, refresh its authorization:
 
 ```sh
-git clone https://github.com/mojtaba-arvin/gh-fleet.git
-cd gh-fleet
-go build -o gh-fleet .
-./gh-fleet
+gh auth refresh -h github.com -s repo
 ```
 
 ## Keyboard shortcuts
@@ -40,19 +40,27 @@ go build -o gh-fleet .
 | Key | Action |
 | --- | --- |
 | `↑` / `↓`, `←` / `→`, `j` / `k`, `Tab` / `Shift+Tab` | Select previous / next repository |
-| `1` / `2` / `3` / `4` | Jump to one of the first four repositories |\n| `Home` / `End` | First / last repository |
+| `1` / `2` / `3` / `4` | Jump to one of the first four repositories |
+| `Home` / `End` | First / last repository |
 | `Enter`, `l`, `o` | Open the selected repository on GitHub |
-| `Space` | Refresh the repository and Actions snapshot |
+| `Space` | Refresh repositories and job counts |
 | `/` | Filter repositories |
 | `c` | Copy the selected repository URL |
 | `?` | Show help |
 | `q` | Quit |
 | `C` | Clear the local cache |
 
-The existing terminal color palette, private-repository distinction, selected-row styling, compact layout, and reduced-motion behavior are retained.
+The terminal color palette, private-repository distinction, selected-row styling, compact layout, reduced-motion behavior, and keyboard navigation are retained.
 
-## Refresh and API behavior
+## Data collection and API budget
 
-The application is network-silent at startup and while navigating. Press `Space` to refresh. Repository discovery and Actions snapshots use GitHub GraphQL, bounded batches, adaptive per-repository refresh intervals, rate-limit protection, and a local cache. Cached values remain visible during upstream errors. Repositories without workflow files are reported as zero without an Actions snapshot request.
+- One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, and workflow-file presence.
+- Repositories without workflow files are resolved to exact zero without Actions requests.
+- For each CI-enabled repository, the monitor lists workflow runs in `in_progress`, `queued`, and `waiting` states (100 per page), then lists jobs for each returned run using `filter=latest` and 100 jobs per page.
+- Only job records with status `in_progress` contribute to Running; `queued` and `waiting` contribute to Queued. A workflow run is never counted as a job.
+- Four workers share one HTTP client, with at most four concurrent requests and at least 100 ms between request starts.
+- A refresh can probe up to 50 repositories. Active repositories are rechecked every three minutes; recent activity uses longer adaptive intervals, and dormant repositories are checked weekly.
+- The previous sampled-count cache is automatically migrated: repositories with an older count-method version are eligible for a fresh exact job probe.
+- Rate-limit responses, incomplete pagination, and permission failures never become zero. The last successful snapshot is retained.
 
-The dashboard does not display charts, commit activity, pull requests, issues, branch counts, CI details, agent telemetry, or additional operational panels.
+The HTTP client permits only GraphQL repository discovery and two narrowly scoped, read-only Actions endpoint families: active workflow-run listing and latest-attempt job listing. It does not expose a generic REST client, write permissions, or arbitrary API paths.
