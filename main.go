@@ -1405,7 +1405,7 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 	}
 	var result struct {
 		Data struct {
-			RateLimit overviewGraphQLRateLimit `json:"rateLimit"`
+			RateLimit  overviewGraphQLRateLimit `json:"rateLimit"`
 			Repository *struct {
 				Ref *struct {
 					Target *struct {
