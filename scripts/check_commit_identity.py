@@ -8,6 +8,7 @@ import sys
 import urllib.error
 import urllib.request
 
+GRAPHQL_URL = "https://api.github.com/graphql"
 NAME = "Mojtaba Arvin"
 EMAIL = "m.arvin@live.com"
 LOGIN = "mojtaba-arvin"
@@ -21,8 +22,6 @@ AUTOMATION = {
         "email": "49699333+dependabot[bot]@users.noreply.github.com",
     },
 }
-# These are explicit product/agent identifiers, not a generic substring such as
-# "ai" or "gpt" that could reject an unrelated human name or email address.
 AGENT_MARKERS = (
     "ai agent", "ai-agent", "agent bot", "assistant bot", "ai assistant",
     "copilot", "claude", "cursor", "windsurf", "codex", "chatgpt",
@@ -32,6 +31,31 @@ AGENT_MARKERS = (
     "augment code", "factory ai", "goose ai", "continue.dev",
 )
 COAUTHOR = re.compile(r"^\s*Co-authored-by:\s*(.*?)\s*<([^<>]+)>\s*$", re.I)
+
+PULL_REQUEST_QUERY = """
+query CommitIdentity($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      body
+      labels(first: 100) {
+        nodes { name }
+        pageInfo { hasNextPage }
+      }
+      commits(first: 100, after: $cursor) {
+        nodes {
+          commit {
+            oid
+            message
+            author { name email user { login } }
+            committer { name email user { login } }
+          }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+"""
 
 
 def is_prohibited_identity(name, email, login=None, account_type=None):
@@ -53,6 +77,49 @@ def automation_identity_is_genuine(login, account_type, name, email):
         and (name or "").casefold() == login.casefold()
         and (email or "").casefold() == expected["email"].casefold()
     )
+
+
+def normalize_git_actor(actor):
+    actor = actor if isinstance(actor, dict) else {}
+    user = actor.get("user") or {}
+    name = actor.get("name") or ""
+    email = actor.get("email") or ""
+    login = user.get("login") if isinstance(user, dict) else None
+
+    # GitActor.user exposes a User login. For the two narrowly allowlisted
+    # automation accounts, normalize a bare login only when the Git author
+    # name and canonical no-reply email also match exactly.
+    if login:
+        for bot_login, expected in AUTOMATION.items():
+            bare_login = bot_login[:-5]
+            if (
+                login.casefold() == bare_login.casefold()
+                and name.casefold() == bot_login.casefold()
+                and email.casefold() == expected["email"].casefold()
+            ):
+                login = bot_login
+                break
+
+    account_type = None
+    if login:
+        account_type = "Bot" if login.casefold().endswith("[bot]") else "User"
+    return {"name": name, "email": email, "login": login, "type": account_type}
+
+
+def normalize_graphql_commit(node):
+    commit = (node or {}).get("commit")
+    if not isinstance(commit, dict):
+        raise RuntimeError("GitHub GraphQL returned a commit node without commit data")
+    return {
+        "sha": commit.get("oid") or "",
+        "commit": {
+            "author": normalize_git_actor(commit.get("author")),
+            "committer": normalize_git_actor(commit.get("committer")),
+            "message": commit.get("message") or "",
+        },
+        "author": normalize_git_actor(commit.get("author")),
+        "committer": normalize_git_actor(commit.get("committer")),
+    }
 
 
 def validate(pr, commits):
@@ -105,8 +172,6 @@ def validate(pr, commits):
                 f"{author_name!r} <{author_email}> login={author_login!r}"
             )
 
-        # GitHub's web-flow committer is a platform operation, not the commit
-        # author. It is allowed for otherwise-valid human-authored commits.
         web_flow_committer = committer_login == "web-flow"
         if is_prohibited_identity(
             committer_name, committer_email, committer_login, committer_type
@@ -156,18 +221,113 @@ def validate(pr, commits):
     return errors
 
 
-def get_json(url, token):
-    request = urllib.request.Request(
-        url,
+def build_graphql_request(query, variables, token):
+    body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
+    return urllib.request.Request(
+        GRAPHQL_URL,
+        data=body,
         headers={
             "Accept": "application/vnd.github+json",
             "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "gh-fleet-commit-identity-policy",
         },
+        method="POST",
     )
+
+
+def parse_graphql_response(payload):
+    if not isinstance(payload, dict):
+        raise RuntimeError("GitHub GraphQL returned a non-object response")
+    errors = payload.get("errors") or []
+    if errors:
+        messages = [
+            item.get("message", "unknown GraphQL error")
+            for item in errors if isinstance(item, dict)
+        ]
+        raise RuntimeError(
+            "GitHub GraphQL returned errors; refusing incomplete identity validation: "
+            + "; ".join(messages)
+        )
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise RuntimeError("GitHub GraphQL response is missing its data object")
+    return data
+
+
+def get_graphql(query, variables, token):
+    request = build_graphql_request(query, variables, token)
     with urllib.request.urlopen(request, timeout=30) as response:
-        return json.loads(response.read().decode())
+        payload = json.loads(response.read().decode("utf-8"))
+    return parse_graphql_response(payload)
+
+
+def fetch_pull_request_identity(repository, pr_number, token, graphql=get_graphql):
+    if repository.count("/") != 1:
+        raise RuntimeError("repository must be in owner/name form")
+    owner, name = repository.split("/", 1)
+    if not owner or not name:
+        raise RuntimeError("repository must be in owner/name form")
+
+    variables = {
+        "owner": owner,
+        "name": name,
+        "number": pr_number,
+        "cursor": None,
+    }
+    pull_request = None
+    commits = []
+    seen_cursors = set()
+
+    while True:
+        data = graphql(PULL_REQUEST_QUERY, variables, token)
+        repo_data = data.get("repository")
+        if not isinstance(repo_data, dict):
+            raise RuntimeError("GitHub GraphQL returned no repository")
+        current_pr = repo_data.get("pullRequest")
+        if not isinstance(current_pr, dict):
+            raise RuntimeError(
+                f"GitHub GraphQL returned no pull request for {repository}#{pr_number}"
+            )
+
+        if pull_request is None:
+            labels_connection = current_pr.get("labels") or {}
+            labels_page = labels_connection.get("pageInfo") or {}
+            if labels_page.get("hasNextPage"):
+                raise RuntimeError(
+                    "pull request has more than 100 labels; refusing incomplete policy evaluation"
+                )
+            labels_nodes = labels_connection.get("nodes")
+            if not isinstance(labels_nodes, list):
+                raise RuntimeError("GitHub GraphQL returned an incomplete label connection")
+            pull_request = {
+                "body": current_pr.get("body") or "",
+                "labels": [
+                    item for item in labels_nodes if isinstance(item, dict)
+                ],
+            }
+
+        connection = current_pr.get("commits")
+        if not isinstance(connection, dict):
+            raise RuntimeError("GitHub GraphQL returned no commit connection")
+        nodes = connection.get("nodes")
+        page_info = connection.get("pageInfo")
+        if not isinstance(nodes, list) or not isinstance(page_info, dict):
+            raise RuntimeError("GitHub GraphQL returned an incomplete commit page")
+        commits.extend(normalize_graphql_commit(node) for node in nodes)
+
+        if not page_info.get("hasNextPage"):
+            break
+        next_cursor = page_info.get("endCursor")
+        if not next_cursor or next_cursor in seen_cursors:
+            raise RuntimeError("GitHub GraphQL commit pagination returned a missing or repeated cursor")
+        seen_cursors.add(next_cursor)
+        variables["cursor"] = next_cursor
+
+    if pull_request is None:
+        raise RuntimeError("GitHub GraphQL did not return pull-request metadata")
+    return pull_request, commits
 
 
 def self_test():
@@ -251,7 +411,61 @@ def self_test():
         {"body": "", "labels": []},
         [item(maintainer, {}, maintainer_account, {})],
     )
-    print("PASS: commit author, committer, trailer, and automation policy self-tests")
+
+    request = build_graphql_request("query Smoke { viewer { login } }", {}, "test-token")
+    assert request.full_url == GRAPHQL_URL and request.get_method() == "POST"
+    assert json.loads(request.data.decode("utf-8"))["query"].startswith("query Smoke")
+    bot_actor = normalize_git_actor({
+        "name": "github-actions[bot]",
+        "email": AUTOMATION["github-actions[bot]"]["email"],
+        "user": {"login": "github-actions"},
+    })
+    assert bot_actor["type"] == "Bot" and bot_actor["login"] == "github-actions[bot]"
+    try:
+        parse_graphql_response({"data": {"repository": {}}, "errors": [{"message": "partial"}]})
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("partial GraphQL errors must fail closed")
+
+    pages = []
+    def fake_graphql(query, variables, token):
+        assert query == PULL_REQUEST_QUERY and token == "test-token"
+        pages.append(variables.get("cursor"))
+        if variables.get("cursor") is None:
+            return {"repository": {"pullRequest": {
+                "body": MARKER,
+                "labels": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+                "commits": {
+                    "nodes": [{
+                        "commit": {
+                            "oid": "a" * 40, "message": "feat: maintainer",
+                            "author": {"name": NAME, "email": EMAIL, "user": {"login": LOGIN}},
+                            "committer": {"name": "GitHub", "email": "noreply@github.com", "user": {"login": "web-flow"}},
+                        }
+                    }],
+                    "pageInfo": {"hasNextPage": True, "endCursor": "cursor-1"},
+                },
+            }}}
+        return {"repository": {"pullRequest": {
+            "body": MARKER,
+            "labels": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+            "commits": {
+                "nodes": [{
+                    "commit": {
+                        "oid": "b" * 40, "message": "feat: contributor",
+                        "author": {"name": "External Human", "email": "human@example.org", "user": {"login": "external-human"}},
+                        "committer": {"name": "GitHub", "email": "noreply@github.com", "user": {"login": "web-flow"}},
+                    }
+                }],
+                "pageInfo": {"hasNextPage": False, "endCursor": "cursor-1"},
+            },
+        }}}
+
+    pr, commits = fetch_pull_request_identity("owner/repo", 7, "test-token", fake_graphql)
+    assert pages == [None, "cursor-1"] and len(commits) == 2
+    assert not validate(pr, commits)
+    print("PASS: GraphQL POST, pagination, partial-response, identity, trailer, and automation policy self-tests")
 
 
 def main():
@@ -268,21 +482,7 @@ def main():
             return 0
         parser.error("--repository, --pr-number and --token are required")
 
-    base = "https://api.github.com/repos/" + args.repository
-    pr = get_json(base + "/pulls/" + str(args.pr_number), args.token)
-    commits = []
-    page = 1
-    while True:
-        batch = get_json(
-            base + f"/pulls/{args.pr_number}/commits?per_page=100&page={page}",
-            args.token,
-        )
-        if not isinstance(batch, list):
-            raise RuntimeError("GitHub API returned a non-list commit response")
-        commits.extend(batch)
-        if len(batch) < 100:
-            break
-        page += 1
+    pr, commits = fetch_pull_request_identity(args.repository, args.pr_number, args.token)
     if not commits:
         print("ERROR: empty PR commit list; refusing to pass")
         return 2
@@ -300,7 +500,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except urllib.error.HTTPError as error:
-        print(f"ERROR: GitHub API HTTP {error.code}: {error.reason}", file=sys.stderr)
+        print(f"ERROR: GitHub GraphQL HTTP {error.code}: {error.reason}", file=sys.stderr)
         sys.exit(2)
     except (urllib.error.URLError, TimeoutError, ValueError, RuntimeError) as error:
         print(f"ERROR: identity validation incomplete: {error}", file=sys.stderr)
