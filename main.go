@@ -3300,7 +3300,10 @@ func (m model) View() tea.View {
 
 func (m model) viewContent() string {
 	if m.width == 0 || m.height == 0 {
-		return "Starting GitHub Fleet…"
+		return "Starting GitHub monitor…"
+	}
+	if m.showHelp {
+		return m.helpView()
 	}
 	if m.templateEditing {
 		return m.copyTemplateView()
@@ -3308,30 +3311,11 @@ func (m model) viewContent() string {
 	if m.width < 40 {
 		return fit("Widen terminal to at least 40 columns.", m.width)
 	}
-	if m.showHelp {
-		return m.helpView()
+	if m.height < 6 {
+		return fit("Increase terminal height to at least 6 rows.", m.width)
 	}
-	if m.logMode {
-		return m.logView()
-	}
-	if m.agentWorkloadMode {
-		return m.agentWorkloadView()
-	}
-	if m.height < 10 {
-		return fit("Increase terminal height to at least 10 rows.", m.width)
-	}
-	switch m.focus {
-	case 1:
-		return m.repositoriesView()
-	case 2:
-		return m.ciQueueView()
-	case 3:
-		return m.inFlightView()
-	default:
-		return m.overviewView()
-	}
+	return m.overviewView()
 }
-
 func (m model) copyTemplateView() string {
 	lines := []string{
 		"Paste your template into this terminal prompt.",
@@ -3953,86 +3937,19 @@ func latestWorkflowStyle(repo *repository) lipgloss.Style {
 
 func (m model) renderAttentionRows(w, h int) []string {
 	repos := m.visibleRepos()
-	now := time.Now()
-	if w < 94 {
-		if w >= 70 {
-			rows := []string{mutedStyle.Render(fit("REPO · PUSH · CI R/Q · CI · I/B/PR", w))}
-			if len(repos) == 0 {
-				message := "Waiting for GitHub snapshot…"
-				if len(m.repos) > 0 {
-					message = "No repositories match the current filter."
-				}
-				rows = append(rows, mutedStyle.Render(fit(message, w)))
-			}
-			room := max(0, h-len(rows))
-			start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
-			for i := start; i < min(len(repos), start+room); i++ {
-				repo := repos[i]
-				running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame, m.animationEnabled)
-				push := "—"
-				if !parseTime(repo.PushedAt).IsZero() {
-					push = shortAge(repo.PushedAt) + " ago"
-				}
-				line := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(push) +
-					" " + mutedStyle.Render("│") + " " + overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) +
-					" " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) + " " + overviewLatestCheckStyle(repo).Render("CI:"+latest) +
-					" " + overviewIssueStyle(repo.Issues, overviewCountsAvailable(repo)).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo)).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, overviewCountsAvailable(repo)).Render("PR:"+prs)
-				if i == m.cursor {
-					line = selectedRow(line, w)
-				}
-				rows = append(rows, fit(line, w))
-			}
-			for len(rows) < h {
-				rows = append(rows, "")
-			}
-			return rows[:min(len(rows), h)]
-		}
-		rows := []string{
-			mutedStyle.Render(fit("REPO · PUSH", w)),
-			mutedStyle.Render(fit("CI R/Q · CI · I/B/PR", w)),
-		}
-		if len(repos) == 0 {
-			message := "Waiting for GitHub snapshot…"
-			if len(m.repos) > 0 {
-				message = "No repositories match the current filter."
-			}
-			rows = append(rows, mutedStyle.Render(fit(message, w)))
-		}
-		room := max(0, (h-len(rows))/2)
-		start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
-		for i := start; i < min(len(repos), start+room); i++ {
-			repo := repos[i]
-			running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame, m.animationEnabled)
-			push := "—"
-			if !parseTime(repo.PushedAt).IsZero() {
-				push = shortAge(repo.PushedAt) + " ago"
-			}
-			first := overviewRepoNameStyle(repo, now).Render(m.repoLabel(repo)) + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render("  "+push)
-			second := overviewWorkflowCompactDisplay(running, "R:", runningCountStyle) + " " + overviewWorkflowCompactDisplay(queued, "Q:", queuedCountStyle) +
-				" " + overviewLatestCheckStyle(repo).Render("CI:"+latest) +
-				" " + overviewIssueStyle(repo.Issues, overviewCountsAvailable(repo)).Render("I:"+issues) + " " + overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo)).Render("B:"+branches) + " " + overviewPRStyle(repo.PRs, overviewCountsAvailable(repo)).Render("PR:"+prs)
-			if i == m.cursor {
-				first = selectedRow(first, w)
-				second = selectedRow(second, w)
-			}
-			rows = append(rows, fit(first, w), fit(second, w))
-		}
-		for len(rows) < h {
-			rows = append(rows, "")
-		}
-		return rows[:min(len(rows), h)]
+	if w <= 0 || h <= 0 {
+		return nil
 	}
-
-	nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW := overviewColumnWidths(w)
-	widths := []int{nameW, pushW, runningW, queuedW, latestW, issuesW, branchesW, prsW}
-	headers := []string{"REPO", "PUSH", "R", "Q", "HEAD CI", "ISS", "BR", "PR"}
+	nameW := max(8, min(36, w-30))
+	widths := []int{nameW, 9, 7, 7}
+	headers := []string{"REPOSITORY", "LAST PUSH", "RUN", "QUEUED"}
 	cells := make([]string, len(headers))
-	for i := range headers {
-		cells[i] = overviewColumnCell(headers[i], widths[i], false)
+	for i, header := range headers {
+		cells[i] = overviewColumnCell(header, widths[i], false)
 	}
 	rows := []string{mutedStyle.Render(strings.Join(cells, " │ "))}
 	if len(repos) == 0 {
-		message := "Waiting for the first GitHub repository snapshot…"
+		message := "Waiting for GitHub snapshot…"
 		if len(m.repos) > 0 {
 			message = "No repositories match the current filter."
 		}
@@ -4040,26 +3957,24 @@ func (m model) renderAttentionRows(w, h int) []string {
 	}
 	room := max(0, h-1)
 	start := max(0, min(m.cursor-max(0, room/2), max(0, len(repos)-room)))
+	now := time.Now()
 	for i := start; i < min(len(repos), start+room); i++ {
 		repo := repos[i]
-		running, queued, latest, issues, branches, prs := overviewRowMetrics(repo, now, m.animationFrame, m.animationEnabled)
 		push := "—"
-		if !parseTime(repo.PushedAt).IsZero() {
+		if pushed := parseTime(repo.PushedAt); !pushed.IsZero() {
 			push = shortAge(repo.PushedAt) + " ago"
 		}
-		values := []string{m.repoLabel(repo), push, overviewWorkflowDisplay(running, "RUNNING", runningCountStyle), overviewWorkflowDisplay(queued, "QUEUED", queuedCountStyle), latest, issues, branches, prs}
+		running := overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
+		queued := overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
+		values := []string{m.repoLabel(repo), push, running, queued}
 		lineCells := make([]string, len(values))
-		for j := range values {
-			lineCells[j] = overviewColumnCell(values[j], widths[j], false)
+		for j, value := range values {
+			lineCells[j] = overviewColumnCell(value, widths[j], false)
 		}
 		line := overviewRepoNameStyle(repo, now).Render(lineCells[0]) + " " +
 			mutedStyle.Render("│") + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(lineCells[1]) + " " +
 			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(running, runningCountStyle).Render(lineCells[2]) + " " +
-			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(queued, queuedCountStyle).Render(lineCells[3]) + " " +
-			mutedStyle.Render("│") + " " + latestWorkflowStyle(repo).Render(lineCells[4]) + " " +
-			mutedStyle.Render("│") + " " + overviewIssueStyle(repo.Issues, overviewCountsAvailable(repo)).Render(lineCells[5]) + " " +
-			mutedStyle.Render("│") + " " + overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo)).Render(lineCells[6]) + " " +
-			mutedStyle.Render("│") + " " + overviewPRStyle(repo.PRs, overviewCountsAvailable(repo)).Render(lineCells[7])
+			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(queued, queuedCountStyle).Render(lineCells[3])
 		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
@@ -4070,7 +3985,6 @@ func (m model) renderAttentionRows(w, h int) []string {
 	}
 	return rows[:min(len(rows), h)]
 }
-
 func signalsFirst(signals []string) string {
 	if len(signals) == 0 {
 		return ""
@@ -4191,29 +4105,11 @@ func (m model) renderInFlightRows(w, h int) []string {
 
 func (m model) overviewView() string {
 	w, h := m.width, m.height
-	header, tabs, footer := m.renderHeader(w), m.renderTabs(w), m.renderFooter(w)
-	trace := ""
-	if h >= 18 {
-		trace = m.renderTracePanel(w, min(max(6, h/3), max(4, h-18)))
-	}
-	summary := ""
-	if h >= 10 {
-		summary = m.renderOverviewSummary()
-	}
-	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(summary)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
-	health := box("REPOS · ALL-BRANCH RUNS · HEAD CI", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
-	if summary == "" && trace == "" {
-		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, footer)
-	}
-	if summary == "" {
-		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, health, trace, footer)
-	}
-	if trace == "" {
-		return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, footer)
-	}
-	return lipgloss.JoinVertical(lipgloss.Left, header, tabs, summary, health, trace, footer)
+	header, footer := m.renderHeader(w), m.renderFooter(w)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(footer)-2)
+	table := box("REPOSITORY MONITOR", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
+	return lipgloss.JoinVertical(lipgloss.Left, header, table, footer)
 }
-
 func (m model) inFlightView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
@@ -4636,64 +4532,26 @@ func (m model) renderHeader(w int) string {
 	if m.busyRepos && len(m.repos) > 0 {
 		state = "CACHE · REFRESHING"
 	} else if m.busyRepos {
-		state = "FETCHING ACCOUNT"
+		state = "FETCHING REPOSITORIES"
 	} else if m.lastErr != "" {
 		state = "STALE · CACHED DATA"
 	} else if !m.lastRepos.IsZero() {
 		state = "CONNECTED · " + shortAge(m.lastRepos.Format(time.RFC3339)) + " ago"
 	}
-	spinnerFrames := []string{"◐", "◓", "◑", "◒"}
-	pulseFrames := []string{"●", "◉", "●", "◉", "●", "◉", "●", "◉"}
-	spinnerColors := []lipgloss.Color{cyan, blue, purple, teal}
 	indicator := goodStyle.Render("●")
-	busy := m.busyRepos || m.busyCommitHistory || m.busyBranchHistory || m.busyBaseline || m.logBusy || m.busyAgentPoll
-	if m.animationEnabled {
-		frame := m.animationFrame % len(spinnerColors)
-		glyph := pulseFrames[m.animationFrame%len(pulseFrames)]
-		if busy {
-			glyph = spinnerFrames[frame]
-		}
-		indicator = lipgloss.NewStyle().Foreground(spinnerColors[frame]).Bold(true).Render(glyph)
+	if m.busyRepos && m.animationEnabled {
+		indicator = activeStyle.Render("◐")
 	}
 	status := goodStyle.Render(indicator + " " + state)
 	if m.lastErr != "" {
 		status = badStyle.Render("● " + state)
 	}
-	agentStyle := mutedStyle
-	if m.agentLastErr != "" {
-		agentStyle = badStyle
-	}
-	agentLine := ""
-	if m.agentEventsPath != "" {
-		agentLine = "\n" + fit(agentStyle.Render(m.agentRuntimeNotice()), w)
-	}
-	if w < 70 {
-		smallState := "● READY · SPACE"
-		if m.animationEnabled {
-			smallState = pulseFrames[m.animationFrame%len(pulseFrames)] + " READY · SPACE"
-		}
-		smallStyle := lipgloss.NewStyle().Foreground(spinnerColors[m.animationFrame]).Bold(true)
-		if !m.lastRepos.IsZero() {
-			smallState = "● CONNECTED"
-			smallStyle = goodStyle
-			if m.animationEnabled {
-				smallState = pulseFrames[m.animationFrame%len(pulseFrames)] + " CONNECTED"
-				smallStyle = lipgloss.NewStyle().Foreground(spinnerColors[m.animationFrame%len(spinnerColors)]).Bold(true)
-			}
-		}
-		if m.lastErr != "" {
-			smallState = "● STALE"
-			smallStyle = badStyle
-		}
-		return fit(titleStyle.Render("GH FLEET")+"  "+smallStyle.Render(smallState), w) + agentLine
-	}
-	brand := brandStyle.Render("GH FLEET") + mutedStyle.Render("  /  ") + titleStyle.Render("DELIVERY OPERATIONS")
+	brand := brandStyle.Render("GH FLEET") + mutedStyle.Render("  /  ") + titleStyle.Render("REPOSITORY MONITOR")
 	login := mutedStyle.Render("  " + m.login)
 	left := fit(brand+login, max(1, w-width(status)-1))
 	gap := max(1, w-width(left)-width(status))
-	return left + strings.Repeat(" ", gap) + status + agentLine
+	return left + strings.Repeat(" ", gap) + status
 }
-
 func metric(label, value, detail string, color lipgloss.Color, w int) string {
 	cw := max(14, w-2)
 	top := lipgloss.NewStyle().Foreground(color).Bold(true).Render(fit(value, cw))
@@ -5742,41 +5600,7 @@ func stateStyle(r run) lipgloss.Style {
 	}
 }
 func (m model) renderFooter(w int) string {
-	copyHint := "c copy · t paste template"
-	left := "↑↓ select · ←/→ queues · Enter open · l logs · r refresh · R force · C clear cache · ? help"
-	switch m.focus {
-	case 0:
-		left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
-	case 1:
-		left = "↑↓ repos · Enter detail · / filter · Space refresh · Delete back · o browser"
-		if m.detail {
-			left = "↑↓ PRs · Enter/o open · Space refresh · Delete back"
-		}
-	case 2:
-		left = "↑↓ runs · Enter/l logs · o browser · Space refresh · Delete back"
-	case 3:
-		left = "↑↓ workflows · Enter open · l logs · Space refresh · Delete back"
-	}
-	if w < 70 {
-		switch m.focus {
-		case 0:
-			left = "↑↓ select · ←/→ tabs · " + copyHint + " · Space refresh"
-		case 1:
-			left = "↑↓ select · Enter detail · Space refresh · Delete back"
-			if m.detail {
-				left = "↑↓ PRs · Enter open · Space refresh · Delete back"
-			}
-		case 2:
-			left = "↑↓ runs · Enter logs · Space refresh · Delete back"
-		case 3:
-			left = "↑↓ workflows · Enter open · Space refresh · Delete back"
-		}
-	}
-	if m.templateEditing {
-		left = "COPY TEMPLATE · Ctrl+S save · Enter newline · Esc cancel"
-	} else if m.filtering {
-		left = "FILTER: " + m.filter + "_   type to search  Enter accept  Esc clear"
-	}
+	left := "↑/↓ j/k select · Home/End jump · Enter/l/o open repo · Space refresh · / filter · c copy · ? help · q quit"
 	right := ""
 	if m.lastErr != "" {
 		right = badStyle.Render("⚠ " + m.lastErr)
@@ -5788,9 +5612,10 @@ func (m model) renderFooter(w int) string {
 	if width(left)+width(right)+1 > w {
 		right = ""
 	}
-	if m.copyNotice != "" && time.Since(m.copyNoticeAt) < 4*time.Second && m.lastErr == "" {
-		left = fit(goodStyle.Render("✓ "+m.copyNotice), w)
-		right = ""
+	if m.templateEditing {
+		left = "COPY TEMPLATE · Ctrl+S save · Enter newline · Esc cancel"
+	} else if m.filtering {
+		left = "FILTER: " + m.filter + "_   type to search  Enter accept  Esc clear"
 	}
 	left = fit(left, w)
 	if right != "" {
@@ -5798,7 +5623,6 @@ func (m model) renderFooter(w int) string {
 	}
 	return left + strings.Repeat(" ", max(0, w-width(left)-width(right))) + right
 }
-
 func (m model) renderTracePanel(w, h int) string {
 	if w < 32 || h < 4 {
 		return ""
@@ -5920,48 +5744,26 @@ func (m model) logView() string {
 }
 func (m model) helpView() string {
 	lines := []string{
-		"A human-facing console for delivery state across GitHub repositories.", "",
-		"NAVIGATION",
-		"  Tab / Shift+Tab     Next / previous view",
-		"  1 / 2 / 3 / 4       Jump to Overview, Repositories, CI queue, In Flight / Waiting",
-		"  ↑ / ↓ or j / k     Select an item in the active list",
-		"  ← / → or Tab       Switch tabs without network requests",
-		"  Enter               Open selected item, enter repository detail, or open CI check details",
-		"  l                   Open CheckRun details for a selected workflow run",
-		"  o                   Open selected GitHub destination in browser",
-		"  c                   Copy selected repository URL or template output",
-		"  t                   Paste a hidden copy template (Ctrl+S save, Esc cancel)",
-		"  a                   Optional activity diagnostic (not a people ranking)",
-		"  Esc                 Return from detail or filter",
-		"  /                   Filter repositories", "",
-		"CI OPERATIONS",
-		"  RUNNING              GitHub Actions workflow is in progress",
-		"  QUEUED               Workflow is waiting for a runner",
-		"  FAILED               Workflow completed with a failure in the last 24h",
-		"  Space                Fetch only the active tab (or current logs)",
-		"  , / .                Select previous / next request; each request has a session sequence number",
-		"  [ / ]                Scroll the full request / response on the right",
-		"  r / R / C            No network action; Space is the only refresh trigger",
-		"  l / Enter on run     Open CheckRun details locally; Space fetches output summaries through GraphQL", "",
-		"SOURCES + FRESHNESS",
-		m.agentRuntimeNotice(),
-		"  Commit authors and Actions trigger actors are observed identities, not agent owners.",
-		"  Activity history is loaded only when the optional identity diagnostic is opened.",
-		"  Overview rows show last-push age, running/queued Actions, latest CI state and age, open issues, branches, and open PRs.",
-		"  Overview batches repository totals 100 per GraphQL request; it does not fetch PR, branch, or commit lists.",
-		"  Each repository gets one latest-100 Actions sample; truncated histories use exact in_progress and queued total_count filters.",
-		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",
-		"  Missing data is ?, request failures are ERR, and last-known values are shown without suffix markers.",
-		"  Repositories, CI queue, and In Flight / Waiting load their detailed data separately.",
-		"  CheckRun output summaries are fetched through GraphQL only when explicitly opened; full runner logs open in the GitHub browser.",
-		"  Cached data remains visible during API outages; stale data is labelled.",
-		"  Space refreshes the active tab; r / R do not send requests; C clears local cache only.",
-		"  Agent events are read-only from --agent-events or GH_FLEET_AGENT_EVENTS.",
-		"  Agent telemetry is not written to the GitHub metadata cache.",
+		"One row per repository. Only the requested monitoring data is shown.", "",
+		"  REPOSITORY   GitHub repository name",
+		"  LAST PUSH    Time since the repository's latest push",
+		"  RUN          Sampled running GitHub Actions workflow runs",
+		"  QUEUED       Sampled queued GitHub Actions workflow runs", "",
+		"  ↑ / ↓, j / k     Select repository",
+		"  Home / End       First / last repository",
+		"  Enter / l / o    Open selected repository on GitHub",
+		"  Space            Refresh repository and Actions snapshot",
+		"  /                Filter repositories",
+		"  c                Copy selected repository URL",
+		"  ?                Close help",
+		"  q                Quit",
+		"  C                Clear local cache",
+		"",
+		"Cached values are retained when GitHub is unavailable. Unknown or",
+		"stale workflow samples are not presented as fresh zero counts.",
 	}
 	return box("HELP", lines, m.width-4, m.height-2, true)
 }
-
 func main() {
 	cacheFlag := flag.String("cache", "", "cache file path (default: user cache directory)")
 	agentEventsFlag := flag.String("agent-events", os.Getenv("GH_FLEET_AGENT_EVENTS"), "read-only agent JSONL event spool (or GH_FLEET_AGENT_EVENTS)")
