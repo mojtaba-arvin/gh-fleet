@@ -106,7 +106,7 @@ The footer should show shortcuts relevant to the current view. No GitHub-only co
 
 - Network, filesystem, and process work stay outside Bubble Tea `Update` and `View`.
 - Overview metadata and scalar PR/issue/branch counts are fetched in GraphQL batches of up to 25 repositories, with one enrichment batch in flight. Repositories, CI queue, and In Flight / Waiting use metadata-only pages of 25, followed by one selective cross-branch CI query.
-- Actions polling is adaptive: changed pushes immediately; active/queued CI at most once per minute; recent completed CI every 15 minutes; pushes within three days every five minutes; pushes within 14 days hourly; dormant repositories weekly. Repositories without workflow YAML files never call Actions.
+- GraphQL CI snapshots are adaptive: changed pushes immediately; active/queued CI at most once per minute; recent completed CI every 15 minutes; pushes within three days every five minutes; pushes within 14 days hourly; dormant repositories weekly. Repositories without workflow YAML files never receive CI snapshot queries.
 - A single fleet refresh from any tab probes at most ten repositories for CI using GraphQL only. Each snapshot samples at most five default-branch suites and ten branch refs, two commits per branch, and two suites per commit; truncated samples produce lower-bound counts.
 - The shared HTTP client caps concurrency at four, spaces requests by at least 100 ms, reads GraphQL quota remaining, and reserves the final 100 points. Primary/secondary rate limits, transport failures, and 5xx responses open a cooldown/circuit breaker.
 - Automatic retries are disabled. Failed discovery/batches stop the remaining queue and retain the last successful cache instead of triggering a REST fan-out.
