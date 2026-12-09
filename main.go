@@ -1976,11 +1976,8 @@ func saveCache(m model) {
 		_ = os.Rename(tmp, m.cachePath)
 	}
 }
-func newModel(client *apiClient, cachePath string, agentEventPaths ...string) model {
-	agentEventsPath := os.Getenv("GH_FLEET_AGENT_EVENTS")
-	if len(agentEventPaths) > 0 {
-		agentEventsPath = agentEventPaths[0]
-	}
+func newModel(client *apiClient, cachePath string, _ ...string) model {
+	agentEventsPath := ""
 	c := loadCache(cachePath)
 	configPath := initialConfigPath()
 	config := loadUserConfig(configPath)
@@ -2019,11 +2016,8 @@ func newModel(client *apiClient, cachePath string, agentEventPaths ...string) mo
 
 func (m model) Init() tea.Cmd {
 	// Startup is deliberately GitHub-network-silent. Cached state is rendered
-	// as-is; the optional agent event spool is a local JSONL file source.
+	// as-is; Space is the only GitHub refresh trigger.
 	cmds := []tea.Cmd{keyboardSupportTimeoutCmd()}
-	if m.agentEventsPath != "" {
-		cmds = append(cmds, agentPollCmd(m.agentEventsPath, m.agentCursor), tickCmd(true))
-	}
 	if m.animationEnabled {
 		m.animationActive = true
 		cmds = append(cmds, animationCmd())
@@ -5731,8 +5725,7 @@ func (m model) helpView() string {
 }
 func main() {
 	cacheFlag := flag.String("cache", "", "cache file path (default: user cache directory)")
-	agentEventsFlag := flag.String("agent-events", os.Getenv("GH_FLEET_AGENT_EVENTS"), "read-only agent JSONL event spool (or GH_FLEET_AGENT_EVENTS)")
-	showVersion := flag.Bool("version", false, "print version and exit")
+		showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("gh-fleet %s\n", version)
@@ -5750,7 +5743,7 @@ func main() {
 	if cachePath == "" {
 		fmt.Fprintln(os.Stderr, "GitHub Fleet: cache directory is unavailable; cached startup will be disabled")
 	}
-	program := tea.NewProgram(newModel(client, cachePath, *agentEventsFlag))
+	program := tea.NewProgram(newModel(client, cachePath))
 	if _, err := program.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "GitHub Fleet:", err)
 		os.Exit(1)
