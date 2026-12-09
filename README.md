@@ -9,7 +9,7 @@ The dashboard contains exactly four columns:
 | Repository | Repository name |
 | Push age | Time since the repository's latest push |
 | Running | Exact number of GitHub Actions jobs with status `in_progress` |
-| Queued | Exact number of GitHub Actions jobs with status `queued` |
+| Queued | Exact number of GitHub Actions jobs with status `queued` or `waiting` |
 
 These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. If GitHub cannot provide a complete snapshot, the monitor keeps the last successful values instead of inventing zero.
 
