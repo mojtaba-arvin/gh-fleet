@@ -433,19 +433,35 @@ func parseRetryAfter(value string, now time.Time) time.Time {
 }
 
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
-	// Every GitHub network request must use the exact GraphQL endpoint. This
-	// rejects REST paths, alternate GitHub API hosts, URL variants, and GraphQL GET.
 	parsedURL, parseErr := url.Parse(rawURL)
 	if parseErr != nil {
 		return nil, fmt.Errorf("invalid GitHub API URL: %w", parseErr)
 	}
-	if strings.Contains(strings.ToLower(parsedURL.Hostname()), "github") {
-		if rawURL != graphQLURL {
-			return nil, fmt.Errorf("GitHub REST API requests are disabled; only the exact GraphQL endpoint is allowed")
+	if parsedURL.Hostname() == "api.github.com" {
+		if parsedURL.Scheme != "https" || parsedURL.User != nil || parsedURL.Fragment != "" {
+			return nil, fmt.Errorf("GitHub API requests must use a clean HTTPS URL")
 		}
-		if method != http.MethodPost {
-			return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+		if rawURL == graphQLURL {
+			if method != http.MethodPost {
+				return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+			}
+		} else {
+			if method != http.MethodGet {
+				return nil, fmt.Errorf("GitHub Actions run-count requests must use GET")
+			}
+			parts := strings.Split(strings.Trim(parsedURL.Path, "/"), "/")
+			if len(parts) != 5 || parts[0] != "repos" || parts[1] == "" || parts[2] == "" || parts[3] != "actions" || parts[4] != "runs" {
+				return nil, fmt.Errorf("unsupported GitHub REST API endpoint")
+			}
+			query := parsedURL.Query()
+			statuses := map[string]bool{"in_progress": true, "queued": true, "pending": true, "waiting": true, "requested": true}
+			if len(query) != 2 || len(query["status"]) != 1 || !statuses[query.Get("status")] ||
+				len(query["per_page"]) != 1 || query.Get("per_page") != "1" {
+				return nil, fmt.Errorf("unsupported GitHub Actions run-count query")
+			}
 		}
+	} else if strings.Contains(strings.ToLower(parsedURL.Hostname()), "github") {
+		return nil, fmt.Errorf("unsupported GitHub API host")
 	}
 	var requestBody []byte
 	var err error
