@@ -404,6 +404,31 @@ func applyOverviewWorkflowCounts(repo repository, running, queued int, now time.
 	return repo
 }
 
+// These helpers keep the two displayed counters independently updateable when
+// applying a partial GraphQL result. They do not issue network requests.
+func applyOverviewWorkflowStatusCount(repo repository, metric string, value int, now time.Time) repository {
+	switch metric {
+	case "running":
+		repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown = value, true
+		repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError = now, ""
+	case "queued":
+		repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = value, true
+		repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
+	}
+	return repo
+}
+
+func markOverviewWorkflowStatusCountError(repo repository, metric string, err error) repository {
+	message := "repository-wide GraphQL " + metric + " count unavailable: " + err.Error()
+	switch metric {
+	case "running":
+		repo.RunningWorkflowCountKnown, repo.RunningWorkflowError = false, message
+	case "queued":
+		repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowError = false, message
+	}
+	return repo
+}
+
 
 
 const (
