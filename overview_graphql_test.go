@@ -90,7 +90,7 @@ func overviewCISnapshotPayload(aliasCount, firstIndex int, truncated bool) strin
 
 func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
-	var discoveryRequests, enrichmentRequests, ciRequests, totalGraphQL atomic.Int32
+	var discoveryRequests, ciRequests, totalGraphQL atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
 			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
@@ -114,41 +114,30 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
-		if strings.Contains(query, "checkSuites") {
-			ciRequests.Add(1)
-			count := strings.Count(query, "node(id:")
-			if count < 1 || count > 10 {
-				t.Fatalf("CI snapshot contains %d repositories; want 1..10", count)
-			}
-			first := int(ciRequests.Load()-1) * 5
-			return overviewResponse(req, http.StatusOK, overviewCISnapshotPayload(count, first, false), nil), nil
+		if !strings.Contains(query, "checkSuites") {
+			t.Fatalf("unexpected redundant repository metadata request: %s", query)
 		}
-		enrichmentRequests.Add(1)
-		if !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
-			t.Fatalf("metadata query omitted repository metrics: %s", query)
-		}
-		if strings.Contains(query, "checkSuites") {
-			t.Fatalf("metadata query unexpectedly loaded CI: %s", query)
-		}
+		ciRequests.Add(1)
 		count := strings.Count(query, "node(id:")
-		if count < 1 || count > 5 {
-			t.Fatalf("metadata batch contains %d repositories; want 1..5", count)
+		if count < 1 || count > 10 {
+			t.Fatalf("CI snapshot contains %d repositories; want 1..10", count)
 		}
-		return overviewResponse(req, http.StatusOK, overviewBatchPayloadWithoutChecks(count, int(enrichmentRequests.Load()-1)*5), nil), nil
+		first := int(ciRequests.Load()-1) * 5
+		return overviewResponse(req, http.StatusOK, overviewCISnapshotPayload(count, first, false), nil), nil
 	})
 	repos, err := client.fetchOverviewRepositories(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
-	if discoveryRequests.Load() != 1 || enrichmentRequests.Load() != 3 || ciRequests.Load() != 2 || totalGraphQL.Load() != 6 {
-		t.Fatalf("requests: discovery=%d metadata=%d CI=%d total=%d; want 1,3,2,6", discoveryRequests.Load(), enrichmentRequests.Load(), ciRequests.Load(), totalGraphQL.Load())
+	if discoveryRequests.Load() != 1 || ciRequests.Load() != 2 || totalGraphQL.Load() != 3 {
+		t.Fatalf("requests: discovery=%d CI=%d total=%d; want 1,2,3", discoveryRequests.Load(), ciRequests.Load(), totalGraphQL.Load())
 	}
 	if len(repos) != 12 {
 		t.Fatalf("repositories=%d, want 12", len(repos))
 	}
 	for i, repo := range repos {
-		if !repo.OverviewCountsKnown || repo.Issues != 17 || repo.PRs != 4 || repo.BranchN != 9 {
-			t.Fatalf("repo %s metrics not enriched: %+v", repo.FullName, repo)
+		if repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 0 {
+			t.Fatalf("repo %s retained out-of-scope metadata: %+v", repo.FullName, repo)
 		}
 		if repo.OverviewPending {
 			t.Fatalf("repo %s remained pending", repo.FullName)
@@ -168,39 +157,25 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		}
 	}
 }
-
-func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
+func TestRepositoryCISnapshotQueryUsesBoundedCheckSuiteFields(t *testing.T) {
 	repos := []repository{
 		{FullName: "acme/api", NodeID: "gid-api", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
 		{FullName: "acme/web", NodeID: "gid-web", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
 		{FullName: "acme/worker", NodeID: "gid-worker", CIKnown: true, HasCI: true, OverviewActionsProbe: true},
 	}
-	query, err := buildOverviewBatchQuery(repos)
+	query, err := buildRepositoryCISnapshotQuery(repos)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"r0: node(id:\"gid-api\")", "r1: node(id:\"gid-web\")", "r2: node(id:\"gid-worker\")", "issues(states:OPEN, first:1)", "pullRequests(states:OPEN, first:1)", "refs(refPrefix:\"refs/heads/\", first:1)"} {
+	for _, want := range []string{"r0: node(id:\"gid-api\")", "r1: node(id:\"gid-web\")", "r2: node(id:\"gid-worker\")", "checkSuites(last:5)", "refs(refPrefix:\"refs/heads/\", first:10)", "recentHistory: history(first:2)"} {
 		if !strings.Contains(query, want) {
-			t.Fatalf("metadata query missing %q: %s", want, query)
+			t.Fatalf("CI snapshot query missing %q: %s", want, query)
 		}
 	}
-	if strings.Contains(query, "checkSuites") || strings.Contains(query, "workflowRun") {
-		t.Fatalf("lightweight metadata query included CI details: %s", query)
-	}
-	ciQuery, err := buildRepositoryCISnapshotQuery(repos)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"checkSuites(last:5)", "nodes { id status", "refs(refPrefix:\"refs/heads/\", first:10)", "recentHistory: history(first:2)", "checkSuites(last:2)", "workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle }"} {
-		if !strings.Contains(ciQuery, want) {
-			t.Fatalf("follow-up CI query missing %q: %s", want, ciQuery)
-		}
-	}
-	if _, err := buildOverviewBatchQuery(make([]repository, overviewGraphQLBatchSizeMax+1)); err == nil {
-		t.Fatal("batch builder accepted more than maximum repositories")
+	if _, err := buildRepositoryCISnapshotQuery(make([]repository, 11)); err == nil {
+		t.Fatal("CI snapshot builder accepted more than ten repositories")
 	}
 }
-
 func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testing.T) {
 	var graphqlRequests, actionsRequests atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
@@ -224,8 +199,8 @@ func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testin
 		t.Fatal(err)
 	}
 	got := repos[0]
-	if graphqlRequests.Load() != 3 || actionsRequests.Load() != 0 {
-		t.Fatalf("GraphQL=%d REST=%d; want 3 GraphQL and zero REST", graphqlRequests.Load(), actionsRequests.Load())
+	if graphqlRequests.Load() != 2 || actionsRequests.Load() != 0 {
+		t.Fatalf("GraphQL=%d REST=%d; want 2 GraphQL and zero REST", graphqlRequests.Load(), actionsRequests.Load())
 	}
 	if !got.RunningWorkflowCountKnown || got.RunningWorkflowCount != 1 || !got.QueuedWorkflowCountKnown || got.QueuedWorkflowCount != 1 || !got.CIRunsTruncated {
 		t.Fatalf("sampled counts should be known lower bounds: %+v", got)
@@ -237,8 +212,8 @@ func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testin
 	if !got.OverviewLatestCheckKnown {
 		t.Fatalf("default HEAD latest check should remain available from the GraphQL snapshot: %+v", got)
 	}
-	if !got.OverviewCountsKnown || got.Issues != 1 || got.PRs != 2 || got.BranchN != 3 {
-		t.Fatalf("repository metrics were lost: %+v", got)
+	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 {
+		t.Fatalf("out-of-scope repository metadata was fetched: %+v", got)
 	}
 }
 
@@ -377,20 +352,18 @@ func TestOverviewBatchCompletionUpdatesRowsBeforeAllBatchesFinish(t *testing.T) 
 	}
 	completed := make([]repository, len(requested))
 	for i, repo := range requested {
-		detail := &overviewRepoDetail{}
-		detail.Default = nil
-		completed[i] = applyOverviewDetail(repo, detail, time.Now())
+		completed[i] = applyOverviewNoCI(repo, time.Now())
+		completed[i].OverviewPending = false
 	}
 	updated, cmd := m.Update(overviewBatchMsg{requested: requested, repos: completed})
 	got := updated.(model)
-	if cmd == nil || !got.repos[0].OverviewCountsKnown || got.repos[0].OverviewPending {
+	if cmd == nil || !got.repos[0].RunningWorkflowCountKnown || got.repos[0].OverviewPending {
 		t.Fatalf("first batch was not applied while later repositories remained: cmd=%v repo=%+v", cmd != nil, got.repos[0])
 	}
 	if !got.overviewLoading || !got.busyRepos || got.overviewBatchDone != 5 {
 		t.Fatalf("progress state after first batch: loading=%v busy=%v done=%d", got.overviewLoading, got.busyRepos, got.overviewBatchDone)
 	}
 }
-
 func TestPendingOverviewRowsUseStaticOrAnimatedPlaceholdersAsConfigured(t *testing.T) {
 	repo := &repository{OverviewPending: true}
 	sr, sq, sl, si, sb, sp := overviewRowMetrics(repo, time.Now(), 0, false)
@@ -421,7 +394,8 @@ func TestOverviewGraphQLBatchTimeoutDoesNotFanOutREST(t *testing.T) {
 		return nil, fmt.Errorf("unexpected request")
 	})
 	previous := []repository{{
-		FullName: "acme/api", RunningWorkflowCount: 7, RunningWorkflowCountKnown: true,
+		FullName: "acme/api", CIKnown: true, HasCI: true, PushedAt: time.Now().Add(-time.Hour).Format(time.RFC3339),
+		RunningWorkflowCount: 7, RunningWorkflowCountKnown: true,
 		QueuedWorkflowCount: 2, QueuedWorkflowCountKnown: true, Issues: 9, PRs: 3, BranchN: 4,
 		OverviewCountsKnown: true,
 	}}
