@@ -5725,7 +5725,7 @@ func (m model) helpView() string {
 }
 func main() {
 	cacheFlag := flag.String("cache", "", "cache file path (default: user cache directory)")
-		showVersion := flag.Bool("version", false, "print version and exit")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("gh-fleet %s\n", version)
