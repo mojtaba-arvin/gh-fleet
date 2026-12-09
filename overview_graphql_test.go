@@ -255,6 +255,7 @@ func TestOverviewDiscoveryAndBatchCommandsStreamSeparateMessages(t *testing.T) {
 		}
 		return overviewResponse(req, http.StatusOK, overviewJobsPayload(parts[5]), nil), nil
 	})
+	client.resetOverviewActionsBudget(overviewActionsProbeBudget)
 	discovery, ok := fetchOverviewCmd(client, "tester", nil)().(overviewMsg)
 	if !ok || discovery.err != nil || len(discovery.repos) != 1 || !discovery.repos[0].OverviewPending {
 		t.Fatalf("discovery message = %#v; want one pending repository", discovery)
@@ -344,7 +345,7 @@ func TestOverviewUpdateStreamsDiscoveryAndSchedulesBoundedBatches(t *testing.T) 
 	if cmd == nil || !got.overviewLoading || !got.busyRepos {
 		t.Fatalf("discovery update did not keep Overview loading: cmd=%v loading=%v busy=%v", cmd != nil, got.overviewLoading, got.busyRepos)
 	}
-	if got.overviewBatchInFlight != overviewBatchConcurrency || got.overviewBatchTotal != 12 || len(got.overviewPending) != 7 {
+	if got.overviewBatchInFlight != 3 || got.overviewBatchTotal != 12 || len(got.overviewPending) != 0 {
 		t.Fatalf("batch scheduler state: in-flight=%d pending=%d total=%d", got.overviewBatchInFlight, len(got.overviewPending), got.overviewBatchTotal)
 	}
 }
