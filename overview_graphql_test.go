@@ -124,8 +124,8 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			return overviewResponse(req, http.StatusOK, overviewCISnapshotPayload(count, first, false), nil), nil
 		}
 		enrichmentRequests.Add(1)
-		if !strings.Contains(query, "pullRequests(states:OPEN, first:1)") {
-			t.Fatalf("metadata query omitted repository metrics: %s", query)
+		if !strings.Contains(query, "defaultBranchRef { name") || strings.Contains(query, "issues(") || strings.Contains(query, "pullRequests(") || strings.Contains(query, "refs(") {
+			t.Fatalf("metadata query must fetch only the default branch identity: %s", query)
 		}
 		if strings.Contains(query, "checkSuites") {
 			t.Fatalf("metadata query unexpectedly loaded CI: %s", query)
@@ -147,8 +147,8 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		t.Fatalf("repositories=%d, want 12", len(repos))
 	}
 	for i, repo := range repos {
-		if !repo.OverviewCountsKnown || repo.Issues != 17 || repo.PRs != 4 || repo.BranchN != 9 {
-			t.Fatalf("repo %s metrics not enriched: %+v", repo.FullName, repo)
+		if !repo.OverviewCountsKnown || repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 0 {
+			t.Fatalf("repo %s retained out-of-scope metadata: %+v", repo.FullName, repo)
 		}
 		if repo.OverviewPending {
 			t.Fatalf("repo %s remained pending", repo.FullName)
@@ -179,7 +179,7 @@ func TestOverviewBatchQueryUsesAliasesAndBoundedCheckSuiteFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"r0: node(id:\"gid-api\")", "r1: node(id:\"gid-web\")", "r2: node(id:\"gid-worker\")", "issues(states:OPEN, first:1)", "pullRequests(states:OPEN, first:1)", "refs(refPrefix:\"refs/heads/\", first:1)"} {
+	for _, want := range []string{"r0: node(id:\"gid-api\")", "r1: node(id:\"gid-web\")", "r2: node(id:\"gid-worker\")", "defaultBranchRef { name"} {
 		if !strings.Contains(query, want) {
 			t.Fatalf("metadata query missing %q: %s", want, query)
 		}
@@ -237,8 +237,8 @@ func TestOverviewTruncatedHeadCheckSuiteSampleDoesNotTriggerRESTFanout(t *testin
 	if !got.OverviewLatestCheckKnown {
 		t.Fatalf("default HEAD latest check should remain available from the GraphQL snapshot: %+v", got)
 	}
-	if !got.OverviewCountsKnown || got.Issues != 1 || got.PRs != 2 || got.BranchN != 3 {
-		t.Fatalf("repository metrics were lost: %+v", got)
+	if !got.OverviewCountsKnown || got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 {
+		t.Fatalf("out-of-scope repository metadata was fetched: %+v", got)
 	}
 }
 
