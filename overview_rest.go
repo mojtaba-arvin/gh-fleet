@@ -20,6 +20,7 @@ const (
 	overviewGraphQLBatchSizeDefault = 25
 	overviewGraphQLBatchSizeMax     = 25
 	overviewBatchConcurrency        = 1
+	overviewChecksPerRepository     = 5
 )
 
 // Discovery deliberately returns only fields needed to identify and order repositories.
@@ -384,9 +385,8 @@ func applyOverviewDetail(repo repository, detail *overviewRepoDetail, now time.T
 		}
 	}
 
-	// Repository-wide running/queued counts are populated from Actions REST status
-	// filters. CheckSuite data is scoped to the default-branch HEAD and is used
-	// only for the latest-check indicator, never as an all-branches count.
+	// CI run counts are derived from the bounded GraphQL branch/check-suite snapshot.
+	// The snapshot is explicitly marked partial when any nested connection is truncated.
 	if totalSuites > len(suites) {
 		errText := fmt.Sprintf("default-branch HEAD has more than %d check suites; latest check unavailable", overviewChecksPerRepository)
 		repo.OverviewLatestCheckKnown = false
