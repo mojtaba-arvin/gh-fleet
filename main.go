@@ -32,7 +32,6 @@ const (
 	idleCIInactivityThreshold   = 10 * time.Minute
 	recentPushWindow            = 3 * 24 * time.Hour
 	idlePanelMaxHeight          = 8
-	apiRoot                     = "https://api.github.com"
 	graphQLURL                  = "https://api.github.com/graphql"
 	allRefreshInterval          = 5 * time.Minute
 	staleRepoRefreshInterval    = 15 * time.Minute
@@ -432,6 +431,14 @@ func parseRetryAfter(value string, now time.Time) time.Time {
 }
 
 func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.Reader, etagKey string) (*http.Response, error) {
+	// Keep the runtime GitHub API contract GraphQL-only. Workflow logs are fetched
+	// separately through the explicit on-demand gh CLI action.
+	if strings.HasPrefix(rawURL, "https://api.github.com/") && rawURL != graphQLURL {
+		return nil, fmt.Errorf("GitHub REST API requests are disabled; use GraphQL")
+	}
+	if rawURL == graphQLURL && method != http.MethodPost {
+		return nil, fmt.Errorf("GitHub GraphQL requests must use POST")
+	}
 	var requestBody []byte
 	var err error
 	if body != nil {
@@ -860,6 +867,9 @@ type repoResponse struct {
 											Nodes []graphQLCheckSuite `json:"nodes"`
 										} `json:"checkSuites"`
 									} `json:"nodes"`
+									Page struct {
+										HasNext bool `json:"hasNextPage"`
+									} `json:"pageInfo"`
 								} `json:"recentHistory"`
 							} `json:"target"`
 						} `json:"nodes"`
@@ -901,6 +911,9 @@ type repositoryCISnapshot struct {
 							Nodes []graphQLCheckSuite `json:"nodes"`
 						} `json:"checkSuites"`
 					} `json:"nodes"`
+					Page struct {
+						HasNext bool `json:"hasNextPage"`
+					} `json:"pageInfo"`
 				} `json:"recentHistory"`
 			} `json:"target"`
 		} `json:"nodes"`
@@ -925,7 +938,7 @@ func buildRepositoryCISnapshotQuery(repos []repository) (string, error) {
 		if repo.GraphQLID == "" {
 			return "", fmt.Errorf("repository %q has no GraphQL node ID", repo.FullName)
 		}
-		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.GraphQLID))
+		fmt.Fprintf(&query, "\n r%d: node(id:%s) { ... on Repository { nameWithOwner defaultBranchRef { name target { ... on Commit { checkSuites(last:5) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } } } refs(refPrefix:\"refs/heads/\", first:10) { nodes { name target { ... on Commit { recentHistory: history(first:2) { nodes { checkSuites(last:2) { totalCount nodes { status conclusion createdAt updatedAt url app { name slug } creator { login } workflowRun { databaseId runNumber event url createdAt updatedAt displayTitle } } } } pageInfo { hasNextPage } } } } } pageInfo { hasNextPage } } } }", i, strconv.Quote(repo.GraphQLID))
 	}
 	query.WriteString("}")
 	return query.String(), nil
@@ -1002,6 +1015,9 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 				repo.CIRunsTruncated = true
 			}
 		}
+		if ref.Target.RecentHistory.Page.HasNext {
+			repo.CIRunsTruncated = true
+		}
 	}
 	repo.CIRunsTruncated = repo.CIRunsTruncated || snapshot.Refs.Page.HasNext
 	repo.CIFetchedAt = now
@@ -1042,42 +1058,40 @@ func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []r
 	if err := json.Unmarshal(body, &budget); err == nil {
 		c.observeGraphQLRateLimit(budget.Data.RateLimit)
 	}
-	if len(result.Errors) > 0 {
-		c.pauseForGraphQLFailure(result.Errors[0].Message)
-		return nil, fmt.Errorf("repository CI GraphQL: %s", result.Errors[0].Message)
+	var snapshotErr error
+	for _, graphErr := range result.Errors {
+		c.pauseForGraphQLFailure(graphErr.Message)
+		if snapshotErr == nil {
+			snapshotErr = fmt.Errorf("repository CI GraphQL: %s", graphErr.Message)
+		}
 	}
 	updated := make([]repository, 0, len(requested))
 	for i, repo := range requested {
 		snapshot := result.Data[fmt.Sprintf("r%d", i)]
 		if snapshot == nil {
-			return updated, fmt.Errorf("repository CI snapshot missing %s", repo.FullName)
+			updated = append(updated, repo)
+			if snapshotErr == nil {
+				snapshotErr = fmt.Errorf("repository CI snapshot missing %s", repo.FullName)
+			}
+			continue
 		}
 		enriched := applyRepositoryCISnapshot(repo, snapshot, time.Now())
-		running, runningErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "in_progress")
-		if runningErr != nil {
-			if c.requestPaused() {
-				updated = append(updated, enriched)
-				return updated, runningErr
+		running, queued := 0, 0
+		for _, item := range enriched.Runs {
+			switch strings.ToLower(item.Status) {
+			case "in_progress":
+				running++
+			case "queued", "requested", "pending", "waiting":
+				queued++
 			}
-			enriched = markOverviewWorkflowStatusCountError(enriched, "running", runningErr)
-		} else {
-			enriched = applyOverviewWorkflowStatusCount(enriched, "running", running, time.Now())
 		}
-		queued, queuedErr := c.fetchOverviewWorkflowStatusCount(ctx, repo.FullName, "queued")
-		if queuedErr != nil {
-			if c.requestPaused() {
-				updated = append(updated, enriched)
-				return updated, queuedErr
-			}
-			enriched = markOverviewWorkflowStatusCountError(enriched, "queued", queuedErr)
-		} else {
-			enriched = applyOverviewWorkflowStatusCount(enriched, "queued", queued, time.Now())
-		}
-		enriched.ActionsLastProbeAt = time.Now()
+		now := time.Now()
+		enriched = applyOverviewWorkflowCounts(enriched, running, queued, now)
+		enriched.ActionsLastProbeAt = now
 		enriched.ActionsLastProbePushAt = enriched.PushedAt
 		updated = append(updated, enriched)
 	}
-	return updated, nil
+	return updated, snapshotErr
 }
 
 func (c *apiClient) fetchRepositories(ctx context.Context, baseline time.Time, previous []repository) (string, []repository, error) {
@@ -1372,50 +1386,84 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 	if repo.Default == "" {
 		return nil, nil
 	}
+	parts := strings.SplitN(repo.FullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return nil, fmt.Errorf("invalid repository name %q for commit history", repo.FullName)
+	}
 	since := time.Now().Add(-time.Duration(activityHistoryDays) * 24 * time.Hour).UTC().Format(time.RFC3339)
-	var commits []commitInfo
-	for page := 1; ; page++ {
-		endpoint := fmt.Sprintf("%s/repos/%s/commits?sha=%s&since=%s&per_page=100&page=%d",
-			apiRoot, repo.FullName, url.QueryEscape(repo.Default), url.QueryEscape(since), page)
-		resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
-		if err != nil {
-			return nil, err
+	const query = `query($owner:String!,$name:String!,$ref:String!,$since:GitTimestamp!) {
+		rateLimit { cost remaining resetAt }
+		repository(owner:$owner,name:$name) {
+			ref(qualifiedName:$ref) {
+				target { ... on Commit {
+					history(first:100,since:$since) {
+						nodes { oid committedDate messageHeadline author { name user { login } } }
+					}
+				} }
+			}
 		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp)
-			resp.Body.Close()
-			return nil, err
-		}
-		var data []struct {
-			SHA    string `json:"sha"`
-			Commit struct {
-				Committer struct {
-					Date string `json:"date"`
-				} `json:"committer"`
-				Message string `json:"message"`
-				Author  struct {
-					Name string `json:"name"`
-				} `json:"author"`
-			} `json:"commit"`
-			Author struct {
-				Login string `json:"login"`
-			} `json:"author"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&data)
+	}`
+	payload, _ := json.Marshal(map[string]any{
+		"query": query,
+		"variables": map[string]any{
+			"owner": parts[0], "name": parts[1], "ref": "refs/heads/" + repo.Default, "since": since,
+		},
+	})
+	resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
 		resp.Body.Close()
-		if err != nil {
-			return nil, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err)
+		return nil, err
+	}
+	var result struct {
+		Data struct {
+			RateLimit  overviewGraphQLRateLimit `json:"rateLimit"`
+			Repository *struct {
+				Ref *struct {
+					Target *struct {
+						History struct {
+							Nodes []struct {
+								OID      string `json:"oid"`
+								Date     string `json:"committedDate"`
+								Headline string `json:"messageHeadline"`
+								Author   struct {
+									Name string `json:"name"`
+									User struct {
+										Login string `json:"login"`
+									} `json:"user"`
+								} `json:"author"`
+							} `json:"nodes"`
+						} `json:"history"`
+					} `json:"target"`
+				} `json:"ref"`
+			} `json:"repository"`
+		} `json:"data"`
+		Errors []graphQLError `json:"errors"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&result)
+	resp.Body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err)
+	}
+	c.observeGraphQLRateLimit(result.Data.RateLimit)
+	if len(result.Errors) > 0 {
+		for _, graphErr := range result.Errors {
+			c.pauseForGraphQLFailure(graphErr.Message)
 		}
-		for _, item := range data {
-			commits = append(commits, commitInfo{
-				SHA: item.SHA, Date: item.Commit.Committer.Date,
-				Msg:    strings.SplitN(item.Commit.Message, "\n", 2)[0],
-				Author: item.Commit.Author.Name, AuthorLogin: item.Author.Login,
-			})
-		}
-		if len(data) < 100 {
-			break
-		}
+		return nil, fmt.Errorf("commit history GraphQL for %s: %s", repo.FullName, result.Errors[0].Message)
+	}
+	if result.Data.Repository == nil || result.Data.Repository.Ref == nil || result.Data.Repository.Ref.Target == nil {
+		return nil, nil
+	}
+	var commits []commitInfo
+	for _, item := range result.Data.Repository.Ref.Target.History.Nodes {
+		commits = append(commits, commitInfo{
+			SHA: item.OID, Date: item.Date, Msg: item.Headline,
+			Author: item.Author.Name, AuthorLogin: item.Author.User.Login,
+		})
 	}
 	return commits, nil
 }
@@ -2679,13 +2727,15 @@ func mergeRepositorySnapshot(next, previous repository) repository {
 		next.RunningWorkflowCount = previous.RunningWorkflowCount
 		next.RunningWorkflowCountKnown = previous.RunningWorkflowCountKnown
 		next.RunningWorkflowFetchedAt = previous.RunningWorkflowFetchedAt
-		next.RunningWorkflowError = previous.RunningWorkflowError
+		// Drop cached errors from the former per-repository Actions REST probes.
+		// The current snapshot path is GraphQL-only and will set a fresh error if needed.
+		next.RunningWorkflowError = ""
 	}
 	if next.QueuedWorkflowFetchedAt.IsZero() {
 		next.QueuedWorkflowCount = previous.QueuedWorkflowCount
 		next.QueuedWorkflowCountKnown = previous.QueuedWorkflowCountKnown
 		next.QueuedWorkflowFetchedAt = previous.QueuedWorkflowFetchedAt
-		next.QueuedWorkflowError = previous.QueuedWorkflowError
+		next.QueuedWorkflowError = ""
 	}
 	if next.ActionsLastProbeAt.IsZero() {
 		next.ActionsLastProbeAt = previous.ActionsLastProbeAt
@@ -3391,22 +3441,26 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "prs":
 			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
 		}
+		partial := (metric == "running" || metric == "queued") && repo.CIRunsTruncated
+		if partial {
+			incomplete++
+		}
 		if !known && !repo.OverviewPending && errText == "" {
-			// Older cache snapshots already contain these GraphQL counts.
 			if metric == "issues" || metric == "branches" || metric == "prs" {
 				known = !repo.Fetched.IsZero()
 				fetched = repo.Fetched
 			}
 		}
 		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
-			incomplete++
+			if !partial {
+				incomplete++
+			}
 			continue
 		}
 		total += value
 	}
 	return total, incomplete
 }
-
 func overviewTotalLabel(total, incomplete int) string {
 	if incomplete > 0 {
 		if total == 0 {
@@ -3432,8 +3486,14 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 			incomplete++
 			continue
 		}
-		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+		partial := repo.CIRunsTruncated
+		if partial {
 			incomplete++
+		}
+		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+			if !partial {
+				incomplete++
+			}
 			continue
 		}
 		if value > 0 {
@@ -3442,7 +3502,6 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 	}
 	return total, incomplete
 }
-
 func (m model) renderOverviewSummary() string {
 	now := time.Now()
 	runningRepos, runningIncomplete := overviewActiveRepoTotal(m.repos, "running", now)
@@ -3548,12 +3607,15 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 	return strconv.Itoa(value)
 }
 
-func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
+func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time, lowerBound bool) string {
 	if errText != "" {
 		return "ERR"
 	}
 	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 		return "?"
+	}
+	if lowerBound {
+		return fmt.Sprintf("≥%d", value)
 	}
 	if value == 0 {
 		return "-"
@@ -3610,8 +3672,8 @@ func overviewIsSpinner(value string) bool {
 }
 
 func overviewRowMetrics(repo *repository, now time.Time, frame int, animate bool) (running, queued, latest, issues, branches, prs string) {
-	running = overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now)
-	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now)
+	running = overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
+	queued = overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
 	latestRepo := repository{LatestWorkflowRun: repo.OverviewLatestCheck, LatestWorkflowRunKnown: repo.OverviewLatestCheckKnown, LatestWorkflowRunError: repo.OverviewLatestCheckError}
 	latest = latestWorkflowCompactLabel(&latestRepo, now)
 	if repo.OverviewLatestCheckKnown && (repo.OverviewLatestCheckFetchedAt.IsZero() || repo.OverviewLatestCheckFetchedAt.After(now.Add(time.Minute)) || now.Sub(repo.OverviewLatestCheckFetchedAt) > allRefreshInterval) {
@@ -5792,7 +5854,7 @@ func (m model) helpView() string {
 		"  Actions requests are capped at four concurrent workers; ETags and 304 responses reuse validated data.",
 		"  Missing data is ?, request failures are ERR, and last-known values are shown without suffix markers.",
 		"  Repositories, CI queue, and In Flight / Waiting load their detailed data separately.",
-		"  Workflow logs use REST only when explicitly opened; rate-limit resets pause requests.",
+		"  Workflow logs are fetched through gh only when explicitly opened; rate-limit resets pause requests.",
 		"  Cached data remains visible during API outages; stale data is labelled.",
 		"  Space refreshes the active tab; r / R do not send requests; C clears local cache only.",
 		"  Agent events are read-only from --agent-events or GH_FLEET_AGENT_EVENTS.",

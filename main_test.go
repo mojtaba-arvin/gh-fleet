@@ -1474,7 +1474,7 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	if got := overviewCountLabel(0, true, now, "", now); got != "0" {
 		t.Fatalf("fresh known zero = %q, want 0", got)
 	}
-	if got := overviewWorkflowCountLabel(0, true, now, "", now); got != "-" {
+	if got := overviewWorkflowCountLabel(0, true, now, "", now, false); got != "-" {
 		t.Fatalf("known zero workflow count = %q, want -", got)
 	}
 }
