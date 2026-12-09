@@ -903,9 +903,10 @@ type repositoryCISnapshot struct {
 							Nodes []graphQLCheckSuite `json:"nodes"`
 						} `json:"checkSuites"`
 					} `json:"nodes"`
-				
-				Page struct { HasNext bool `json:"hasNextPage"` } `json:"pageInfo"`
-			} `json:"recentHistory"`
+					Page struct {
+						HasNext bool `json:"hasNextPage"`
+					} `json:"pageInfo"`
+				} `json:"recentHistory"`
 			} `json:"target"`
 		} `json:"nodes"`
 		Page struct {
@@ -1002,9 +1003,13 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 			for _, suite := range commit.CheckSuites.Nodes {
 				appendSuite(ref.Name, suite, false)
 			}
-			if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) { repo.CIRunsTruncated = true }
+			if commit.CheckSuites.Total > len(commit.CheckSuites.Nodes) {
+				repo.CIRunsTruncated = true
+			}
 		}
-		if ref.Target.RecentHistory.Page.HasNext { repo.CIRunsTruncated = true }
+		if ref.Target.RecentHistory.Page.HasNext {
+			repo.CIRunsTruncated = true
+		}
 	}
 	repo.CIRunsTruncated = repo.CIRunsTruncated || snapshot.Refs.Page.HasNext
 	repo.CIFetchedAt = now
@@ -1363,7 +1368,9 @@ func (c *apiClient) fetchBranches(ctx context.Context, fullName, after string) (
 }
 
 func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]commitInfo, error) {
-	if repo.Default == "" { return nil, nil }
+	if repo.Default == "" {
+		return nil, nil
+	}
 	parts := strings.SplitN(repo.FullName, "/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return nil, fmt.Errorf("invalid repository name %q for commit history", repo.FullName)
@@ -1390,9 +1397,13 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 			"since": since, "after": nullable(after),
 		}})
 		resp, err := c.request(ctx, http.MethodPost, graphQLURL, bytes.NewReader(payload), "")
-		if err != nil { return commits, err }
+		if err != nil {
+			return commits, err
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err = responseError(resp); resp.Body.Close(); return commits, err
+			err = responseError(resp)
+			resp.Body.Close()
+			return commits, err
 		}
 		var result struct {
 			Data struct {
@@ -1410,7 +1421,10 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 										User struct { Login string `json:"login"` } `json:"user"`
 									} `json:"author"`
 								} `json:"nodes"`
-								Page struct { HasNext bool `json:"hasNextPage"`; End string `json:"endCursor"` } `json:"pageInfo"`
+								Page struct {
+					HasNext bool   `json:"hasNextPage"`
+					End     string `json:"endCursor"`
+				} `json:"pageInfo"`
 							} `json:"history"`
 						} `json:"target"`
 					} `json:"ref"`
@@ -1418,20 +1432,32 @@ func (c *apiClient) fetchCommitHistory(ctx context.Context, repo repository) ([]
 			} `json:"data"`
 			Errors []graphQLError `json:"errors"`
 		}
-		err = json.NewDecoder(resp.Body).Decode(&result); resp.Body.Close()
-		if err != nil { return commits, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err) }
+		err = json.NewDecoder(resp.Body).Decode(&result)
+		resp.Body.Close()
+		if err != nil {
+			return commits, fmt.Errorf("decode commit history for %s: %w", repo.FullName, err)
+		}
 		c.observeGraphQLRateLimit(result.Data.RateLimit)
 		if len(result.Errors) > 0 {
-			for _, graphErr := range result.Errors { c.pauseForGraphQLFailure(graphErr.Message) }
+			for _, graphErr := range result.Errors {
+				c.pauseForGraphQLFailure(graphErr.Message)
+			}
 			return commits, fmt.Errorf("commit history GraphQL for %s: %s", repo.FullName, result.Errors[0].Message)
 		}
-		if result.Data.Repository == nil || result.Data.Repository.Ref == nil || result.Data.Repository.Ref.Target == nil { return commits, nil }
+		if result.Data.Repository == nil || result.Data.Repository.Ref == nil || result.Data.Repository.Ref.Target == nil {
+			return commits, nil
+		}
 		history := result.Data.Repository.Ref.Target.History
 		for _, item := range history.Nodes {
-			commits = append(commits, commitInfo{SHA:item.OID, Date:item.Date, Msg:item.Headline, Author:item.Author.Name, AuthorLogin:item.Author.User.Login})
+			commits = append(commits, commitInfo{
+				SHA: item.OID, Date: item.Date, Msg: item.Headline,
+				Author: item.Author.Name, AuthorLogin: item.Author.User.Login,
+			})
 		}
 		if !history.Page.HasNext { break }
-		if history.Page.End == "" || history.Page.End == after { return commits, fmt.Errorf("commit history pagination did not advance for %s", repo.FullName) }
+		if history.Page.End == "" || history.Page.End == after {
+			return commits, fmt.Errorf("commit history pagination did not advance for %s", repo.FullName)
+		}
 		after = history.Page.End
 	}
 	return commits, nil
