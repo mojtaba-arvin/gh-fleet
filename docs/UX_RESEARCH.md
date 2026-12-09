@@ -71,13 +71,13 @@ Backspace removes the final UTF-8 rune from search text so non-ASCII repository 
 
 The app is network-silent on startup, cache load, and tab navigation. Space is the explicit refresh action for the active tab; r/R do not start network requests.
 
-Overview uses one small GraphQL request per page of up to 100 repositories. Each node returns repository identity, visibility, pushed timestamp, and scalar total counts for open issues, open PRs, and branch refs. It does not fetch PR lists, branch lists, commit histories, or CheckSuite samples.
+Overview discovery uses one small GraphQL request per page of up to 50 repositories. Each node returns repository identity, visibility, pushed timestamp, workflow-file presence, and default-branch identity. A separate metadata query obtains scalar totals for open issues, open PRs, and branch refs in batches of up to 25 repositories.
 
-GitHub Actions has no cross-repository workflow-runs endpoint. For each repository, Overview fetches the newest 100 runs once. If the returned sample covers the full run history, running and queued counts are derived exactly from that sample. If `total_count` exceeds the sample, two filtered REST requests obtain exact `in_progress` and `queued` totals. A truncated sample is never represented as an exact count.
+GitHub GraphQL does not expose the Actions workflow-runs list as a repository-wide connection. gh-fleet uses `Commit.checkSuites` instead: one selective query samples the default-branch HEAD plus up to ten branch refs, two recent commits per branch, and two suites per commit. The fleet-wide scheduler admits at most ten repositories per refresh. Counts are deduplicated by workflow-run ID. If refs, commit history, or CheckSuite connections are truncated, the UI shows lower-bound counts (`≥n`) rather than claiming exact all-branches totals.
 
-Actions requests use a four-worker concurrency limit and ETags. The latest-run sample and each filtered status count have separate cache validators. A 304 reuses only the data validated by that request. Per-repository Actions failures do not discard other repositories or the GraphQL issue/PR/branch counts.
+GraphQL requests share one rate-limit-aware client, request spacing, quota reserve, and circuit breaker. Failed CI enrichment preserves the previous successful snapshot; it does not discard metadata or fan out into per-repository REST calls.
 
-Expected Overview requests for N repositories are `ceil(N/100)` GraphQL pages, plus N Actions samples, plus up to 2H exact status-count requests where H is the number of repositories with more than 100 workflow runs. The count requests are bounded to four concurrent workers. ETag 304 responses avoid payload transfer; rate-limit headers and retry delays are honored by the shared API client.
+At the default batch size, 100 repositories require two discovery pages, four metadata batches, and at most one CI snapshot request. The CI snapshot budget is ten repositories per refresh, regardless of fleet size; dormant repositories and repositories without workflow files do not trigger it.
 
 ## Cache controls
 
