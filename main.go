@@ -2847,8 +2847,13 @@ func (m model) repoByName(name string) *repository {
 }
 func (m model) visibleRepos() []*repository {
 	out := make([]*repository, 0, len(m.repos))
+	now := time.Now()
 	for i := range m.repos {
 		r := &m.repos[i]
+		pushed := parseTime(r.PushedAt)
+		if pushed.IsZero() || pushed.After(now) || now.Sub(pushed) > 7*24*time.Hour {
+			continue
+		}
 		if m.filter == "" || strings.Contains(strings.ToLower(r.Name), strings.ToLower(m.filter)) || strings.Contains(strings.ToLower(r.FullName), strings.ToLower(m.filter)) {
 			out = append(out, r)
 		}
@@ -3508,11 +3513,8 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 	return total, incomplete
 }
 func overviewTotalLabel(total, incomplete int) string {
-	if incomplete > 0 {
-		if total == 0 {
-			return "?"
-		}
-		return fmt.Sprintf("≥%d", total)
+	if incomplete > 0 && total == 0 {
+		return "-"
 	}
 	return strconv.Itoa(total)
 }
@@ -3654,16 +3656,10 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 }
 
 func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time, lowerBound bool) string {
-	if errText != "" {
-		return "ERR"
+	if errText != "" || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+		return "-"
 	}
-	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
-		return "?"
-	}
-	if lowerBound {
-		return fmt.Sprintf("≥%d", value)
-	}
-	if value == 0 {
+	if lowerBound && value == 0 {
 		return "-"
 	}
 	return strconv.Itoa(value)
