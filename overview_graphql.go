@@ -559,17 +559,20 @@ func (c *apiClient) fetchOverviewRepositories(ctx context.Context, previous []re
 		return nil, err
 	}
 	size := overviewGraphQLBatchSize()
+	var firstBatchErr error
 	for start := 0; start < len(repos); start += size {
 		end := min(start+size, len(repos))
 		batch, err := c.fetchOverviewBatch(ctx, repos[start:end])
 		if len(batch) > 0 {
 			copy(repos[start:end], batch)
 		}
-		if err != nil {
-			return repos, fmt.Errorf("Overview batch %d-%d: %w", start+1, end, err)
+		// A failed repository keeps its own error and cached counts, but must
+		// never prevent later repositories from receiving an exact probe.
+		if err != nil && firstBatchErr == nil {
+			firstBatchErr = fmt.Errorf("Overview batch %d-%d: %w", start+1, end, err)
 		}
 	}
-	return repos, nil
+	return repos, firstBatchErr
 }
 
 func fetchOverviewCmd(c *apiClient, login string, previous []repository) tea.Cmd {
