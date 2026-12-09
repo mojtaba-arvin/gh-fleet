@@ -1772,7 +1772,7 @@ func fetchReposCmd(c *apiClient, baseline time.Time, previous []repository) tea.
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		c.resetOverviewActionsBudget(10)
+		c.resetOverviewActionsBudget(overviewActionsProbeBudget)
 		login, repos, err := c.fetchRepositories(ctx, baseline, snapshot)
 		return reposMsg{login, repos, err}
 	}
@@ -2560,7 +2560,7 @@ func (m *model) refreshActiveTab(_ bool) []tea.Cmd {
 	m.focus = 0
 	m.busyRepos = true
 	m.lastErr = "Refreshing repositories…"
-	m.api.resetOverviewActionsBudget(10)
+	m.api.resetOverviewActionsBudget(overviewActionsProbeBudget)
 	return []tea.Cmd{fetchOverviewCmd(m.api, m.login, append([]repository(nil), m.repos...))}
 }
 func (m *model) clearCacheAndRefresh() []tea.Cmd {
