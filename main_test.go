@@ -1045,13 +1045,11 @@ func TestOverviewSortsByLastPushAge(t *testing.T) {
 	}
 }
 
-
-
 func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 	now := time.Now()
 	repo := repository{
 		FullName: "acme/payments", Name: "payments", URL: "https://github.com/acme/payments",
-		PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339),
+		PushedAt:             now.Add(-2 * time.Hour).Format(time.RFC3339),
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
 	}
