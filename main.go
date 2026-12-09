@@ -3894,7 +3894,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		}
 		running := overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
 		queued := overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
-		values := []string{m.repoLabel(repo), push, running, queued}
+		values := []string{repo.FullName, push, running, queued}
 		lineCells := make([]string, len(values))
 		for j, value := range values {
 			lineCells[j] = overviewColumnCell(value, widths[j], false)
@@ -4468,7 +4468,8 @@ func (m model) renderHeader(w int) string {
 	}
 	indicator := goodStyle.Render("●")
 	if m.busyRepos && m.animationEnabled {
-		indicator = activeStyle.Render(overviewSpinner(m.animationFrame))
+		frames := []string{"◐", "◓", "◑", "◒"}
+		indicator = activeStyle.Render(frames[m.animationFrame%len(frames)])
 	}
 	status := goodStyle.Render(indicator + " " + state)
 	if m.lastErr != "" {
@@ -5546,6 +5547,10 @@ func (m model) renderFooter(w int) string {
 		left = "FILTER: " + m.filter + "_   type to search  Enter accept  Esc clear"
 	}
 	left = fit(left, w)
+	if m.copyNotice != "" && time.Since(m.copyNoticeAt) < 4*time.Second && m.lastErr == "" {
+		left = fit(goodStyle.Render("✓ "+m.copyNotice), w)
+		right = ""
+	}
 	if right != "" {
 		left = fit(left, max(1, w-width(right)-1))
 	}
