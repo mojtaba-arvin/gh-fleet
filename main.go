@@ -3867,7 +3867,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 	}
 	nameW := max(8, min(36, w-30))
 	widths := []int{nameW, 9, 7, 7}
-	headers := []string{"REPOSITORY", "LAST PUSH", "RUN", "QUEUED"}
+	headers := []string{"REPOSITORY", "LAST PUSH", "RUNNING", "QUEUED"}
 	cells := make([]string, len(headers))
 	for i, header := range headers {
 		cells[i] = overviewColumnCell(header, widths[i], false)
@@ -5672,7 +5672,7 @@ func (m model) helpView() string {
 		"One row per repository. Only the requested monitoring data is shown.", "",
 		"  REPOSITORY   GitHub repository name",
 		"  LAST PUSH    Time since the repository's latest push",
-		"  RUN          Sampled running GitHub Actions workflow runs",
+		"  RUNNING      Sampled running GitHub Actions workflow runs",
 		"  QUEUED       Sampled queued GitHub Actions workflow runs", "",
 		"  ↑ / ↓, j / k     Select repository",
 		"  Home / End       First / last repository",
