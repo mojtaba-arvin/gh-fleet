@@ -3869,8 +3869,8 @@ func (m model) renderAttentionRows(w, h int) []string {
 		return nil
 	}
 	nameW := max(8, min(36, w-30))
-	widths := []int{nameW, 9, 7, 7}
-	headers := []string{"REPOSITORY", "LAST PUSH", "RUNNING", "QUEUED"}
+	widths := []int{nameW, 8, 7, 6}
+	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED"}
 	cells := make([]string, len(headers))
 	for i, header := range headers {
 		cells[i] = overviewColumnCell(header, widths[i], false)
