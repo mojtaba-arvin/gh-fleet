@@ -353,6 +353,7 @@ func TestOverviewBatchCompletionUpdatesRowsBeforeAllBatchesFinish(t *testing.T) 
 	completed := make([]repository, len(requested))
 	for i, repo := range requested {
 		completed[i] = applyOverviewNoCI(repo, time.Now())
+		completed[i].OverviewPending = false
 	}
 	updated, cmd := m.Update(overviewBatchMsg{requested: requested, repos: completed})
 	got := updated.(model)
