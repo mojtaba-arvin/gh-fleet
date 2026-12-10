@@ -3920,7 +3920,10 @@ func (m model) renderAttentionRows(w, h int) []string {
 	if w <= 0 || h <= 0 {
 		return nil
 	}
-	nameW := max(8, min(36, w-30))
+	// Give the repository column all remaining width instead of capping it at 36.
+	// The fixed metric columns remain unchanged, so long owner/repo names stay visible
+	// on wide terminals without pushing operational counts off-screen.
+	nameW := max(8, w-30)
 	widths := []int{nameW, 8, 7, 6}
 	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED"}
 	cells := make([]string, len(headers))
