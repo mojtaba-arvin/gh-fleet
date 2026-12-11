@@ -120,7 +120,7 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			discoveryRequests.Add(1)
 			body, _ := io.ReadAll(req.Body)
 			query := string(body)
-			if !strings.Contains(query, "refs(refPrefix:\"refs/heads/\", first:1) { totalCount }") {
+			if !strings.Contains(query, `refs(refPrefix:\"refs/heads/\", first:1) { totalCount }`) {
 				t.Fatalf("discovery query is missing the exact remote branch count: %s", query)
 			}
 			for _, forbidden := range []string{"issues(", "pullRequests(", "checkSuites", "history("} {
