@@ -31,7 +31,7 @@ func overviewDiscoveryPayload(nodes string, hasNext bool, cursor string) string 
 }
 
 func overviewDiscoveryNode(name string) string {
-	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`,
+	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`,
 		"node-"+name, "acme/"+name, name, "https://github.com/acme/"+name)
 }
 
@@ -120,7 +120,10 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			discoveryRequests.Add(1)
 			body, _ := io.ReadAll(req.Body)
 			query := string(body)
-			for _, forbidden := range []string{"issues(", "pullRequests(", "refs(", "checkSuites", "history("} {
+			if !strings.Contains(query, "refs(refPrefix:\"refs/heads/\", first:1) { totalCount }") {
+				t.Fatalf("discovery query is missing the exact remote branch count: %s", query)
+			}
+			for _, forbidden := range []string{"issues(", "pullRequests(", "checkSuites", "history("} {
 				if strings.Contains(query, forbidden) {
 					t.Fatalf("discovery query contains %q: %s", forbidden, query)
 				}
@@ -130,7 +133,7 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 				if i > 0 {
 					nodes.WriteByte(',')
 				}
-				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
+				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
@@ -169,7 +172,7 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		t.Fatalf("repositories=%d, want 12", len(repos))
 	}
 	for i, repo := range repos {
-		if repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 0 {
+		if repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 9 || repo.BranchesFetched.IsZero() {
 			t.Fatalf("repo %s retained out-of-scope metadata: %+v", repo.FullName, repo)
 		}
 		if repo.OverviewPending {
@@ -236,7 +239,7 @@ func TestOverviewExactJobCountsAreIndependentOfBranchAndCommitSamples(t *testing
 	if got.ActionsCountVersion != overviewActionsCountVersion {
 		t.Fatalf("count method version=%d, want %d", got.ActionsCountVersion, overviewActionsCountVersion)
 	}
-	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 0 {
+	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 9 || got.BranchesFetched.IsZero() {
 		t.Fatalf("out-of-scope repository metadata was fetched: %+v", got)
 	}
 }
