@@ -15,11 +15,11 @@ func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
 	m := model{
 		width: 100,
 		repos: []repository{{
-			FullName: "acme/api",
-			Name: "api",
-			PushedAt: now.Add(-time.Hour).UTC().Format(time.RFC3339),
-			BranchN: 12,
-			OverviewCountsKnown: true,
+			FullName:             "acme/api",
+			Name:                 "api",
+			PushedAt:             now.Add(-time.Hour).UTC().Format(time.RFC3339),
+			BranchN:              12,
+			OverviewCountsKnown:  true,
 			OverviewCountsFetchedAt: now,
 		}},
 	}
