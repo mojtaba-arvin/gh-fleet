@@ -20,7 +20,7 @@ The new path enumerates active workflow runs, then reads each run's latest-attem
 ## Request plan
 
 - Discovery: one GraphQL request per page of up to 50 repositories.
-- Discovery fields: repository identity, visibility, latest push time, workflow-file presence, and default branch.
+- Discovery fields: repository identity, visibility, latest push time, exact remote branch count (the `refs` connection's `totalCount`), workflow-file presence, and default branch. Branch totals are returned in the same paginated discovery query; no per-repository branch-list request is needed.
 - Repositories without workflow files require no Actions requests.
 - Each CI-enabled repository uses three filtered workflow-run listings: `in_progress`, `queued`, and `waiting`, with `per_page=100`.
 - Each returned workflow run uses the jobs endpoint with `filter=latest` and `per_page=100`. Job pages are fetched until the endpoint's `total_count` is fully covered.
