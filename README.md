@@ -38,6 +38,8 @@ If the existing GitHub CLI token lacks private-repository access, refresh its au
 gh auth refresh -h github.com -s repo
 ```
 
+See [RELEASES.md](RELEASES.md) for the Semantic Versioning policy and reproducible installation by version.
+
 ## Keyboard shortcuts
 
 | Key | Action |
