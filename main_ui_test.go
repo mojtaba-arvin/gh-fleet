@@ -12,17 +12,14 @@ import (
 
 func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
 	now := time.Now()
-	m := model{
-		width: 100,
-		repos: []repository{{
-			FullName:             "acme/api",
-			Name:                 "api",
-			PushedAt:             now.Add(-time.Hour).UTC().Format(time.RFC3339),
-			BranchN:              12,
-			OverviewCountsKnown:  true,
-			OverviewCountsFetchedAt: now,
-		}},
-	}
+	repo := repository{}
+	repo.FullName = "acme/api"
+	repo.Name = "api"
+	repo.PushedAt = now.Add(-time.Hour).UTC().Format(time.RFC3339)
+	repo.BranchN = 12
+	repo.OverviewCountsKnown = true
+	repo.OverviewCountsFetchedAt = now
+	m := model{width: 100, repos: []repository{repo}}
 	rows := strings.Join(m.renderAttentionRows(98, 3), "\n")
 	for _, want := range []string{"BRANCHES", "acme/api", "12"} {
 		if !strings.Contains(rows, want) {
