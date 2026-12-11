@@ -3920,12 +3920,11 @@ func (m model) renderAttentionRows(w, h int) []string {
 	if w <= 0 || h <= 0 {
 		return nil
 	}
-	// Give the repository column all remaining width instead of capping it at 36.
-	// The fixed metric columns remain unchanged, so long owner/repo names stay visible
-	// on wide terminals without pushing operational counts off-screen.
-	nameW := max(8, w-30)
-	widths := []int{nameW, 8, 7, 6}
-	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED"}
+	// Give the repository column all remaining width while keeping the metric
+	// columns stable, including the exact branch count.
+	nameW := max(8, w-41)
+	widths := []int{nameW, 8, 7, 6, 8}
+	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES"}
 	cells := make([]string, len(headers))
 	for i, header := range headers {
 		cells[i] = overviewColumnCell(header, widths[i], false)
@@ -3949,15 +3948,23 @@ func (m model) renderAttentionRows(w, h int) []string {
 		}
 		running := overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
 		queued := overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
-		values := []string{repo.FullName, push, running, queued}
+		branches := overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+		values := []string{repo.FullName, push, running, queued, branches}
 		lineCells := make([]string, len(values))
 		for j, value := range values {
 			lineCells[j] = overviewColumnCell(value, widths[j], false)
 		}
+		branchStyle := overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo))
+		if branches == "ERR" {
+			branchStyle = badStyle
+		} else if branches == "?" {
+			branchStyle = mutedStyle
+		}
 		line := overviewRepoNameStyle(repo, now).Render(lineCells[0]) + " " +
 			mutedStyle.Render("│") + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(lineCells[1]) + " " +
 			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(running, runningCountStyle).Render(lineCells[2]) + " " +
-			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(queued, queuedCountStyle).Render(lineCells[3])
+			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(queued, queuedCountStyle).Render(lineCells[3]) + " " +
+			mutedStyle.Render("│") + " " + branchStyle.Render(lineCells[4])
 		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
@@ -5736,7 +5743,8 @@ func (m model) helpView() string {
 		"  REPOSITORY   GitHub repository name",
 		"  LAST PUSH    Time since the repository's latest push",
 		"  RUNNING      Exact count of GitHub Actions jobs in progress",
-		"  QUEUED       Exact count of queued or waiting GitHub Actions jobs", "",
+		"  QUEUED       Exact count of queued or waiting GitHub Actions jobs",
+		"  BRANCHES     Exact count of remote Git branches", "",
 		"  ↑ / ↓, ← / →, j / k, Tab / Shift+Tab  Previous / next repository",
 		"  1 / 2 / 3 / 4    Jump to one of the first four repositories",
 		"  Home / End       First / last repository",
