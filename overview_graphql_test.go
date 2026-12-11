@@ -122,7 +122,7 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			query := string(body)
 			if !strings.Contains(query, `issues(states:OPEN) { totalCount }`) ||
 				!strings.Contains(query, `pullRequests(states:OPEN) { totalCount }`) ||
-				!strings.Contains(query, `refs(refPrefix:\\\"refs/heads/\\\", first:1) { totalCount }`) {
+				!strings.Contains(query, `refs(refPrefix:\"refs/heads/\", first:1) { totalCount }`) {
 				t.Fatalf("discovery query is missing open issue, PR, or branch counts: %s", query)
 			}
 			for _, forbidden := range []string{"checkSuites", "history("} {
