@@ -31,7 +31,7 @@ func overviewDiscoveryPayload(nodes string, hasNext bool, cursor string) string 
 }
 
 func overviewDiscoveryNode(name string) string {
-	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`,
+	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","issues":{"totalCount":3},"pullRequests":{"totalCount":2},"refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`,
 		"node-"+name, "acme/"+name, name, "https://github.com/acme/"+name)
 }
 
@@ -172,7 +172,7 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 		t.Fatalf("repositories=%d, want 12", len(repos))
 	}
 	for i, repo := range repos {
-		if repo.Issues != 0 || repo.PRs != 0 || repo.BranchN != 9 || repo.BranchesFetched.IsZero() {
+		if repo.Issues != 3 || repo.PRs != 2 || repo.BranchN != 9 || repo.BranchesFetched.IsZero() {
 			t.Fatalf("repo %s retained out-of-scope metadata: %+v", repo.FullName, repo)
 		}
 		if repo.OverviewPending {
@@ -239,7 +239,7 @@ func TestOverviewExactJobCountsAreIndependentOfBranchAndCommitSamples(t *testing
 	if got.ActionsCountVersion != overviewActionsCountVersion {
 		t.Fatalf("count method version=%d, want %d", got.ActionsCountVersion, overviewActionsCountVersion)
 	}
-	if got.Issues != 0 || got.PRs != 0 || got.BranchN != 9 || got.BranchesFetched.IsZero() {
+	if got.Issues != 3 || got.PRs != 2 || got.BranchN != 9 || got.BranchesFetched.IsZero() {
 		t.Fatalf("out-of-scope repository metadata was fetched: %+v", got)
 	}
 }
