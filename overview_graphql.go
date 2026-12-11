@@ -38,7 +38,7 @@ const overviewGraphQLQuery = `query($after:String) {
 				url
 				isPrivate
 				pushedAt
-				refs(refPrefix:"refs/heads/", first:1) { totalCount }
+				issues(states:OPEN) { totalCount }\n\t\t\t\tpullRequests(states:OPEN) { totalCount }\n\t\t\t\trefs(refPrefix:"refs/heads/", first:1) { totalCount }
 			object(expression:"HEAD:.github/workflows") {
 				... on Tree { entries { name type } }
 			}
@@ -166,7 +166,7 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.NodeID = item.NodeID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
-			repo.BranchN, repo.BranchesFetched = item.Branches.Total, time.Now()
+			repo.Issues, repo.PRs = item.Issues.Total, item.PullRequests.Total\n\t\t\trepo.BranchN, repo.BranchesFetched = item.Branches.Total, time.Now()
 			if len(item.WorkflowFiles) > 0 {
 				repo.CIKnown = true
 				var workflowTree struct {
