@@ -8,9 +8,9 @@ The dashboard contains five columns and shows repositories pushed within the las
 | --- | --- |
 | Repository | Repository name |
 | Push age | Time since the repository's latest push |
-| Branches | Exact number of remote branches in the repository |
 | Running | Exact number of GitHub Actions jobs with status `in_progress` |
 | Queued | Exact number of GitHub Actions jobs with status `queued` or `waiting` |
+| Branches | Exact number of remote branches in the repository |
 
 These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
 
