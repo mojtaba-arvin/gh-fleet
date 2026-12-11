@@ -24,7 +24,7 @@ const (
 	overviewActionsProbeBudget      = 50
 )
 
-// Discovery deliberately returns only fields needed to identify and order repositories.
+// Discovery returns the repository identity and bounded metadata needed by the monitor's table.
 // Actions counts are fetched later through narrowly allowlisted, status-filtered REST queries.
 const overviewGraphQLQuery = `query($after:String) {
 	rateLimit { cost remaining resetAt }
@@ -38,6 +38,7 @@ const overviewGraphQLQuery = `query($after:String) {
 				url
 				isPrivate
 				pushedAt
+				refs(refPrefix:"refs/heads/", first:1) { totalCount }
 			object(expression:"HEAD:.github/workflows") {
 				... on Tree { entries { name type } }
 			}
@@ -74,12 +75,15 @@ type overviewGraphQLResponse struct {
 }
 
 type overviewRepoRecord struct {
-	NodeID        string          `json:"id"`
-	FullName      string          `json:"nameWithOwner"`
-	Name          string          `json:"name"`
-	URL           string          `json:"url"`
-	Private       bool            `json:"isPrivate"`
-	PushedAt      string          `json:"pushedAt"`
+	NodeID   string `json:"id"`
+	FullName string `json:"nameWithOwner"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Private  bool   `json:"isPrivate"`
+	PushedAt string `json:"pushedAt"`
+	Branches struct {
+		Total int `json:"totalCount"`
+	} `json:"refs"`
 	WorkflowFiles json.RawMessage `json:"object"`
 	Default       struct {
 		Name string `json:"name"`
@@ -162,6 +166,7 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.NodeID = item.NodeID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
+			repo.BranchN, repo.BranchesFetched = item.Branches.Total, time.Now()
 			if len(item.WorkflowFiles) > 0 {
 				repo.CIKnown = true
 				var workflowTree struct {

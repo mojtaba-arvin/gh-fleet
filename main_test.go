@@ -1002,7 +1002,7 @@ func TestOverviewRowsDoNotRenderAsteriskMarkers(t *testing.T) {
 	now := time.Now().UTC()
 	m := model{repos: []repository{{
 		FullName: "acme/api", Name: "api", PushedAt: now.Add(-time.Hour).Format(time.RFC3339),
-		OverviewCountsKnown: true, OverviewCountsFetchedAt: now.Add(-time.Hour),
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now.Add(-time.Hour), BranchesFetched: now.Add(-time.Hour),
 		Issues: 0, PRs: 0, BranchN: 1,
 		RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now.Add(-time.Hour),
 		QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now.Add(-time.Hour),
@@ -1054,8 +1054,7 @@ func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
 	}
 	repo.BranchN = 5
-	repo.OverviewCountsKnown = true
-	repo.OverviewCountsFetchedAt = now
+	repo.BranchesFetched = now
 	m := model{width: 120, height: 24, repos: []repository{repo}}
 	view := m.overviewView()
 	for _, want := range []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "acme/payments", "2", "3", "5"} {
@@ -1063,7 +1062,7 @@ func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 			t.Errorf("repository monitor missing %q: %s", want, view)
 		}
 	}
-	for _, forbidden := range []string{"ISSUES", "PULL REQUEST", "COMMITS", "TRACE", "CI QUEUE", "IN FLIGHT"} {
+	for _, forbidden := range []string{"ISSUES", "PULL REQUEST", "COMMITS", "TRACE", "CI QUEUE"} {
 		if strings.Contains(view, forbidden) {
 			t.Errorf("repository monitor still renders %q: %s", forbidden, view)
 		}

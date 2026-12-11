@@ -17,13 +17,23 @@ func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
 	repo.Name = "api"
 	repo.PushedAt = now.Add(-time.Hour).UTC().Format(time.RFC3339)
 	repo.BranchN = 12
-	repo.OverviewCountsKnown = true
-	repo.OverviewCountsFetchedAt = now
+	repo.BranchesFetched = now
 	m := model{width: 100, repos: []repository{repo}}
 	rows := strings.Join(m.renderAttentionRows(98, 3), "\n")
 	for _, want := range []string{"BRANCHES", "acme/api", "12"} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("overview rows missing %q: %q", want, rows)
+		}
+	}
+}
+
+func TestOverviewViewIncludesRequestTraceBelowRepositoryTable(t *testing.T) {
+	client := &apiClient{startedAt: time.Now()}
+	m := model{width: 100, height: 24, api: client}
+	view := m.overviewView()
+	for _, want := range []string{"API TOTAL 0", "FULL EXCHANGE", "No requests yet.", "Press Space in a tab"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("repository monitor trace panel missing %q: %s", want, view)
 		}
 	}
 }
