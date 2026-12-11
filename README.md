@@ -2,12 +2,13 @@
 
 A compact terminal monitor for all repositories accessible to your authenticated GitHub account.
 
-The dashboard contains exactly four columns and shows repositories pushed within the last seven days only:
+The dashboard contains five columns and shows repositories pushed within the last seven days only:
 
 | Column | Meaning |
 | --- | --- |
 | Repository | Repository name |
 | Push age | Time since the repository's latest push |
+| Branches | Exact number of remote branches in the repository |
 | Running | Exact number of GitHub Actions jobs with status `in_progress` |
 | Queued | Exact number of GitHub Actions jobs with status `queued` or `waiting` |
 
@@ -54,7 +55,7 @@ The terminal color palette, private-repository distinction, selected-row styling
 
 ## Data collection and API budget
 
-- One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, and workflow-file presence.
+- One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, exact remote branch count, and workflow-file presence.
 - Repositories without workflow files are resolved to exact zero without Actions requests.
 - For each CI-enabled repository, the monitor lists workflow runs in `in_progress`, `queued`, and `waiting` states (100 per page), then lists jobs for each returned run using `filter=latest` and 100 jobs per page.
 - Only job records with status `in_progress` contribute to Running; `queued` and `waiting` contribute to Queued. A workflow run is never counted as a job.
