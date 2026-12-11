@@ -3954,7 +3954,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		for j, value := range values {
 			lineCells[j] = overviewColumnCell(value, widths[j], false)
 		}
-		branchStyle := overviewBranchStyle(repo.BranchN, overviewCountsAvailable(repo))
+		branchStyle := numberStyle
 		if branches == "ERR" {
 			branchStyle = badStyle
 		} else if branches == "?" {
