@@ -1057,12 +1057,12 @@ func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 	repo.BranchesFetched = now
 	m := model{width: 120, height: 24, repos: []repository{repo}}
 	view := m.overviewView()
-	for _, want := range []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "acme/payments", "2", "3", "5"} {
+	for _, want := range []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "ISSUES", "PRS", "acme/payments", "2", "3", "5"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("repository monitor missing %q: %s", want, view)
 		}
 	}
-	for _, forbidden := range []string{"ISSUES", "PULL REQUEST", "COMMITS", "TRACE", "CI QUEUE"} {
+	for _, forbidden := range []string{"OPEN ISSUES", "OPEN PRS", "PULL REQUEST", "COMMITS", "CI QUEUE"} {
 		if strings.Contains(view, forbidden) {
 			t.Errorf("repository monitor still renders %q: %s", forbidden, view)
 		}
