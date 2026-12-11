@@ -24,7 +24,7 @@ const (
 	overviewActionsProbeBudget      = 50
 )
 
-// Discovery deliberately returns only fields needed to identify and order repositories.
+// Discovery returns the repository identity and bounded metadata needed by the monitor's table.
 // Actions counts are fetched later through narrowly allowlisted, status-filtered REST queries.
 const overviewGraphQLQuery = `query($after:String) {
 	rateLimit { cost remaining resetAt }
