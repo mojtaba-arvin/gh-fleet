@@ -3745,7 +3745,7 @@ func overviewRowMetrics(repo *repository, now time.Time, frame int, animate bool
 		latest = "?"
 	}
 	issues = overviewCountLabel(repo.Issues, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
-	branches = overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+	branches = overviewCountLabel(repo.BranchN, !repo.BranchesFetched.IsZero(), repo.BranchesFetched, "", now)
 	prs = overviewCountLabel(repo.PRs, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 	if repo.OverviewPending {
 		loading := "..."
@@ -3948,7 +3948,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		}
 		running := overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
 		queued := overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
-		branches := overviewCountLabel(repo.BranchN, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+		branches := overviewCountLabel(repo.BranchN, !repo.BranchesFetched.IsZero(), repo.BranchesFetched, "", now)
 		values := []string{repo.FullName, push, running, queued, branches}
 		lineCells := make([]string, len(values))
 		for j, value := range values {
@@ -4096,9 +4096,11 @@ func (m model) renderInFlightRows(w, h int) []string {
 func (m model) overviewView() string {
 	w, h := m.width, m.height
 	header, footer := m.renderHeader(w), m.renderFooter(w)
-	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(footer)-2)
+	traceHeight := min(8, max(4, h/3))
+	trace := m.renderTracePanel(w, traceHeight)
+	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	table := box("REPOSITORY MONITOR", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
-	return lipgloss.JoinVertical(lipgloss.Left, header, table, footer)
+	return lipgloss.JoinVertical(lipgloss.Left, header, table, trace, footer)
 }
 func (m model) inFlightView() string {
 	w, h := m.width, m.height
