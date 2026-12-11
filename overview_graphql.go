@@ -174,7 +174,8 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.NodeID = item.NodeID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
-			repo.Issues, repo.PRs = item.Issues.Total, item.PullRequests.Total\n\t\t\trepo.BranchN, repo.BranchesFetched = item.Branches.Total, time.Now()
+			repo.Issues, repo.PRs = item.Issues.Total, item.PullRequests.Total
+			repo.BranchN, repo.BranchesFetched = item.Branches.Total, time.Now()
 			if len(item.WorkflowFiles) > 0 {
 				repo.CIKnown = true
 				var workflowTree struct {
