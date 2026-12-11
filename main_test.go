@@ -1052,8 +1052,10 @@ func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 		PushedAt:             now.Add(-2 * time.Hour).Format(time.RFC3339),
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
-		BranchN: 5, OverviewCountsKnown: true, OverviewCountsFetchedAt: now,
 	}
+	repo.BranchN = 5
+	repo.OverviewCountsKnown = true
+	repo.OverviewCountsFetchedAt = now
 	m := model{width: 120, height: 24, repos: []repository{repo}}
 	view := m.overviewView()
 	for _, want := range []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "acme/payments", "2", "3", "5"} {
