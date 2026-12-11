@@ -135,7 +135,7 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 				if i > 0 {
 					nodes.WriteByte(',')
 				}
-				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
+				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","issues":{"totalCount":3},"pullRequests":{"totalCount":2},"refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
