@@ -38,7 +38,9 @@ const overviewGraphQLQuery = `query($after:String) {
 				url
 				isPrivate
 				pushedAt
-				refs(refPrefix:"refs/heads/", first:1) { totalCount }
+				issues(states:OPEN) { totalCount }
+			pullRequests(states:OPEN) { totalCount }
+			refs(refPrefix:"refs/heads/", first:1) { totalCount }
 			object(expression:"HEAD:.github/workflows") {
 				... on Tree { entries { name type } }
 			}
@@ -81,6 +83,12 @@ type overviewRepoRecord struct {
 	URL      string `json:"url"`
 	Private  bool   `json:"isPrivate"`
 	PushedAt string `json:"pushedAt"`
+	Issues   struct {
+		Total int `json:"totalCount"`
+	} `json:"issues"`
+	PullRequests struct {
+		Total int `json:"totalCount"`
+	} `json:"pullRequests"`
 	Branches struct {
 		Total int `json:"totalCount"`
 	} `json:"refs"`
@@ -166,6 +174,7 @@ func (c *apiClient) fetchOverviewRepositoryListGraphQL(ctx context.Context, prev
 			repo.FullName, repo.Name, repo.URL = item.FullName, item.Name, item.URL
 			repo.NodeID = item.NodeID
 			repo.Private, repo.PushedAt, repo.Default = item.Private, item.PushedAt, item.Default.Name
+			repo.Issues, repo.PRs = item.Issues.Total, item.PullRequests.Total
 			repo.BranchN, repo.BranchesFetched = item.Branches.Total, time.Now()
 			if len(item.WorkflowFiles) > 0 {
 				repo.CIKnown = true
