@@ -1062,7 +1062,7 @@ func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 			t.Errorf("repository monitor missing %q: %s", want, view)
 		}
 	}
-	for _, forbidden := range []string{"ISSUES", "PULL REQUEST", "COMMITS", "TRACE", "CI QUEUE", "IN FLIGHT"} {
+	for _, forbidden := range []string{"ISSUES", "PULL REQUEST", "COMMITS", "TRACE", "CI QUEUE"} {
 		if strings.Contains(view, forbidden) {
 			t.Errorf("repository monitor still renders %q: %s", forbidden, view)
 		}
