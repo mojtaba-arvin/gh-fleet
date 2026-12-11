@@ -3920,11 +3920,10 @@ func (m model) renderAttentionRows(w, h int) []string {
 	if w <= 0 || h <= 0 {
 		return nil
 	}
-	// Give the repository column all remaining width while keeping the metric
-	// columns stable, including the exact branch count.
-	nameW := max(8, w-41)
-	widths := []int{nameW, 8, 7, 6, 8}
-	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES"}
+	// Keep metric columns stable and give the repository name the remaining width.
+	nameW := max(8, w-61)
+	widths := []int{nameW, 8, 7, 6, 8, 7, 7}
+	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "OPEN ISSUES", "OPEN PRS"}
 	cells := make([]string, len(headers))
 	for i, header := range headers {
 		cells[i] = overviewColumnCell(header, widths[i], false)
@@ -3949,7 +3948,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 		running := overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
 		queued := overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
 		branches := overviewCountLabel(repo.BranchN, !repo.BranchesFetched.IsZero(), repo.BranchesFetched, "", now)
-		values := []string{repo.FullName, push, running, queued, branches}
+		issues := strconv.Itoa(repo.Issues)
+		prs := strconv.Itoa(repo.PRs)
+		values := []string{repo.FullName, push, running, queued, branches, issues, prs}
 		lineCells := make([]string, len(values))
 		for j, value := range values {
 			lineCells[j] = overviewColumnCell(value, widths[j], false)
@@ -3964,7 +3965,9 @@ func (m model) renderAttentionRows(w, h int) []string {
 			mutedStyle.Render("│") + " " + repositoryPushAgeStyle(now.Sub(parseTime(repo.PushedAt))).Render(lineCells[1]) + " " +
 			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(running, runningCountStyle).Render(lineCells[2]) + " " +
 			mutedStyle.Render("│") + " " + overviewWorkflowValueStyle(queued, queuedCountStyle).Render(lineCells[3]) + " " +
-			mutedStyle.Render("│") + " " + branchStyle.Render(lineCells[4])
+			mutedStyle.Render("│") + " " + branchStyle.Render(lineCells[4]) + " " +
+			mutedStyle.Render("│") + " " + numberStyle.Render(lineCells[5]) + " " +
+			mutedStyle.Render("│") + " " + numberStyle.Render(lineCells[6])
 		if i == m.cursor {
 			line = selectedRow(line, w)
 		}
