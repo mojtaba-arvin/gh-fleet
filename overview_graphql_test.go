@@ -120,10 +120,12 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			discoveryRequests.Add(1)
 			body, _ := io.ReadAll(req.Body)
 			query := string(body)
-			if !strings.Contains(query, `refs(refPrefix:\"refs/heads/\", first:1) { totalCount }`) {
-				t.Fatalf("discovery query is missing the exact remote branch count: %s", query)
+			if !strings.Contains(query, `issues(states:OPEN) { totalCount }`) ||
+				!strings.Contains(query, `pullRequests(states:OPEN) { totalCount }`) ||
+				!strings.Contains(query, `refs(refPrefix:\\\"refs/heads/\\\", first:1) { totalCount }`) {
+				t.Fatalf("discovery query is missing open issue, PR, or branch counts: %s", query)
 			}
-			for _, forbidden := range []string{"issues(", "pullRequests(", "checkSuites", "history("} {
+			for _, forbidden := range []string{"checkSuites", "history("} {
 				if strings.Contains(query, forbidden) {
 					t.Fatalf("discovery query contains %q: %s", forbidden, query)
 				}
