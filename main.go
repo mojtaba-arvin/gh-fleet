@@ -3923,7 +3923,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 	// Keep metric columns stable and give the repository name the remaining width.
 	nameW := max(8, w-61)
 	widths := []int{nameW, 8, 7, 6, 8, 7, 7}
-	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "OPEN ISSUES", "OPEN PRS"}
+	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "ISSUES", "PRS"}
 	cells := make([]string, len(headers))
 	for i, header := range headers {
 		cells[i] = overviewColumnCell(header, widths[i], false)
