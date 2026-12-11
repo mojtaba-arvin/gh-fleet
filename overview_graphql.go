@@ -83,7 +83,7 @@ type overviewRepoRecord struct {
 	URL      string `json:"url"`
 	Private  bool   `json:"isPrivate"`
 	PushedAt string `json:"pushedAt"`
-	Issues       struct {
+	Issues   struct {
 		Total int `json:"totalCount"`
 	} `json:"issues"`
 	PullRequests struct {
