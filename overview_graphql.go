@@ -38,7 +38,9 @@ const overviewGraphQLQuery = `query($after:String) {
 				url
 				isPrivate
 				pushedAt
-				issues(states:OPEN) { totalCount }\n\t\t\t\tpullRequests(states:OPEN) { totalCount }\n\t\t\t\trefs(refPrefix:"refs/heads/", first:1) { totalCount }
+				issues(states:OPEN) { totalCount }
+			pullRequests(states:OPEN) { totalCount }
+			refs(refPrefix:"refs/heads/", first:1) { totalCount }
 			object(expression:"HEAD:.github/workflows") {
 				... on Tree { entries { name type } }
 			}
@@ -81,6 +83,12 @@ type overviewRepoRecord struct {
 	URL      string `json:"url"`
 	Private  bool   `json:"isPrivate"`
 	PushedAt string `json:"pushedAt"`
+	Issues struct {
+		Total int `json:"totalCount"`
+	} `json:"issues"`
+	PullRequests struct {
+		Total int `json:"totalCount"`
+	} `json:"pullRequests"`
 	Branches struct {
 		Total int `json:"totalCount"`
 	} `json:"refs"`
