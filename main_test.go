@@ -1053,14 +1053,17 @@ func TestRepositoryMonitorOnlyRendersRequestedColumns(t *testing.T) {
 		RunningWorkflowCount: 2, RunningWorkflowCountKnown: true, RunningWorkflowFetchedAt: now,
 		QueuedWorkflowCount: 3, QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
 	}
+	repo.BranchN = 5
+	repo.OverviewCountsKnown = true
+	repo.OverviewCountsFetchedAt = now
 	m := model{width: 120, height: 24, repos: []repository{repo}}
 	view := m.overviewView()
-	for _, want := range []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "acme/payments", "2", "3"} {
+	for _, want := range []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "acme/payments", "2", "3", "5"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("repository monitor missing %q: %s", want, view)
 		}
 	}
-	for _, forbidden := range []string{"ISSUES", "BRANCH", "PULL REQUEST", "COMMITS", "TRACE", "CI QUEUE", "IN FLIGHT"} {
+	for _, forbidden := range []string{"ISSUES", "PULL REQUEST", "COMMITS", "TRACE", "CI QUEUE", "IN FLIGHT"} {
 		if strings.Contains(view, forbidden) {
 			t.Errorf("repository monitor still renders %q: %s", forbidden, view)
 		}

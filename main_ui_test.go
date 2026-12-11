@@ -10,6 +10,24 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
+	now := time.Now()
+	repo := repository{}
+	repo.FullName = "acme/api"
+	repo.Name = "api"
+	repo.PushedAt = now.Add(-time.Hour).UTC().Format(time.RFC3339)
+	repo.BranchN = 12
+	repo.OverviewCountsKnown = true
+	repo.OverviewCountsFetchedAt = now
+	m := model{width: 100, repos: []repository{repo}}
+	rows := strings.Join(m.renderAttentionRows(98, 3), "\n")
+	for _, want := range []string{"BRANCHES", "acme/api", "12"} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("overview rows missing %q: %q", want, rows)
+		}
+	}
+}
+
 func TestSelectedRowFillsEntireTerminalWidth(t *testing.T) {
 	const width = 96
 	got := selectedRow("CI FAILED  api  unit-tests", width)

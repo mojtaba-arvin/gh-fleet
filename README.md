@@ -2,7 +2,7 @@
 
 A compact terminal monitor for all repositories accessible to your authenticated GitHub account.
 
-The dashboard contains exactly four columns and shows repositories pushed within the last seven days only:
+The dashboard contains five columns and shows repositories pushed within the last seven days only:
 
 | Column | Meaning |
 | --- | --- |
@@ -10,6 +10,7 @@ The dashboard contains exactly four columns and shows repositories pushed within
 | Push age | Time since the repository's latest push |
 | Running | Exact number of GitHub Actions jobs with status `in_progress` |
 | Queued | Exact number of GitHub Actions jobs with status `queued` or `waiting` |
+| Branches | Exact number of remote branches in the repository |
 
 These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
 
@@ -54,7 +55,7 @@ The terminal color palette, private-repository distinction, selected-row styling
 
 ## Data collection and API budget
 
-- One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, and workflow-file presence.
+- One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, exact remote branch count, and workflow-file presence.
 - Repositories without workflow files are resolved to exact zero without Actions requests.
 - For each CI-enabled repository, the monitor lists workflow runs in `in_progress`, `queued`, and `waiting` states (100 per page), then lists jobs for each returned run using `filter=latest` and 100 jobs per page.
 - Only job records with status `in_progress` contribute to Running; `queued` and `waiting` contribute to Queued. A workflow run is never counted as a job.
