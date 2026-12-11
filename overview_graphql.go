@@ -75,13 +75,13 @@ type overviewGraphQLResponse struct {
 }
 
 type overviewRepoRecord struct {
-	NodeID        string          `json:"id"`
-	FullName      string          `json:"nameWithOwner"`
-	Name          string          `json:"name"`
-	URL           string          `json:"url"`
-	Private       bool            `json:"isPrivate"`
-	PushedAt      string          `json:"pushedAt"`
-	Branches      struct {
+	NodeID   string `json:"id"`
+	FullName string `json:"nameWithOwner"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Private  bool   `json:"isPrivate"`
+	PushedAt string `json:"pushedAt"`
+	Branches struct {
 		Total int `json:"totalCount"`
 	} `json:"refs"`
 	WorkflowFiles json.RawMessage `json:"object"`
