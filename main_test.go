@@ -920,14 +920,14 @@ func TestBaselineActivityUsesExplicitPushFallbackWithoutInventingCommitCounts(t 
 
 func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	now := time.Now().UTC()
-	if got := overviewCountLabel(0, false, time.Time{}, "", now); got != "?" {
-		t.Fatalf("never-fetched count = %q, want ?", got)
+	if got := overviewCountLabel(0, false, time.Time{}, "", now); got != "-" {
+		t.Fatalf("never-fetched count = %q, want -", got)
 	}
-	if got := overviewCountLabel(0, false, time.Time{}, "permission denied", now); got != "ERR" {
-		t.Fatalf("unavailable count = %q, want ERR", got)
+	if got := overviewCountLabel(0, false, time.Time{}, "permission denied", now); got != "-" {
+		t.Fatalf("unavailable count = %q, want -", got)
 	}
-	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "ERR" {
-		t.Fatalf("failed refresh = %q, want ERR", got)
+	if got := overviewCountLabel(9, true, now.Add(-time.Hour), "temporary failure", now); got != "9" {
+		t.Fatalf("failed refresh = %q, want retained 9", got)
 	}
 	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "", now); got != "0" {
 		t.Fatalf("stale known zero = %q, want retained 0", got)
@@ -940,6 +940,42 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	}
 	if got := overviewWorkflowCountLabel(0, true, now, "", now, false); got != "-" {
 		t.Fatalf("known zero workflow count = %q, want -", got)
+	}
+	if got := overviewWorkflowCountLabel(9, true, now, "temporary failure", now, false); got != "9" {
+		t.Fatalf("failed refresh workflow count = %q, want retained 9", got)
+	}
+	if got := overviewWorkflowCountLabel(9, true, now, "", now, true); got != "-" {
+		t.Fatalf("truncated workflow count = %q, want -", got)
+	}
+	if got := overviewWorkflowCountLabel(9, true, now.Add(-overviewCountDisplayStaleAfter-time.Minute), "", now, false); got != "-" {
+		t.Fatalf("stale workflow count = %q, want -", got)
+	}
+}
+
+func TestOverviewTotalsHidePartialSums(t *testing.T) {
+	if got := overviewTotalLabel(9, 0); got != "9" {
+		t.Fatalf("complete total = %q, want 9", got)
+	}
+	if got := overviewTotalLabel(0, 0); got != "0" {
+		t.Fatalf("complete zero total = %q, want 0", got)
+	}
+	if got := overviewTotalLabel(9, 1); got != "-" {
+		t.Fatalf("partial total = %q, want -", got)
+	}
+	if got := overviewTotalLabel(0, 1); got != "-" {
+		t.Fatalf("unknown total = %q, want -", got)
+	}
+}
+
+func TestOverviewCountsRemainAvailableAfterFailedRefresh(t *testing.T) {
+	now := time.Now().UTC()
+	repo := repository{
+		OverviewCountsKnown:     true,
+		OverviewCountsFetchedAt: now.Add(-time.Minute),
+		OverviewCountsError:     "temporary failure",
+	}
+	if !overviewCountsAvailable(&repo) {
+		t.Fatal("last successful counts should remain available after a failed refresh")
 	}
 }
 
