@@ -131,3 +131,16 @@ func TestAPITotalIsRenderedFromLatestRequestCounter(t *testing.T) {
 		t.Fatalf("trace panel did not recalculate request counters after refresh: %s", view)
 	}
 }
+
+
+func TestOverviewTracePanelUsesRemainingTerminalHeight(t *testing.T) {
+	tableHeight, traceHeight := overviewPanelHeights(32, 3, 2, 2)
+	if tableHeight != 5 || traceHeight != 22 {
+		t.Fatalf("short repository list layout = table %d, trace %d; want 5 and 22", tableHeight, traceHeight)
+	}
+
+	tableHeight, traceHeight = overviewPanelHeights(32, 3, 2, 40)
+	if tableHeight != 22 || traceHeight != 5 {
+		t.Fatalf("long repository list layout = table %d, trace %d; want 22 and 5", tableHeight, traceHeight)
+	}
+}
