@@ -929,8 +929,11 @@ func TestOverviewCountsDistinguishUnknownUnavailableAndStale(t *testing.T) {
 	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "temporary failure", now); got != "ERR" {
 		t.Fatalf("failed refresh = %q, want ERR", got)
 	}
-	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "", now); got != "?" {
-		t.Fatalf("stale known zero = %q, want ?", got)
+	if got := overviewCountLabel(0, true, now.Add(-time.Hour), "", now); got != "0" {
+		t.Fatalf("stale known zero = %q, want retained 0", got)
+	}
+	if got := overviewCountLabel(9, true, now.Add(-24*time.Hour), "", now); got != "9" {
+		t.Fatalf("stale known count = %q, want retained 9", got)
 	}
 	if got := overviewCountLabel(0, true, now, "", now); got != "0" {
 		t.Fatalf("fresh known zero = %q, want 0", got)
@@ -1042,6 +1045,26 @@ func TestOverviewSortsByLastPushAge(t *testing.T) {
 		if rows[i].Name != name {
 			t.Fatalf("Overview row %d = %q, want %q", i, rows[i].Name, name)
 		}
+	}
+}
+
+func TestRepositoryMonitorAnimatesMetricCellsDuringRefresh(t *testing.T) {
+	now := time.Now()
+	m := model{width: 120, height: 24, busyRepos: true, animationFrame: 0, repos: []repository{{
+		FullName: "acme/api", Name: "api", PushedAt: now.Format(time.RFC3339),
+		BranchN: 5, BranchesFetched: now.Add(-24 * time.Hour),
+		OverviewCountsKnown: true, OverviewCountsFetchedAt: now.Add(-24 * time.Hour), Issues: 2, PRs: 3,
+		RunningWorkflowCountKnown: true, RunningWorkflowCount: 1, RunningWorkflowFetchedAt: now,
+		QueuedWorkflowCountKnown: true, QueuedWorkflowFetchedAt: now,
+	}}}
+	view := strings.Join(m.renderAttentionRows(120, 4), "\\n")
+	for _, column := range []string{"RUNNING", "QUEUED", "BRANCHES", "ISSUES", "PRS"} {
+		if !strings.Contains(view, column) {
+			t.Fatalf("missing %s column: %s", column, view)
+		}
+	}
+	if strings.Count(view, "|") < 5 {
+		t.Fatalf("expected animated placeholders in all five metric columns during refresh: %s", view)
 	}
 }
 

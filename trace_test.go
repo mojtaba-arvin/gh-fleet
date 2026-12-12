@@ -96,3 +96,20 @@ func TestTracePanelShowsFullExchangeAndSupportsHistory(t *testing.T) {
 		t.Fatalf("selected historical exchange missing from panel: %s", view)
 	}
 }
+
+func TestTraceRetentionAndBodyCapacityAreExpanded(t *testing.T) {
+	client := &apiClient{}
+	for i := 0; i < 130; i++ {
+		client.appendTrace(exchangeLog{Kind: "HTTP", Title: "request"})
+	}
+	if got := len(client.traceSnapshot()); got != 120 {
+		t.Fatalf("retained trace entries = %d, want 120", got)
+	}
+	body := strings.Repeat("x", 100<<10)
+	if got := len(formatTraceBody([]byte(body))); got <= 8<<10 || got > 65<<10 {
+		t.Fatalf("formatted trace body length = %d, want expanded 64 KiB limit", got)
+	}
+	if maxLogBytes != 8<<20 {
+		t.Fatalf("max log bytes = %d, want 8 MiB", maxLogBytes)
+	}
+}

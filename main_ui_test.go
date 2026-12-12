@@ -112,3 +112,22 @@ func TestSelectedRowStripsNestedANSIAndFillsFullWidth(t *testing.T) {
 		t.Fatal("selected row retained nested ANSI styles that can interrupt its full-width background")
 	}
 }
+
+func TestAPITotalIsRenderedFromLatestRequestCounter(t *testing.T) {
+	client := &apiClient{startedAt: time.Now()}
+	m := model{width: 100, height: 24, api: client}
+	client.traceMu.Lock()
+	client.apiRequests = 12
+	client.apiInFlight = 1
+	client.traceMu.Unlock()
+	if view := m.renderTracePanel(100, 8); !strings.Contains(view, "API TOTAL 12") || !strings.Contains(view, "IN FLIGHT 1") {
+		t.Fatalf("trace panel did not render current request counters: %s", view)
+	}
+	client.traceMu.Lock()
+	client.apiRequests = 17
+	client.apiInFlight = 0
+	client.traceMu.Unlock()
+	if view := m.renderTracePanel(100, 8); !strings.Contains(view, "API TOTAL 17") || !strings.Contains(view, "IN FLIGHT 0") {
+		t.Fatalf("trace panel did not recalculate request counters after refresh: %s", view)
+	}
+}

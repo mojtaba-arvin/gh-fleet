@@ -41,7 +41,7 @@ const (
 	logRefreshInterval             = 15 * time.Second
 	maxConcurrentGitHubRequests    = 4
 	minGitHubRequestSpacing        = 100 * time.Millisecond
-	maxLogBytes                    = 2 << 20
+	maxLogBytes                    = 8 << 20
 	activityHistoryDays            = 30
 	attentionFailureWindow         = 24 * time.Hour
 	overviewCountDisplayStaleAfter = 2 * time.Hour
@@ -222,8 +222,8 @@ func (c *apiClient) appendTrace(entry exchangeLog) {
 		c.nextTraceID = entry.Sequence
 	}
 	c.trace = append(c.trace, entry)
-	if len(c.trace) > 40 {
-		c.trace = append([]exchangeLog(nil), c.trace[len(c.trace)-40:]...)
+	if len(c.trace) > 120 {
+		c.trace = append([]exchangeLog(nil), c.trace[len(c.trace)-120:]...)
 	}
 }
 
@@ -351,7 +351,7 @@ func formatTraceHeaders(headers http.Header) string {
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
-const maxTraceBodyBytes = 8 << 10
+const maxTraceBodyBytes = 64 << 10
 
 func formatTraceBody(body []byte) string {
 	if len(body) == 0 {
@@ -3672,7 +3672,7 @@ func overviewCountLabel(value int, known bool, fetched time.Time, errText string
 	if errText != "" {
 		return "ERR"
 	}
-	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) {
 		return "?"
 	}
 	return strconv.Itoa(value)
@@ -3950,6 +3950,12 @@ func (m model) renderAttentionRows(w, h int) []string {
 		branches := overviewCountLabel(repo.BranchN, !repo.BranchesFetched.IsZero(), repo.BranchesFetched, "", now)
 		issues := strconv.Itoa(repo.Issues)
 		prs := strconv.Itoa(repo.PRs)
+		// Keep the last good snapshot visible while a refresh is in progress;
+		// animate each API-backed metric cell instead of replacing it with '?'.
+		if m.busyRepos {
+			loading := overviewSpinner(m.animationFrame)
+			running, queued, branches, issues, prs = loading, loading, loading, loading, loading
+		}
 		values := []string{repo.FullName, push, running, queued, branches, issues, prs}
 		lineCells := make([]string, len(values))
 		for j, value := range values {
@@ -4099,7 +4105,7 @@ func (m model) renderInFlightRows(w, h int) []string {
 func (m model) overviewView() string {
 	w, h := m.width, m.height
 	header, footer := m.renderHeader(w), m.renderFooter(w)
-	traceHeight := min(8, max(4, h/3))
+	traceHeight := min(12, max(5, h/2))
 	trace := m.renderTracePanel(w, traceHeight)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	table := box("REPOSITORY MONITOR", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
@@ -4108,7 +4114,7 @@ func (m model) overviewView() string {
 func (m model) inFlightView() string {
 	w, h := m.width, m.height
 	header, tabs := m.renderHeader(w), m.renderTabs(w)
-	trace, footer := m.renderTracePanel(w, min(8, max(4, h/3))), m.renderFooter(w)
+	trace, footer := m.renderTracePanel(w, min(12, max(5, h/2))), m.renderFooter(w)
 	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(tabs)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	title := fmt.Sprintf("IN FLIGHT / WAITING · %d RUNNING · %d WAITING", m.runningCI(), m.queuedCI())
 	for _, repo := range m.repos {
