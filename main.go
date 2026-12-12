@@ -4105,9 +4105,17 @@ func (m model) renderInFlightRows(w, h int) []string {
 func (m model) overviewView() string {
 	w, h := m.width, m.height
 	header, footer := m.renderHeader(w), m.renderFooter(w)
-	traceHeight := min(12, max(5, h/2))
+
+	// Fit the repository table to its visible rows, then give the remaining
+	// terminal height to the trace panel. Keep a small log viewport even when
+	// the repository list is longer than the available screen.
+	const minTraceHeight = 5
+	available := max(8, h-lipgloss.Height(header)-lipgloss.Height(footer)-2)
+	repositoryRows := len(m.overviewVisibleRepos())
+	tableHeight := min(repositoryRows+3, max(3, available-minTraceHeight))
+	traceHeight := max(minTraceHeight, available-tableHeight)
+	bodyH := max(3, available-traceHeight)
 	trace := m.renderTracePanel(w, traceHeight)
-	bodyH := max(3, h-lipgloss.Height(header)-lipgloss.Height(trace)-lipgloss.Height(footer)-2)
 	table := box("REPOSITORY MONITOR", m.renderAttentionRows(w-2, bodyH-2), w, bodyH, true)
 	return lipgloss.JoinVertical(lipgloss.Left, header, table, trace, footer)
 }
