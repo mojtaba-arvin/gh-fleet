@@ -3471,11 +3471,12 @@ func (m model) selectedAttention() *attentionItem {
 }
 
 func overviewCountsAvailable(repo *repository) bool {
-	if repo.OverviewPending {
-		return false
+	known := repo.OverviewCountsKnown
+	if !known && !repo.OverviewPending && repo.OverviewCountsError == "" {
+		known = !repo.Fetched.IsZero()
 	}
 	fetched := overviewCountsFetchedAt(repo)
-	return (repo.OverviewCountsKnown || !repo.Fetched.IsZero()) && !fetched.IsZero() && !fetched.After(time.Now().Add(time.Minute)) && time.Since(fetched) <= allRefreshInterval
+	return known && !fetched.IsZero() && !fetched.After(time.Now().Add(time.Minute)) && time.Since(fetched) <= allRefreshInterval
 }
 
 func overviewCountsFetchedAt(repo *repository) time.Time {
@@ -3535,12 +3536,11 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 		var value int
 		var known bool
 		var fetched time.Time
-		var errText string
 		switch metric {
 		case "running":
-			value, known, fetched, errText = repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError
+			value, known, fetched = repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt
 		case "queued":
-			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
+			value, known, fetched = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt
 		default:
 			incomplete++
 			continue
@@ -3668,14 +3668,14 @@ func overviewColumnCell(value string, width int, rightAlign bool) string {
 	return cell + strings.Repeat(" ", padding)
 }
 
-func overviewCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
+func overviewCountLabel(value int, known bool, fetched time.Time, _ string, now time.Time) string {
 	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) {
 		return "-"
 	}
 	return strconv.Itoa(value)
 }
 
-func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time, lowerBound bool) string {
+func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, _ string, now time.Time, lowerBound bool) string {
 	if lowerBound || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > overviewCountDisplayStaleAfter {
 		return "-"
 	}
