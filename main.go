@@ -3471,11 +3471,12 @@ func (m model) selectedAttention() *attentionItem {
 }
 
 func overviewCountsAvailable(repo *repository) bool {
-	if repo.OverviewPending || repo.OverviewCountsError != "" {
-		return false
+	known := repo.OverviewCountsKnown
+	if !known && !repo.OverviewPending && repo.OverviewCountsError == "" {
+		known = !repo.Fetched.IsZero()
 	}
 	fetched := overviewCountsFetchedAt(repo)
-	return (repo.OverviewCountsKnown || !repo.Fetched.IsZero()) && !fetched.IsZero() && !fetched.After(time.Now().Add(time.Minute)) && time.Since(fetched) <= allRefreshInterval
+	return known && !fetched.IsZero() && !fetched.After(time.Now().Add(time.Minute)) && time.Since(fetched) <= allRefreshInterval
 }
 
 func overviewCountsFetchedAt(repo *repository) time.Time {
@@ -3497,11 +3498,11 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 		case "queued":
 			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
 		case "issues":
-			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
+			value, known, fetched, errText = repo.Issues, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		case "branches":
-			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
+			value, known, fetched, errText = repo.BranchN, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		case "prs":
-			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(&repo), repo.OverviewCountsError
+			value, known, fetched, errText = repo.PRs, repo.OverviewCountsKnown, overviewCountsFetchedAt(repo), repo.OverviewCountsError
 		}
 		partial := (metric == "running" || metric == "queued") && repo.CIRunsTruncated
 		if partial {
@@ -3513,7 +3514,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 				fetched = repo.Fetched
 			}
 		}
-		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > overviewCountDisplayStaleAfter {
+		if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > overviewCountDisplayStaleAfter {
 			if !partial {
 				incomplete++
 			}
@@ -3524,7 +3525,7 @@ func overviewMetricTotal(repos []repository, metric string, now time.Time) (tota
 	return total, incomplete
 }
 func overviewTotalLabel(total, incomplete int) string {
-	if incomplete > 0 && total == 0 {
+	if incomplete > 0 {
 		return "-"
 	}
 	return strconv.Itoa(total)
@@ -3535,12 +3536,11 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 		var value int
 		var known bool
 		var fetched time.Time
-		var errText string
 		switch metric {
 		case "running":
-			value, known, fetched, errText = repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError
+			value, known, fetched = repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt
 		case "queued":
-			value, known, fetched, errText = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError
+			value, known, fetched = repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt
 		default:
 			incomplete++
 			continue
@@ -3549,7 +3549,7 @@ func overviewActiveRepoTotal(repos []repository, metric string, now time.Time) (
 		if partial {
 			incomplete++
 		}
-		if !known || errText != "" || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
+		if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > allRefreshInterval {
 			if !partial {
 				incomplete++
 			}
@@ -3668,18 +3668,15 @@ func overviewColumnCell(value string, width int, rightAlign bool) string {
 	return cell + strings.Repeat(" ", padding)
 }
 
-func overviewCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time) string {
-	if errText != "" {
-		return "ERR"
-	}
+func overviewCountLabel(value int, known bool, fetched time.Time, _ string, now time.Time) string {
 	if !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) {
-		return "?"
+		return "-"
 	}
 	return strconv.Itoa(value)
 }
 
-func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, errText string, now time.Time, lowerBound bool) string {
-	if errText != "" || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > overviewCountDisplayStaleAfter {
+func overviewWorkflowCountLabel(value int, known bool, fetched time.Time, _ string, now time.Time, lowerBound bool) string {
+	if lowerBound || !known || fetched.IsZero() || fetched.After(now.Add(time.Minute)) || now.Sub(fetched) > overviewCountDisplayStaleAfter {
 		return "-"
 	}
 	if value == 0 {
@@ -3948,10 +3945,10 @@ func (m model) renderAttentionRows(w, h int) []string {
 		running := overviewWorkflowCountLabel(repo.RunningWorkflowCount, repo.RunningWorkflowCountKnown, repo.RunningWorkflowFetchedAt, repo.RunningWorkflowError, now, repo.CIRunsTruncated)
 		queued := overviewWorkflowCountLabel(repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown, repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError, now, repo.CIRunsTruncated)
 		branches := overviewCountLabel(repo.BranchN, !repo.BranchesFetched.IsZero(), repo.BranchesFetched, "", now)
-		issues := strconv.Itoa(repo.Issues)
-		prs := strconv.Itoa(repo.PRs)
+		issues := overviewCountLabel(repo.Issues, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
+		prs := overviewCountLabel(repo.PRs, overviewCountsAvailable(repo), overviewCountsFetchedAt(repo), repo.OverviewCountsError, now)
 		// Keep the last good snapshot visible while a refresh is in progress;
-		// animate each API-backed metric cell instead of replacing it with '?'.
+		// animate each API-backed metric cell instead of replacing it with a placeholder.
 		if m.busyRepos {
 			loading := overviewSpinner(m.animationFrame)
 			running, queued, branches, issues, prs = loading, loading, loading, loading, loading
@@ -3964,7 +3961,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		branchStyle := numberStyle
 		if branches == "ERR" {
 			branchStyle = badStyle
-		} else if branches == "?" {
+		} else if branches == "?" || branches == "-" {
 			branchStyle = mutedStyle
 		}
 		line := overviewRepoNameStyle(repo, now).Render(lineCells[0]) + " " +
