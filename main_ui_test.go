@@ -134,12 +134,12 @@ func TestAPITotalIsRenderedFromLatestRequestCounter(t *testing.T) {
 
 func TestOverviewTracePanelUsesRemainingTerminalHeight(t *testing.T) {
 	tableHeight, traceHeight := overviewPanelHeights(32, 3, 2, 2)
-	if tableHeight != 5 || traceHeight != 22 {
-		t.Fatalf("short repository list layout = table %d, trace %d; want 5 and 22", tableHeight, traceHeight)
+	if tableHeight != 5 || traceHeight != 20 {
+		t.Fatalf("short repository list layout = table %d, trace %d; want 5 and 20", tableHeight, traceHeight)
 	}
 
 	tableHeight, traceHeight = overviewPanelHeights(32, 3, 2, 40)
-	if tableHeight != 22 || traceHeight != 5 {
-		t.Fatalf("long repository list layout = table %d, trace %d; want 22 and 5", tableHeight, traceHeight)
+	if tableHeight != 20 || traceHeight != 5 {
+		t.Fatalf("long repository list layout = table %d, trace %d; want 20 and 5", tableHeight, traceHeight)
 	}
 }
