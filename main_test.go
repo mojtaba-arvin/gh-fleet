@@ -973,9 +973,14 @@ func TestOverviewCountsRemainAvailableAfterFailedRefresh(t *testing.T) {
 		OverviewCountsKnown:     true,
 		OverviewCountsFetchedAt: now.Add(-time.Minute),
 		OverviewCountsError:     "temporary failure",
+		OverviewPending:         true,
 	}
 	if !overviewCountsAvailable(&repo) {
-		t.Fatal("last successful counts should remain available after a failed refresh")
+		t.Fatal("last successful counts should remain available during a failed refresh")
+	}
+	unknown := repository{OverviewPending: true, OverviewCountsError: "temporary failure"}
+	if overviewCountsAvailable(&unknown) {
+		t.Fatal("pending counts without a successful snapshot must remain unavailable")
 	}
 }
 
