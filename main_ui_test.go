@@ -132,7 +132,6 @@ func TestAPITotalIsRenderedFromLatestRequestCounter(t *testing.T) {
 	}
 }
 
-
 func TestOverviewTracePanelUsesRemainingTerminalHeight(t *testing.T) {
 	tableHeight, traceHeight := overviewPanelHeights(32, 3, 2, 2)
 	if tableHeight != 5 || traceHeight != 22 {
