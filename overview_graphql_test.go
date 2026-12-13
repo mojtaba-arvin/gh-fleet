@@ -306,7 +306,7 @@ func TestOverviewSummaryDoesNotPresentUnknownAsAnExactZero(t *testing.T) {
 	if got := overviewTotalLabel(0, 1); got != "-" {
 		t.Fatalf("partial zero label=%q, want -", got)
 	}
-	if got := overviewTotalLabel(4, 1); got != "4" {
+	if got := overviewTotalLabel(4, 1); got != "-" {
 		t.Fatalf("partial positive label=%q, want -", got)
 	}
 }
