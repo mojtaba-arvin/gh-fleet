@@ -10,7 +10,7 @@ Thanks for helping improve `gh-fleet`.
 
 ## Local workflow
 
-Use Go 1.24 or newer:
+Use Go 1.26 or newer:
 
 ```sh
 gofmt -w main.go
