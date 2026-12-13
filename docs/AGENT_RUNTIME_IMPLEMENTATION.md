@@ -61,4 +61,4 @@ This phase is read-only. gh-fleet does not start, stop, approve, or send command
 7. A file replacement/truncation resets the cursor and reducer; the producer must re-emit a start snapshot for active tasks.
 8. Overview and in-flight list show source attribution and task context, with no activity-based agent leaderboard.
 9. Unit tests cover validation, deduplication, ordering, terminal protection, heartbeat freshness, rotation, and UI rendering.
-10. Existing Go stable and Go 1.24 CI remains green.
+10. Existing Go stable and Go 1.26 CI remains green.
