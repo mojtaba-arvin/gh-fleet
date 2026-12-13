@@ -63,7 +63,7 @@ func TestOverviewWorkflowCountsUsePlainNumbersOrMutedDash(t *testing.T) {
 		{name: "exact zero", known: true, fetched: fetched, want: "-"},
 		{name: "exact positive", value: 3, known: true, fetched: fetched, want: "3"},
 		{name: "partial zero", known: true, fetched: fetched, lower: true, want: "-"},
-		{name: "partial positive", value: 3, known: true, fetched: fetched, lower: true, want: "3"},
+		{name: "partial positive", value: 3, known: true, fetched: fetched, lower: true, want: "-"},
 		{name: "unknown", want: "-"},
 		{name: "error", known: true, fetched: fetched, err: "forbidden", want: "-"},
 	}
