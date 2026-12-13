@@ -2,15 +2,9 @@
 
 ## Product objective
 
-gh-fleet is a human-facing delivery operations console across GitHub repositories, pull requests, and CI pipelines. Its first screen should let an operator answer, within seconds:
+gh-fleet is a human-facing delivery operations console across GitHub repositories, pull requests, and CI pipelines. Its default home view is a compact, trustworthy repository inventory: which repositories changed recently, how fresh that activity is, and the exact running/queued job and open-work counts. Separate operational views provide deeper review, CI, repository, and optional agent-lifecycle context.
 
-1. What needs a human decision or inspection now?
-2. What is progressing or waiting?
-3. Which repository, pull request, or workflow is involved?
-4. What is the next useful action?
-5. How fresh and trustworthy is the displayed evidence?
-
-The overview is an operations queue, not a contribution graph or productivity leaderboard. Historical activity is secondary.
+The home view is not a contribution graph or productivity leaderboard. Historical activity is secondary, and every displayed status must preserve the distinction between observed facts and derived inspection cues.
 
 ## Evidence model
 
@@ -30,14 +24,16 @@ Derived thresholds are inspection prompts rather than diagnoses. For example, "q
 
 ### 1. Overview (default)
 
-The default page is designed around human action and includes:
+The home page is a compact repository table, limited to repositories pushed within the last seven days and sorted newest push first. It contains exactly seven columns: Repository, Push age, Running, Queued, Branches, Issues, and PRs.
 
-- A source/freshness header with GitHub connection state and an explicit agent-runtime-not-connected notice until runner telemetry exists.
-- A compact summary: actionable items, open PRs, running CI, queued CI, and monitored repositories.
-- **Needs attention**, ordered by severity and then age. Each row has a signal, repository and item, age, and next action.
-- **In flight / waiting**, showing running or queued workflows and PRs whose review is explicitly requested.
+- Running counts actual latest-attempt job records with status `in_progress`.
+- Queued counts actual latest-attempt job records with status `queued` or `waiting`.
+- Branches is the exact remote-ref count; Issues and PRs are open-item counts.
+- Known zero Running/Queued values use a muted dash; known zero Branches/Issues/PRs values display as `0`.
+- Unknown or unavailable values display as a muted dash. Incomplete pagination and GitHub's 1,000-result workflow-run cap never produce partial counts presented as exact.
+- Failed refreshes retain the last successful exact snapshot while it remains fresh; otherwise the cell remains unavailable.
 
-Do not put commit counts, contributor totals, actor matrices, or charts in the headline strip. Do not rank people, agents, or repositories by raw activity.
+The home view stays focused on this table. Attention, in-flight/waiting, repository detail, and CI queue/log context remain in their separately navigable views. Do not put commit counts, contributor totals, actor matrices, or charts in the home table. Do not rank people, agents, or repositories by raw activity.
 
 ### 2. Attention classification
 
@@ -80,14 +76,16 @@ The default overview does not load 30-day commit histories or branch activity sa
 
 ## Interaction model
 
-- `Tab` / `Shift+Tab`: Overview, Repositories, CI queue.
+- `Tab` / `Shift+Tab`: switch operational views.
 - `↑` / `↓` or `j` / `k`: navigate the selected queue/list.
 - `Enter`: open selected attention destination, repository detail, or CI logs depending on the current view.
 - `o`: open the selected GitHub destination in a browser.
 - `l`: open selected workflow logs.
 - `a`: open optional observed-identity diagnostic.
 - `/`: filter repositories.
-- `r`: refresh GitHub data.
+- `Space`: refresh the active view.
+- `c`: copy the selected repository URL.
+- `C`: clear the local cache and ETags without fetching.
 - `Esc`: leave detail/filter.
 - `?`: help; `q`: quit.
 
@@ -105,12 +103,15 @@ The footer should show shortcuts relevant to the current view. No GitHub-only co
 ## Resource and API budget
 
 - Network, filesystem, and process work stay outside Bubble Tea `Update` and `View`.
-- Overview metadata and scalar PR/issue/branch counts are fetched in GraphQL batches of up to 25 repositories, with one enrichment batch in flight. Repositories, CI queue, and In Flight / Waiting use metadata-only pages of 25, followed by one selective cross-branch CI query.
-- GraphQL CI snapshots are adaptive: changed pushes immediately; active/queued CI at most once per minute; recent completed CI every 15 minutes; pushes within three days every five minutes; pushes within 14 days hourly; dormant repositories weekly. Repositories without workflow YAML files never receive CI snapshot queries.
-- A single fleet refresh from any tab probes at most ten repositories for CI using GraphQL only. Each snapshot samples at most five default-branch suites and ten branch refs, two commits per branch, and two suites per commit; truncated samples produce lower-bound counts.
-- The shared HTTP client caps concurrency at four, spaces requests by at least 100 ms, reads GraphQL quota remaining, and reserves the final 100 points. Primary/secondary rate limits, transport failures, and 5xx responses open a cooldown/circuit breaker.
-- Automatic retries are disabled. Failed discovery/batches stop the remaining queue and retain the last successful cache instead of triggering a REST fan-out.
-- CI logs are fetched only after explicit selection. Commit/branch activity history is not fetched for the overview; it is loaded on demand by the identity diagnostic.
+- Repository discovery uses GraphQL pages of up to 50 repositories. The discovery query returns repository identity, visibility, latest push time, exact remote branch count, open issue count, open pull request count, workflow-file presence, and default branch.
+- Only repositories pushed within the last seven days are displayed or probed for Actions counts. Older or undated repositories are skipped before Actions requests.
+- Each eligible repository with workflow files uses three filtered workflow-run listings: `in_progress`, `queued`, and `waiting`, with `per_page=100`. Every returned run uses the latest-attempt jobs endpoint with `filter=latest` and `per_page=100`; all required pages are fetched.
+- Running and Queued count actual job records, not workflow runs or CheckSuites. If a workflow-run listing reaches GitHub's 1,000-result cap, or a required page fails, affected counts are unavailable rather than partial.
+- The scheduler admits up to 50 eligible repositories per fleet refresh. Four workers share one HTTP client, with a maximum of four concurrent requests and at least 100 ms between request starts.
+- Adaptive refresh uses observed activity: changed pushes immediately; known running/queued jobs every three minutes; recent completed CI activity (within 24 hours) every 15 minutes; pushes within three days every five minutes; pushes within seven days but older than three days every hour; older or undated repositories are not probed.
+- The client respects primary and secondary rate limits, reserves the final 100 GraphQL points, and opens a short circuit breaker on transient transport/upstream failures. Automatic retries are disabled.
+- A repository's displayed job counts are applied atomically. Failed refreshes retain the last successful exact snapshot while fresh; otherwise affected cells and incomplete summary totals render as a muted dash.
+- CI logs, expanded repository/PR detail, and history are fetched only after explicit selection. The home table does not trigger per-repository detail fan-out.
 - The dashboard does not generate GitHub requests while idle; no one-second idle animation tick is required.
 - Preserve cached content during transient failures, expose stale/error state, and fetch expanded details only on demand.
 
