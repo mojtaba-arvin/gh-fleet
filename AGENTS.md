@@ -6,7 +6,7 @@
 - Running and queued values must come from actual job records returned by the latest-attempt jobs endpoint. Count job status `in_progress` as Running and `queued` or `waiting` as Queued; never treat a workflow run as a job or infer job counts from sampled CheckSuites, branch refs, or commits.
 - Enumerate all `in_progress`, `queued`, and `waiting` workflow runs and paginate every returned job list. If the workflow-run listing exceeds GitHub's 1,000-result filtered-search cap, or any page fails, do not present partial counts as exact.
 - Preserve adaptive request budgeting, activity-aware refresh, shared rate-limit controls, and cached values when upstream requests fail. Apply a repository's two displayed counts atomically; one failed listing must not replace either value with a partial count or zero.
-- Cached counts from the previous CheckSuite/workflow-run sampler must be migrated by forcing a v3 exact-job probe. Never silently treat a stale sampled cache as exact.
+- Cached counts from previous CheckSuite/workflow-run samplers must be migrated by forcing a v4 exact-job probe. Version 4 invalidates all earlier sampled-count caches, including intermediate caches incorrectly marked as exact. Never silently treat a stale sampled cache as exact.
 - Before changing GitHub API behavior, read `README.md` and `docs/API_BUDGET_AND_ADAPTIVE_REFRESH.md`, then update the relevant tests and documentation.
 - Authentication remains delegated to `gh auth token`; do not store credentials or introduce a GitHub App private key/token flow without explicit product need.
 
