@@ -2,37 +2,40 @@
 
 ## Product purpose
 
-gh-fleet is a small, read-only terminal monitor for a developer operating many GitHub repositories. The first screen answers only three questions:
+gh-fleet is a small, read-only terminal monitor for a developer operating many GitHub repositories. The home view is one compact repository-health table, limited to repositories pushed within the last seven days and sorted newest push first.
 
-1. Which repository is this?
-2. When was it last pushed?
-3. How many GitHub Actions jobs are running or queued in that repository?
+The home screen stays focused on this table. Other operational views remain separately navigable; they are not appended as extra panels to the home screen.
 
-## Single-screen contract
+## Home table contract
 
-The table contains exactly four columns:
+The table contains exactly seven columns:
 
-| Column | Source |
+| Column | Meaning and source |
 | --- | --- |
-| Repository | Repository discovery |
-| Push age | Repository `pushedAt` |
+| Repository | Repository identity and GitHub link |
+| Push age | Repository `pushedAt`; newest push first, highlighted green within 30 minutes |
 | Running | Exact count of job records with status `in_progress` |
 | Queued | Exact count of job records with status `queued` or `waiting` |
+| Branches | Exact remote branch count from the GraphQL refs connection's `totalCount` |
+| Issues | Open issue count from repository discovery |
+| PRs | Open pull request count from repository discovery |
 
-Counts are individual jobs from the latest attempt of active/queued workflow runs, not workflow-run counts. The monitor enumerates all matching workflow runs and paginates their job lists. It never infers job counts from sampled CheckSuites, branch refs, or recent commits.
+Running and Queued are individual jobs from the latest attempt of active/queued workflow runs, not workflow-run counts. The monitor enumerates all matching workflow runs and paginates their job lists. It never infers job counts from sampled CheckSuites, branch refs, or recent commits.
 
 ## Trust and failure states
 
-- A numeric value is shown only after a complete exact job snapshot.
-- A repository with no workflow files is shown as exact zero.
-- Permission errors, disabled Actions, rate limits, incomplete pagination, and network failures preserve the last successful count.
-- A repository with no successful count is shown as unknown, never as zero.
-- Old sampled cache entries are forced through a one-time exact-job refresh before being trusted.
+- Positive Running and Queued values are exact job counts; a known zero is shown as a muted `-` in the compact table.
+- Known zero Branches, Issues, and PRs values are shown as `0`.
+- Unknown or unavailable values use a muted `-`; they are never presented as zero, `?`, `ERR`, or a lower-bound `≥` value.
+- A failed refresh keeps the last successful exact snapshot visible while it remains within its freshness window.
+- If the workflow-run result set is truncated at GitHub's 1,000-result cap, affected job counts are shown as `-`, never as partial totals.
+- Summary totals are shown only when every contributing repository has a complete value; otherwise the total is `-`.
 - A partial set of status responses is never applied as a complete count snapshot.
 
 ## Refresh and resource policy
 
 - Repository discovery is one GraphQL page per up to 50 repositories.
+- The discovery query returns repository identity, visibility, latest push time, exact branch count, open issue count, open pull request count, workflow-file presence, and default branch.
 - Each CI-enabled repository lists workflow runs in `in_progress`, `queued`, and `waiting` states, then lists the latest-attempt jobs for every returned run.
 - Job lists use pages of 100 and are fully paginated.
 - Up to 50 repositories can be admitted per refresh.

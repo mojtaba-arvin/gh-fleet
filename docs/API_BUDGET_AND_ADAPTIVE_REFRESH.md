@@ -2,14 +2,17 @@
 
 ## Display contract
 
-The monitor displays only repositories pushed within the last seven days, with repository name, latest push age, running job count, and queued job count.
+The home table displays only repositories pushed within the last seven days, sorted newest push first, with exactly seven columns: Repository, Push age, Running, Queued, Branches, Issues, and PRs.
 
 - **Running** is the exact number of job records whose status is `in_progress`.
 - **Queued** is the exact number of job records whose status is `queued` or `waiting`.
-- These are individual GitHub Actions jobs, not workflow-run counts.
-- Jobs are read from the latest attempt of each active workflow run.
-- A repository without workflow files has exact zero counts.
-- Permission, disabled-Actions, transport, rate-limit, or incomplete-pagination failures are displayed as a muted `-`; unknown data is never converted to zero. Displayed counts are plain numbers without a `≥` prefix.
+- These are individual GitHub Actions jobs, not workflow-run counts; jobs are read from the latest attempt of each active workflow run.
+- **Branches** is the exact remote-ref count; **Issues** and **PRs** are open-item counts from the same GraphQL discovery query.
+- A repository without workflow files has exact zero Actions counts; the compact Running/Queued cells render known zero as a muted `-`.
+- Unknown or unavailable values render as a muted `-`; known zero Branches, Issues, and PRs render as `0`.
+- A failed refresh retains the last successful exact snapshot while it remains within its freshness window. If no trustworthy snapshot exists, the cell is `-`.
+- Incomplete pagination or GitHub's 1,000-run cap never produces a partial count or a `≥` value; affected cells and any incomplete summary total render as `-`.
+- The table never renders `?` or `ERR` for unknown counts and never converts unknown data to zero.
 
 ## Why the CheckSuite sampler was replaced
 
@@ -20,7 +23,7 @@ The new path enumerates active workflow runs, then reads each run's latest-attem
 ## Request plan
 
 - Discovery: one GraphQL request per page of up to 50 repositories.
-- Discovery fields: repository identity, visibility, latest push time, exact remote branch count (the `refs` connection's `totalCount`), workflow-file presence, and default branch. Branch totals are returned in the same paginated discovery query; no per-repository branch-list request is needed.
+- Discovery fields: repository identity, visibility, latest push time, exact remote branch count (the `refs` connection's `totalCount`), open issue count, open pull request count, workflow-file presence, and default branch. Branch, issue, and PR totals are returned in the same paginated discovery query; no per-repository branch/issue/PR list request is needed.
 - Repositories without workflow files require no Actions requests.
 - Each CI-enabled repository uses three filtered workflow-run listings: `in_progress`, `queued`, and `waiting`, with `per_page=100`.
 - Each returned workflow run uses the jobs endpoint with `filter=latest` and `per_page=100`. Job pages are fetched until the endpoint's `total_count` is fully covered.
@@ -63,7 +66,7 @@ All requests use one shared authenticated HTTP client.
 - Secondary rate limits honor `Retry-After`; otherwise exponential cooldown is capped at 64 minutes.
 - GraphQL quota reserve stops discovery before consuming the final 100 points.
 - Transient transport and upstream failures open a short circuit breaker.
-- A repository's counts are applied atomically: if one workflow-run listing or job page fails, neither displayed count is overwritten with a partial value or zero.
+- A repository's counts are applied atomically: if one workflow-run listing or job page fails, neither displayed count is overwritten with a partial value or zero. The last successful exact snapshot remains visible while fresh; if it is unavailable or too old, the cell shows a muted `-`.
 - One repository's failure does not prevent other repositories in the same or later batches from refreshing; the refresh completes all eligible repositories and retains per-repository errors.
 - Cached successful values remain visible during API outages and permission failures.
 
