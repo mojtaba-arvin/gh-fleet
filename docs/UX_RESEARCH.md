@@ -6,9 +6,11 @@ Reviewed: 2026-12-13
 
 gh-fleet is a GitHub delivery console for an operator coordinating work across many repositories. The default screen must answer, without drilling into each repository:
 
-1. Which repositories have running or queued CI?
-2. What happened in the latest CI run for each repository?
-3. Where is open work accumulating: issues, branches, and pull requests?
+1. Which repositories were pushed within the last seven days, and how recently?
+2. How many individual Actions jobs are running or queued in each repository?
+3. How many remote branches, open issues, and open pull requests does each repository have?
+
+Detailed workflow outcomes, PR review context, and logs remain in their dedicated views.
 
 The dashboard reports GitHub facts. It does not infer agent lifecycle, productivity, ownership, or customer impact from workflow actors, commit authors, or activity counts. Optional local agent telemetry remains opt-in.
 
@@ -119,4 +121,4 @@ Motion is a local visual cue only. It adds no network polling. Set `GH_FLEET_NO_
 
 ## Implementation boundary
 
-The Overview does not expose a recent-push panel, commit-volume chart, contributor leaderboard, or a guessed agent status. The Repositories, CI queue, and In Flight / Waiting views provide progressive detail. The minimum Go version is 1.26.
+The home table exposes push age as one of its seven columns; it does not add a separate recent-push panel, commit-volume chart, contributor leaderboard, or guessed agent status. The Repositories, CI queue, and In Flight / Waiting views provide progressive detail. The minimum Go version is 1.26.
