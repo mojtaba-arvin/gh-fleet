@@ -31,8 +31,12 @@ func overviewDiscoveryPayload(nodes string, hasNext bool, cursor string) string 
 }
 
 func overviewDiscoveryNode(name string) string {
-	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","issues":{"totalCount":3},"pullRequests":{"totalCount":2},"refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`,
-		"node-"+name, "acme/"+name, name, "https://github.com/acme/"+name)
+	return overviewDiscoveryNodeAt(name, time.Now().UTC().Add(-time.Hour).Format(time.RFC3339))
+}
+
+func overviewDiscoveryNodeAt(name, pushedAt string) string {
+	return fmt.Sprintf(`{"id":%q,"nameWithOwner":%q,"name":%q,"url":%q,"isPrivate":false,"pushedAt":%q,"issues":{"totalCount":3},"pullRequests":{"totalCount":2},"refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`,
+		"node-"+name, "acme/"+name, name, "https://github.com/acme/"+name, pushedAt)
 }
 
 func overviewBatchPayload(aliasCount, firstIndex int, runningAge time.Duration) string {
@@ -131,11 +135,12 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 				}
 			}
 			var nodes strings.Builder
+			pushedAt := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 			for i := 0; i < 12; i++ {
 				if i > 0 {
 					nodes.WriteByte(',')
 				}
-				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":"2026-12-07T10:00:00Z","issues":{"totalCount":3},"pullRequests":{"totalCount":2},"refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i)
+				fmt.Fprintf(&nodes, `{"id":"node-r%03d","nameWithOwner":"acme/r%03d","name":"r%03d","url":"https://github.com/acme/r%03d","isPrivate":false,"pushedAt":%q,"issues":{"totalCount":3},"pullRequests":{"totalCount":2},"refs":{"totalCount":9},"object":{"entries":[{"name":"ci.yml","type":"blob"}]},"defaultBranchRef":{"name":"main"}}`, i, i, i, i, pushedAt)
 			}
 			return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(nodes.String(), false, ""), nil), nil
 		}
@@ -531,7 +536,7 @@ func TestDormantRepositorySkipsCheckSuiteAndActionsPolling(t *testing.T) {
 		if req.Method == http.MethodPost {
 			body, _ := io.ReadAll(req.Body)
 			if strings.Contains(string(body), "repositories(first:50") {
-				node := strings.Replace(overviewDiscoveryNode("api"), "2026-12-07T10:00:00Z", oldPush, 1)
+				node := overviewDiscoveryNodeAt("api", oldPush)
 				return overviewResponse(req, http.StatusOK, overviewDiscoveryPayload(node, false, ""), nil), nil
 			}
 			if strings.Contains(string(body), "checkSuites") {
