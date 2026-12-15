@@ -55,7 +55,7 @@ See [RELEASES.md](RELEASES.md) for the Semantic Versioning policy and reproducib
 | `q` | Quit |
 | `C` | Clear the local cache |
 
-The terminal color palette, private-repository distinction, selected-row styling, compact layout, reduced-motion behavior, and keyboard navigation are retained.
+Click any Overview table header to sort by that column; click it again to reverse the order. The active column shows an ascending (▲) or descending (▼) indicator. Counts sort numerically, push age sorts by timestamp, unknown values stay last, and the selected repository is preserved. Sorting is local and does not issue additional GitHub API requests. The terminal color palette, private-repository distinction, selected-row styling, compact layout, reduced-motion behavior, and keyboard navigation are retained.
 
 ## Data collection and API budget
 
