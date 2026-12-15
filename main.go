@@ -1968,8 +1968,6 @@ func newModel(client *apiClient, cachePath string, _ ...string) model {
 	configPath := initialConfigPath()
 	config := loadUserConfig(configPath)
 	client.etags = c.ETags
-	client.requestCountPath = cachePath + ".requests"
-	client.apiRequests = loadPersistentRequestCount(client.requestCountPath)
 	if client.etags == nil {
 		client.etags = make(map[string]string)
 	}
