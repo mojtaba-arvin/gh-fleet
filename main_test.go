@@ -13,6 +13,18 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+func TestNewModelStartsAPICounterAtZero(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "cache.json")
+	if err := os.WriteFile(cachePath+".requests", []byte("15124\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	client := &apiClient{startedAt: time.Now(), etags: map[string]string{}}
+	_ = newModel(client, cachePath)
+	if total, _ := client.apiRequestStats(); total != 0 {
+		t.Fatalf("new gh-fleet process restored historical API total %d, want 0", total)
+	}
+}
+
 func TestLatestRunUsesNewestTimestampNotSliceOrder(t *testing.T) {
 	now := time.Now().UTC()
 	repo := repository{Runs: []run{
