@@ -10,7 +10,7 @@ The home table displays only repositories pushed within the last seven days, sor
 - **Branches** is the exact remote-ref count; **Issues** and **PRs** are open-item counts from the same GraphQL discovery query.
 - A repository without workflow files has exact zero Actions counts; the compact Running/Queued cells render known zero as a muted `-`.
 - Unknown or unavailable values render as a muted `-`; known zero Branches, Issues, and PRs render as `0`.
-- A failed refresh retains the last successful exact snapshot while it remains within its freshness window. If no trustworthy snapshot exists, the cell is `-`.
+- Issue and PR cells retain the last successful exact snapshot during API outages, even when it is old; the header changes to `STALE · CACHED DATA` so stale values are not mistaken for a fresh read. If no trustworthy snapshot has ever existed, the cell is `-`.
 - Incomplete pagination or GitHub's 1,000-run cap never produces a partial count or a `≥` value; affected cells and any incomplete summary total render as `-`.
 - The table never renders `?` or `ERR` for unknown counts and never converts unknown data to zero.
 
@@ -68,7 +68,8 @@ All requests use one shared authenticated HTTP client.
 - Transient transport and upstream failures open a short circuit breaker.
 - A repository's counts are applied atomically: if one workflow-run listing or job page fails, neither displayed count is overwritten with a partial value or zero. The last successful exact snapshot remains visible while fresh; if it is unavailable or too old, the cell shows a muted `-`.
 - One repository's failure does not prevent other repositories in the same or later batches from refreshing; the refresh completes all eligible repositories and retains per-repository errors.
-- Cached successful values remain visible during API outages and permission failures.
+- Cached successful issue and PR values remain visible during API outages and permission failures; the header identifies stale cached data. Running/queued job counts continue to use their separate freshness window.
+- `API TOTAL` is a process-session counter: every new `gh-fleet` process starts at zero and counts only requests attempted by that process. It is not persisted across launches.
 
 ## Authentication
 

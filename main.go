@@ -192,7 +192,6 @@ type apiClient struct {
 	trace                   []exchangeLog
 	apiRequests             int64
 	apiInFlight             int64
-	requestCountPath        string
 	startedAt               time.Time
 	nextTraceID             int64
 	etags                   map[string]string
@@ -231,44 +230,6 @@ func (c *apiClient) traceSnapshot() []exchangeLog {
 	c.traceMu.RLock()
 	defer c.traceMu.RUnlock()
 	return append([]exchangeLog(nil), c.trace...)
-}
-
-func loadPersistentRequestCount(path string) int64 {
-	if path == "" {
-		return 0
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	value, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil || value < 0 {
-		return 0
-	}
-	return value
-}
-
-func persistRequestCount(path string, value int64) error {
-	if path == "" {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	data := []byte(strconv.FormatInt(value, 10) + "\n")
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0600); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
 }
 
 func (c *apiClient) resetOverviewActionsBudget(limit int) {
@@ -564,15 +525,9 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 	}
 
 	c.traceMu.Lock()
+	// API TOTAL is scoped to this process. A fresh apiClient starts at zero;
+	// do not restore a historical counter from disk.
 	c.apiRequests++
-	if persistErr := persistRequestCount(c.requestCountPath, c.apiRequests); persistErr != nil {
-		c.apiRequests--
-		c.traceMu.Unlock()
-		entry.Err = "persist API request count: " + persistErr.Error()
-		entry.Response = "REQUEST NOT SENT: " + entry.Err
-		c.appendTrace(entry)
-		return nil, fmt.Errorf("%s", entry.Err)
-	}
 	c.apiInFlight++
 	c.traceMu.Unlock()
 
@@ -2013,8 +1968,6 @@ func newModel(client *apiClient, cachePath string, _ ...string) model {
 	configPath := initialConfigPath()
 	config := loadUserConfig(configPath)
 	client.etags = c.ETags
-	client.requestCountPath = cachePath + ".requests"
-	client.apiRequests = loadPersistentRequestCount(client.requestCountPath)
 	if client.etags == nil {
 		client.etags = make(map[string]string)
 	}
@@ -3476,7 +3429,10 @@ func overviewCountsAvailable(repo *repository) bool {
 		known = !repo.Fetched.IsZero()
 	}
 	fetched := overviewCountsFetchedAt(repo)
-	return known && !fetched.IsZero() && !fetched.After(time.Now().Add(time.Minute)) && time.Since(fetched) <= allRefreshInterval
+	// Issue and PR totals are stable last-known snapshots. Keep them visible
+	// while GitHub is unavailable; the global STALE · CACHED DATA status
+	// communicates freshness instead of replacing useful counts with "-".
+	return known && !fetched.IsZero() && !fetched.After(time.Now().Add(time.Minute))
 }
 
 func overviewCountsFetchedAt(repo *repository) time.Time {

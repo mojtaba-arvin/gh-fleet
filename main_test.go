@@ -13,6 +13,18 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+func TestNewModelStartsAPICounterAtZero(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "cache.json")
+	if err := os.WriteFile(cachePath+".requests", []byte("15124\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	client := &apiClient{startedAt: time.Now(), etags: map[string]string{}}
+	_ = newModel(client, cachePath)
+	if total, _ := client.apiRequestStats(); total != 0 {
+		t.Fatalf("new gh-fleet process restored historical API total %d, want 0", total)
+	}
+}
+
 func TestLatestRunUsesNewestTimestampNotSliceOrder(t *testing.T) {
 	now := time.Now().UTC()
 	repo := repository{Runs: []run{
@@ -967,16 +979,18 @@ func TestOverviewTotalsHidePartialSums(t *testing.T) {
 	}
 }
 
-func TestOverviewCountsRemainAvailableAfterFailedRefresh(t *testing.T) {
+func TestOverviewCountsRemainAvailableAfterFailedOrStaleRefresh(t *testing.T) {
 	now := time.Now().UTC()
-	repo := repository{
-		OverviewCountsKnown:     true,
-		OverviewCountsFetchedAt: now.Add(-time.Minute),
-		OverviewCountsError:     "temporary failure",
-		OverviewPending:         true,
-	}
-	if !overviewCountsAvailable(&repo) {
-		t.Fatal("last successful counts should remain available during a failed refresh")
+	for _, age := range []time.Duration{time.Minute, 24 * time.Hour, 30 * 24 * time.Hour} {
+		repo := repository{
+			OverviewCountsKnown:     true,
+			OverviewCountsFetchedAt: now.Add(-age),
+			OverviewCountsError:     "temporary failure",
+			OverviewPending:         true,
+		}
+		if !overviewCountsAvailable(&repo) {
+			t.Fatalf("last successful counts aged %s should remain visible during a failed refresh", age)
+		}
 	}
 	unknown := repository{OverviewPending: true, OverviewCountsError: "temporary failure"}
 	if overviewCountsAvailable(&unknown) {
