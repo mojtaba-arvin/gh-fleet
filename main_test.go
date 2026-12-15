@@ -967,16 +967,18 @@ func TestOverviewTotalsHidePartialSums(t *testing.T) {
 	}
 }
 
-func TestOverviewCountsRemainAvailableAfterFailedRefresh(t *testing.T) {
+func TestOverviewCountsRemainAvailableAfterFailedOrStaleRefresh(t *testing.T) {
 	now := time.Now().UTC()
-	repo := repository{
-		OverviewCountsKnown:     true,
-		OverviewCountsFetchedAt: now.Add(-time.Minute),
-		OverviewCountsError:     "temporary failure",
-		OverviewPending:         true,
-	}
-	if !overviewCountsAvailable(&repo) {
-		t.Fatal("last successful counts should remain available during a failed refresh")
+	for _, age := range []time.Duration{time.Minute, 24 * time.Hour, 30 * 24 * time.Hour} {
+		repo := repository{
+			OverviewCountsKnown:     true,
+			OverviewCountsFetchedAt: now.Add(-age),
+			OverviewCountsError:     "temporary failure",
+			OverviewPending:         true,
+		}
+		if !overviewCountsAvailable(&repo) {
+			t.Fatalf("last successful counts aged %s should remain visible during a failed refresh", age)
+		}
 	}
 	unknown := repository{OverviewPending: true, OverviewCountsError: "temporary failure"}
 	if overviewCountsAvailable(&unknown) {
