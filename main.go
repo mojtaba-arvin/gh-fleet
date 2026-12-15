@@ -5690,7 +5690,7 @@ func stateStyle(r run) lipgloss.Style {
 	}
 }
 func (m model) renderFooter(w int) string {
-	left := "↑/↓ ←/→ j/k Tab select · 1–4 jump · Home/End · Enter/l/o open · Space refresh · / filter · c copy · ? help · q quit"
+	left := "Click headers sort · ↑/↓ j/k select · 1–4 jump · Enter open · Space refresh · / filter · c copy · ? help · q quit"
 	right := ""
 	if m.lastErr != "" {
 		right = badStyle.Render("⚠ " + m.lastErr)
@@ -5844,6 +5844,8 @@ func (m model) helpView() string {
 		"  RUNNING      Exact count of GitHub Actions jobs in progress",
 		"  QUEUED       Exact count of queued or waiting GitHub Actions jobs",
 		"  BRANCHES     Exact count of remote Git branches", "",
+		"  MOUSE        Click an Overview column header to sort; click again to reverse",
+		"               Numeric counts sort numerically; unavailable values stay last.", "",
 		"  ↑ / ↓, ← / →, j / k, Tab / Shift+Tab  Previous / next repository",
 		"  1 / 2 / 3 / 4    Jump to one of the first four repositories",
 		"  Home / End       First / last repository",
