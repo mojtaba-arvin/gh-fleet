@@ -3334,7 +3334,6 @@ func (m model) View() tea.View {
 	view.KeyboardEnhancements.ReportEventTypes = true
 	view.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	view.KeyboardEnhancements.ReportAssociatedText = true
-	view.MouseMode = tea.MouseModeCellMotion
 	return view
 }
 
@@ -4638,7 +4637,14 @@ func (m model) renderHeader(w int) string {
 	}
 	brand := brandStyle.Render("GH FLEET") + mutedStyle.Render("  /  ") + titleStyle.Render("REPOSITORY MONITOR")
 	login := mutedStyle.Render("  " + m.login)
-	left := fit(brand+login, max(1, w-width(status)-1))
+	var queryCount int64
+	if m.api != nil {
+		queryCount, _ = m.api.apiRequestStats()
+	}
+	counters := activeStyle.Render(fmt.Sprintf("  RUNNING %d", m.runningCI())) + numberStyle.Render(fmt.Sprintf("  QUERIES %d", queryCount))
+	available := max(1, w-width(status)-1)
+	suffix := login + counters
+	left := fit(brand, max(1, available-width(suffix))) + fit(suffix, max(0, available-max(1, available-width(suffix))))
 	gap := max(1, w-width(left)-width(status))
 	return left + strings.Repeat(" ", gap) + status
 }
@@ -5690,7 +5696,7 @@ func stateStyle(r run) lipgloss.Style {
 	}
 }
 func (m model) renderFooter(w int) string {
-	left := "Click headers sort · ↑/↓ j/k select · 1–4 jump · Enter open · Space refresh · / filter · c copy · ? help · q quit"
+	left := "↑/↓ j/k select · 1–4 jump · Enter open · Space refresh · / filter · c copy · ? help · q quit"
 	right := ""
 	if m.lastErr != "" {
 		right = badStyle.Render("⚠ " + m.lastErr)
@@ -5844,8 +5850,7 @@ func (m model) helpView() string {
 		"  RUNNING      Exact count of GitHub Actions jobs in progress",
 		"  QUEUED       Exact count of queued or waiting GitHub Actions jobs",
 		"  BRANCHES     Exact count of remote Git branches", "",
-		"  MOUSE        Click an Overview column header to sort; click again to reverse",
-		"               Numeric counts sort numerically; unavailable values stay last.", "",
+		"  TEXT         Mouse selection and terminal copy are available.", "",
 		"  ↑ / ↓, ← / →, j / k, Tab / Shift+Tab  Previous / next repository",
 		"  1 / 2 / 3 / 4    Jump to one of the first four repositories",
 		"  Home / End       First / last repository",
