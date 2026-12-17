@@ -180,10 +180,10 @@ func TestHeaderTotalsMatchVisibleRunningAndQueuedColumns(t *testing.T) {
 		{FullName: "acme/alpha", Name: "alpha", Runs: []run{
 			{Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)},
 			{Status: "queued", CreatedAt: now.Add(-time.Minute).Format(time.RFC3339)},
-			{Status: "queued", CreatedAt: now.Add(-2*time.Minute).Format(time.RFC3339)},
+			{Status: "queued", CreatedAt: now.Add(-2 * time.Minute).Format(time.RFC3339)},
 		}},
 		{FullName: "acme/bravo", Name: "bravo", Runs: []run{
-			{Status: "in_progress", StartedAt: now.Add(-2*time.Minute).Format(time.RFC3339)},
+			{Status: "in_progress", StartedAt: now.Add(-2 * time.Minute).Format(time.RFC3339)},
 		}},
 		{FullName: "other/hidden", Name: "hidden", Runs: []run{
 			{Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)},
