@@ -55,7 +55,7 @@ See [RELEASES.md](RELEASES.md) for the Semantic Versioning policy and reproducib
 | `q` | Quit |
 | `C` | Clear the local cache |
 
-The header shows live totals for running workflows and GitHub API queries beside the authenticated account. Mouse reporting is intentionally disabled so the terminal can select and copy rendered text normally; use keyboard navigation and the `c` shortcut to copy a repository URL.
+The header shows live totals for running workflows and GitHub API queries beside the authenticated account. Click an Overview column header to sort by that column; click it again to reverse the order. Use keyboard navigation and the `c` shortcut to copy a repository URL.
 
 ## Data collection and API budget
 

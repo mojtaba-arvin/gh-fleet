@@ -3331,6 +3331,7 @@ func box(title string, content []string, w, h int, active bool) string {
 func (m model) View() tea.View {
 	view := tea.NewView(m.viewContent())
 	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion
 	view.KeyboardEnhancements.ReportEventTypes = true
 	view.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	view.KeyboardEnhancements.ReportAssociatedText = true
