@@ -2238,7 +2238,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.showHelp = true
 		case "1", "2", "3", "4":
 			m.focus = 0
-			m.cursor = min(int(msg.String()[0]-'1'), max(0, len(m.visibleRepos())-1))
+			m.cursor = min(int(msg.String()[0]-'1'), max(0, len(m.selectableRepos())-1))
 		case "left", "shift+tab":
 			m.focus = 0
 			m.move(-1)
@@ -2283,7 +2283,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "end", "G":
 			switch m.focus {
 			case 0:
-				m.cursor = max(0, len(m.visibleRepos())-1)
+				m.cursor = max(0, len(m.selectableRepos())-1)
 			case 1:
 				if m.detail {
 					if r := m.selectedRepo(); r != nil {
@@ -2324,7 +2324,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.overviewBatchSize = overviewGraphQLBatchSize()
 			m.overviewLoading = len(msg.repos) > 0
 			m.lastErr = ""
-			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
+			m.cursor = min(m.cursor, max(0, len(m.selectableRepos())-1))
 			cmds := m.startOverviewBatches()
 			if len(cmds) > 0 {
 				return m, tea.Batch(cmds...)
@@ -2559,7 +2559,7 @@ func (m *model) logScroll(n int) {
 func (m *model) move(n int) {
 	switch m.focus {
 	case 0:
-		m.cursor = max(0, min(len(m.visibleRepos())-1, m.cursor+n))
+		m.cursor = max(0, min(len(m.selectableRepos())-1, m.cursor+n))
 	case 1:
 		if m.detail {
 			if r := m.selectedRepo(); r != nil {
@@ -2907,7 +2907,7 @@ func (m *model) sortOverviewColumn(key string) {
 		m.overviewSortDescending = key != "repo"
 	}
 	if selected != "" {
-		for i, repo := range m.visibleRepos() {
+		for i, repo := range m.overviewVisibleRepos() {
 			if repo.FullName == selected {
 				m.cursor = i
 				break
@@ -2953,8 +2953,17 @@ func (m model) overviewVisibleRepos() []*repository {
 	return out
 }
 
+// selectableRepos must match the exact repository slice rendered by the active
+// repository selector. The Overview table intentionally filters old pushes.
+func (m model) selectableRepos() []*repository {
+	if m.focus == 0 {
+		return m.overviewVisibleRepos()
+	}
+	return m.visibleRepos()
+}
+
 func (m model) selectedRepo() *repository {
-	rows := m.visibleRepos()
+	rows := m.selectableRepos()
 	if len(rows) == 0 {
 		return nil
 	}
