@@ -4638,11 +4638,8 @@ func (m model) renderHeader(w int) string {
 	}
 	brand := brandStyle.Render("GH FLEET") + mutedStyle.Render("  /  ") + titleStyle.Render("REPOSITORY MONITOR")
 	login := mutedStyle.Render("  " + m.login)
-	var queryCount int64
-	if m.api != nil {
-		queryCount, _ = m.api.apiRequestStats()
-	}
-	counters := activeStyle.Render(fmt.Sprintf("  RUNNING %d", m.runningCI())) + numberStyle.Render(fmt.Sprintf("  QUERIES %d", queryCount))
+	runningTotal, queuedTotal := m.visibleCIRunTotals()
+	counters := activeStyle.Render(fmt.Sprintf("  RUNNING %d", runningTotal)) + branchStyle.Render(fmt.Sprintf("  QUEUED %d", queuedTotal))
 	available := max(1, w-width(status)-1)
 	suffix := login + counters
 	left := fit(brand, max(1, available-width(suffix))) + fit(suffix, max(0, available-max(1, available-width(suffix))))
@@ -4808,27 +4805,26 @@ func isCurrentQueued(r run, now time.Time) bool {
 	age := now.Sub(parseTime(started))
 	return age >= 0 && age < queuedFollowUpAfter
 }
-func (m model) runningCI() int {
-	n := 0
-	for _, repo := range m.repos {
-		for _, item := range repo.Runs {
-			if isCurrentRunning(item, time.Now()) {
-				n++
-			}
+func repoCIRunCounts(repo repository, now time.Time) (running, queued int) {
+	for _, item := range repo.Runs {
+		if isCurrentRunning(item, now) {
+			running++
+		}
+		if isCurrentQueued(item, now) {
+			queued++
 		}
 	}
-	return n
+	return running, queued
 }
-func (m model) queuedCI() int {
-	n := 0
-	for _, repo := range m.repos {
-		for _, item := range repo.Runs {
-			if isCurrentQueued(item, time.Now()) {
-				n++
-			}
-		}
+
+func (m model) visibleCIRunTotals() (running, queued int) {
+	now := time.Now()
+	for _, repo := range m.visibleRepos() {
+		repoRunning, repoQueued := repoCIRunCounts(*repo, now)
+		running += repoRunning
+		queued += repoQueued
 	}
-	return n
+	return running, queued
 }
 func countFmt(n int) string {
 	if n > 999 {
@@ -4840,8 +4836,8 @@ func (m model) renderRepos(w, h int) []string {
 	rows := m.visibleRepos()
 	content := make([]string, 0, h)
 	nameW := max(10, w/5)
-	workW, trendW, peopleW, branchW, ciW, prW := 14, 7, 5, 3, 10, 3
-	header := fmt.Sprintf("%-*s %*s %*s %*s %*s %*s %*s", nameW, "REPOSITORY", workW, "24H/7D/30D", trendW, "TREND", peopleW, "PPL", branchW, "BR", ciW, "CI", prW, "PR")
+	workW, trendW, peopleW, branchW, runningW, queuedW, prW := 14, 7, 5, 3, 8, 7, 3
+	header := fmt.Sprintf("%-*s %*s %*s %*s %*s %*s %*s %*s", nameW, "REPOSITORY", workW, "24H/7D/30D", trendW, "TREND", peopleW, "PPL", branchW, "BR", runningW, "RUNNING", queuedW, "QUEUED", prW, "PR")
 	content = append(content, mutedStyle.Render(fit(header, w)))
 	room := max(0, h-1)
 	if len(rows) == 0 {
@@ -4859,13 +4855,14 @@ func (m model) renderRepos(w, h int) []string {
 		if work.ActivitySampled {
 			approx = "~"
 		}
-		ci := repoCI(*r)
+		running, queued := repoCIRunCounts(*r, time.Now())
 		line := titleStyle.Render(fit(m.repoLabel(r), nameW)) + " " +
 			numberStyle.Render(fit(fmt.Sprintf("%s%d/%d/%d", approx, work.Commits24h, work.Commits7d, work.Commits30d), workW)) + " " +
 			trendStyle.Render(fit(sparkline(work.Daily), trendW)) + " " +
 			peopleStyle.Render(fit(approx+countFmt(len(work.Actors)), peopleW)) + " " +
 			branchDataStyle.Render(fit(countFmt(work.ActiveBranches7d), branchW)) + " " +
-			ciStyle(ci).Render(fit(ci, ciW)) + " " +
+			runningCountStyle.Render(fit(countFmt(running), runningW)) + " " +
+			queuedCountStyle.Render(fit(countFmt(queued), queuedW)) + " " +
 			activeStyle.Render(fit(countFmt(r.PRs), prW))
 		if i == m.cursor {
 			line = selectedRow(line, w)
