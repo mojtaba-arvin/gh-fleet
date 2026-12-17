@@ -174,18 +174,29 @@ func TestClickingOverviewHeaderSortsSelectedColumn(t *testing.T) {
 	}
 }
 
-func TestHeaderShowsRunningAndQueryTotalsBesideLogin(t *testing.T) {
-	client := &apiClient{startedAt: time.Now()}
-	client.traceMu.Lock()
-	client.apiRequests = 23
-	client.traceMu.Unlock()
+func TestHeaderTotalsMatchVisibleRunningAndQueuedColumns(t *testing.T) {
 	now := time.Now()
-	repo := repository{Runs: []run{{Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)}}}
-	m := model{width: 140, api: client, login: "mojtaba-arvin", repos: []repository{repo}}
-	header := m.renderHeader(140)
-	for _, want := range []string{"mojtaba-arvin", "RUNNING 1", "QUERIES 23"} {
+	m := model{width: 160, login: "mojtaba-arvin", repos: []repository{
+		{FullName: "acme/alpha", Name: "alpha", Runs: []run{
+			{Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)},
+			{Status: "queued", CreatedAt: now.Add(-time.Minute).Format(time.RFC3339)},
+			{Status: "queued", CreatedAt: now.Add(-2*time.Minute).Format(time.RFC3339)},
+		}},
+		{FullName: "acme/bravo", Name: "bravo", Runs: []run{
+			{Status: "in_progress", StartedAt: now.Add(-2*time.Minute).Format(time.RFC3339)},
+		}},
+		{FullName: "acme/hidden", Name: "hidden", Runs: []run{
+			{Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)},
+			{Status: "queued", CreatedAt: now.Add(-time.Minute).Format(time.RFC3339)},
+		}},
+	}, filter: "a"}
+	header := m.renderHeader(160)
+	for _, want := range []string{"mojtaba-arvin", "RUNNING 2", "QUEUED 2"} {
 		if !strings.Contains(header, want) {
 			t.Errorf("header missing %q: %s", want, header)
 		}
+	}
+	if running, queued := m.visibleCIRunTotals(); running != 2 || queued != 2 {
+		t.Fatalf("visible totals = running %d queued %d, want 2 and 2", running, queued)
 	}
 }
