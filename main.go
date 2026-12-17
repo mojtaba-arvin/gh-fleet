@@ -3334,7 +3334,6 @@ func (m model) View() tea.View {
 	view.KeyboardEnhancements.ReportEventTypes = true
 	view.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	view.KeyboardEnhancements.ReportAssociatedText = true
-	view.MouseMode = tea.MouseModeCellMotion
 	return view
 }
 
@@ -4638,7 +4637,12 @@ func (m model) renderHeader(w int) string {
 	}
 	brand := brandStyle.Render("GH FLEET") + mutedStyle.Render("  /  ") + titleStyle.Render("REPOSITORY MONITOR")
 	login := mutedStyle.Render("  " + m.login)
-	left := fit(brand+login, max(1, w-width(status)-1))
+	queryCount, _ := int64(0), int64(0)
+	if m.api != nil {
+		queryCount, _ = m.api.apiRequestStats()
+	}
+	counters := activeStyle.Render(fmt.Sprintf("  RUNNING %d", m.runningCI())) + numberStyle.Render(fmt.Sprintf("  QUERIES %d", queryCount))
+	left := fit(brand+login+counters, max(1, w-width(status)-1))
 	gap := max(1, w-width(left)-width(status))
 	return left + strings.Repeat(" ", gap) + status
 }
@@ -5690,7 +5694,7 @@ func stateStyle(r run) lipgloss.Style {
 	}
 }
 func (m model) renderFooter(w int) string {
-	left := "Click headers sort · ↑/↓ j/k select · 1–4 jump · Enter open · Space refresh · / filter · c copy · ? help · q quit"
+	left := "↑/↓ j/k select · 1–4 jump · Enter open · Space refresh · / filter · c copy · ? help · q quit"
 	right := ""
 	if m.lastErr != "" {
 		right = badStyle.Render("⚠ " + m.lastErr)
