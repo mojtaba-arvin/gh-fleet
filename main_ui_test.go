@@ -147,7 +147,7 @@ func TestOverviewTracePanelUsesRemainingTerminalHeight(t *testing.T) {
 
 func TestViewEnablesMouseClicksForOverviewSorting(t *testing.T) {
 	m := model{width: 100, height: 24}
-	if got := m.View().MouseMode; got != tea.MouseModeCell {
+	if got := m.View().MouseMode; got != tea.MouseModeCellMotion {
 		t.Fatalf("mouse mode = %v, want cell reporting so header clicks are delivered", got)
 	}
 }
