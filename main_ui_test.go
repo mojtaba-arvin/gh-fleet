@@ -144,10 +144,30 @@ func TestOverviewTracePanelUsesRemainingTerminalHeight(t *testing.T) {
 	}
 }
 
-func TestViewLeavesMouseReportingDisabledForTerminalSelection(t *testing.T) {
+func TestViewEnablesMouseClicksForOverviewSorting(t *testing.T) {
 	m := model{width: 100, height: 24}
-	if got := m.View().MouseMode; got != tea.MouseModeNone {
-		t.Fatalf("mouse mode = %v, want disabled so terminal text selection works", got)
+	if got := m.View().MouseMode; got != tea.MouseModeCell {
+		t.Fatalf("mouse mode = %v, want cell reporting so header clicks are delivered", got)
+	}
+}
+
+func TestClickingOverviewHeaderSortsSelectedColumn(t *testing.T) {
+	now := time.Now()
+	m := model{width: 100, height: 24, repos: []repository{
+		{FullName: "acme/alpha", Name: "alpha", Issues: 2, PushedAt: now.Add(-time.Hour).UTC().Format(time.RFC3339)},
+		{FullName: "acme/bravo", Name: "bravo", Issues: 9, PushedAt: now.Add(-2*time.Hour).UTC().Format(time.RFC3339)},
+	}}
+	headerY := lipgloss.Height(m.renderHeader(m.width)) + 1
+	updated, cmd := m.Update(tea.MouseClickMsg{X: 84, Y: headerY, Button: tea.MouseLeft})
+	got := updated.(model)
+	if cmd != nil {
+		t.Fatal("sorting a column must not start a command")
+	}
+	if got.overviewSortKey != "issues" || !got.overviewSortDescending {
+		t.Fatalf("header click sort = %q descending=%v, want issues descending", got.overviewSortKey, got.overviewSortDescending)
+	}
+	if selected := got.selectedRepo(); selected == nil || selected.FullName != "acme/alpha" {
+		t.Fatalf("header click changed selected repository: %+v", selected)
 	}
 }
 
