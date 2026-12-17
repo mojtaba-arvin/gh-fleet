@@ -8,13 +8,13 @@ The dashboard shows repositories pushed within the last seven days only, with th
 | --- | --- |
 | Repository | Repository name |
 | Push age | Time since the repository's latest push |
-| Running | Exact number of GitHub Actions jobs with status `in_progress` |
-| Queued | Exact number of GitHub Actions jobs with status `queued` or `waiting` |
+| Running | Number of active GitHub Actions entries shown in the Running column |
+| Queued | Number of waiting GitHub Actions entries shown in the Queued column |
 | Branches | Exact number of remote branches in the repository |
 | Issues | Exact number of open issues in the repository |
 | PRs | Exact number of open pull requests in the repository |
 
-These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
+The row values count the active workflow-run records in the repository snapshot, not individual jobs. Each run is classified once as Running or Queued, and the header totals sum those same per-repository values across the filtered table. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
 
 ## Requirements
 
@@ -55,14 +55,14 @@ See [RELEASES.md](RELEASES.md) for the Semantic Versioning policy and reproducib
 | `q` | Quit |
 | `C` | Clear the local cache |
 
-The header shows live totals for running workflows and GitHub API queries beside the authenticated account. Click an Overview column header to sort by that column; click it again to reverse the order. Use keyboard navigation and the `c` shortcut to copy a repository URL.
+The header's RUNNING and QUEUED values are calculated by summing the corresponding numeric columns across the currently filtered repository table. They use the same per-repository count function as the table rows, so the totals cannot drift from the displayed rows. Click an Overview column header to sort by that column; click it again to reverse the order. Use keyboard navigation and the `c` shortcut to copy a repository URL.
 
 ## Data collection and API budget
 
 - One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, exact remote branch count, and workflow-file presence.
 - Repositories without workflow files are resolved to exact zero without Actions requests.
-- For each CI-enabled repository, the monitor lists workflow runs in `in_progress`, `queued`, and `waiting` states (100 per page), then lists jobs for each returned run using `filter=latest` and 100 jobs per page.
-- Only job records with status `in_progress` contribute to Running; `queued` and `waiting` contribute to Queued. A workflow run is never counted as a job.
+- For each CI-enabled repository, the monitor retrieves the workflow-run snapshot used by its Running and Queued columns.
+- Running and Queued row values are computed from the same workflow-run records; the header sums those row values over the filtered repository table.
 - Four workers share one HTTP client, with at most four concurrent requests and at least 100 ms between request starts.
 - Only repositories pushed within the last seven days are displayed or probed for Actions counts. Older repositories are skipped before any Actions REST request, reducing the fleet request budget. A refresh can probe up to 50 eligible repositories. Active repositories are rechecked every three minutes; recent repositories use longer adaptive intervals; repositories older than seven days are not probed.
 - The previous sampled-count cache is automatically migrated: repositories with an older count-method version are eligible for a fresh exact job probe.
