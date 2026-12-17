@@ -143,3 +143,26 @@ func TestOverviewTracePanelUsesRemainingTerminalHeight(t *testing.T) {
 		t.Fatalf("long repository list layout = table %d, trace %d; want 20 and 5", tableHeight, traceHeight)
 	}
 }
+
+func TestViewLeavesMouseReportingDisabledForTerminalSelection(t *testing.T) {
+	m := model{width: 100, height: 24}
+	if got := m.View().MouseMode; got != tea.MouseModeNone {
+		t.Fatalf("mouse mode = %v, want disabled so terminal text selection works", got)
+	}
+}
+
+func TestHeaderShowsRunningAndQueryTotalsBesideLogin(t *testing.T) {
+	client := &apiClient{startedAt: time.Now()}
+	client.traceMu.Lock()
+	client.apiRequests = 23
+	client.traceMu.Unlock()
+	now := time.Now()
+	repo := repository{Runs: []run{{Status: "in_progress", StartedAt: now.Add(-time.Minute).Format(time.RFC3339)}}}
+	m := model{width: 140, api: client, login: "mojtaba-arvin", repos: []repository{repo}}
+	header := m.renderHeader(140)
+	for _, want := range []string{"mojtaba-arvin", "RUNNING 1", "QUERIES 23"} {
+		if !strings.Contains(header, want) {
+			t.Errorf("header missing %q: %s", want, header)
+		}
+	}
+}
