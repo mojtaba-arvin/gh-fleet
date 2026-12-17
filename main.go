@@ -4637,12 +4637,14 @@ func (m model) renderHeader(w int) string {
 	}
 	brand := brandStyle.Render("GH FLEET") + mutedStyle.Render("  /  ") + titleStyle.Render("REPOSITORY MONITOR")
 	login := mutedStyle.Render("  " + m.login)
-	queryCount, _ := int64(0), int64(0)
+	var queryCount int64
 	if m.api != nil {
 		queryCount, _ = m.api.apiRequestStats()
 	}
 	counters := activeStyle.Render(fmt.Sprintf("  RUNNING %d", m.runningCI())) + numberStyle.Render(fmt.Sprintf("  QUERIES %d", queryCount))
-	left := fit(brand+login+counters, max(1, w-width(status)-1))
+	available := max(1, w-width(status)-1)
+	suffix := login + counters
+	left := fit(brand, max(1, available-width(suffix))) + fit(suffix, max(0, available-max(1, available-width(suffix))))
 	gap := max(1, w-width(left)-width(status))
 	return left + strings.Repeat(" ", gap) + status
 }
