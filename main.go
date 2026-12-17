@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -3232,6 +3233,12 @@ var (
 	selectStyle       = lipgloss.NewStyle().Foreground(ink).Background(selectedBG).Bold(true)
 )
 
+func writeOSC52Clipboard(w io.Writer, value string) error {
+	encoded := base64.StdEncoding.EncodeToString([]byte(value))
+	_, err := fmt.Fprintf(w, "\x1b]52;c;%s\a", encoded)
+	return err
+}
+
 func copyToClipboard(value string) error {
 	var name string
 	var args []string
@@ -3252,12 +3259,16 @@ func copyToClipboard(value string) error {
 		}
 	}
 	if name == "" {
-		return errors.New("no clipboard utility found (install wl-clipboard, xclip, or xsel)")
+		// OSC 52 lets supported terminal emulators update the local clipboard
+		// even when the remote/container environment has no clipboard utility.
+		return writeOSC52Clipboard(os.Stdout, value)
 	}
 	cmd := exec.Command(name, args...)
 	cmd.Stdin = strings.NewReader(value)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%s: %w", strings.TrimSpace(string(output)), err)
+		if fallbackErr := writeOSC52Clipboard(os.Stdout, value); fallbackErr != nil {
+			return fmt.Errorf("clipboard utility failed (%s): %w; OSC 52 fallback failed: %v", strings.TrimSpace(string(output)), err, fallbackErr)
+		}
 	}
 	return nil
 }
@@ -4806,12 +4817,24 @@ func isCurrentQueued(r run, now time.Time) bool {
 	return age >= 0 && age < queuedFollowUpAfter
 }
 func repoCIRunCounts(repo repository, now time.Time) (running, queued int) {
-	for _, item := range repo.Runs {
-		if isCurrentRunning(item, now) {
-			running++
-		}
-		if isCurrentQueued(item, now) {
-			queued++
+	// The exact Actions probe stores job counts in these fields and deliberately
+	// clears Runs. Prefer those authoritative values when they are known.
+	if repo.RunningWorkflowCountKnown {
+		running = repo.RunningWorkflowCount
+	}
+	if repo.QueuedWorkflowCountKnown {
+		queued = repo.QueuedWorkflowCount
+	}
+	// Older cache snapshots may only contain workflow-run records. Keep them
+	// readable until the exact job-count probe refreshes the repository.
+	if !repo.RunningWorkflowCountKnown || !repo.QueuedWorkflowCountKnown {
+		for _, item := range repo.Runs {
+			if !repo.RunningWorkflowCountKnown && isCurrentRunning(item, now) {
+				running++
+			}
+			if !repo.QueuedWorkflowCountKnown && isCurrentQueued(item, now) {
+				queued++
+			}
 		}
 	}
 	return running, queued
