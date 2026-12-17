@@ -153,10 +153,12 @@ func TestViewEnablesMouseClicksForOverviewSorting(t *testing.T) {
 
 func TestClickingOverviewHeaderSortsSelectedColumn(t *testing.T) {
 	now := time.Now()
-	m := model{width: 100, height: 24, repos: []repository{
-		{FullName: "acme/alpha", Name: "alpha", Issues: 2, PushedAt: now.Add(-time.Hour).UTC().Format(time.RFC3339)},
-		{FullName: "acme/bravo", Name: "bravo", Issues: 9, PushedAt: now.Add(-2*time.Hour).UTC().Format(time.RFC3339)},
-	}}
+	m := model{
+		width: 100, height: 24, repos: []repository{
+			{FullName: "acme/alpha", Name: "alpha", Issues: 2, PushedAt: now.Add(-time.Hour).UTC().Format(time.RFC3339)},
+			{FullName: "acme/bravo", Name: "bravo", Issues: 9, PushedAt: now.Add(-2 * time.Hour).UTC().Format(time.RFC3339)},
+		},
+	}
 	headerY := lipgloss.Height(m.renderHeader(m.width)) + 1
 	updated, cmd := m.Update(tea.MouseClickMsg{X: 84, Y: headerY, Button: tea.MouseLeft})
 	got := updated.(model)
