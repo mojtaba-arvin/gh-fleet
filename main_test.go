@@ -1210,22 +1210,22 @@ func TestOverviewHeaderClickSortsAndTogglesDirection(t *testing.T) {
 func TestCopyUsesSelectedRepositoryAfterOverviewSort(t *testing.T) {
 	now := time.Now().UTC()
 	repos := []repository{
-		{FullName: "acme/alpha", URL: "https://github.com/acme/alpha", PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Issues: 20},
-		{FullName: "acme/bravo", URL: "https://github.com/acme/bravo", PushedAt: now.Add(-2*time.Hour).Format(time.RFC3339), Issues: 5},
+		{FullName: "acme/alpha", URL: "https://github.com/acme/alpha", PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Issues: 5},
+		{FullName: "acme/bravo", URL: "https://github.com/acme/bravo", PushedAt: now.Add(-2*time.Hour).Format(time.RFC3339), Issues: 20},
 		{FullName: "acme/charlie", URL: "https://github.com/acme/charlie", PushedAt: now.Add(-8*24*time.Hour).Format(time.RFC3339), Issues: 100},
 	}
-	m := model{focus: 0, cursor: 1, repos: repos}
-	if got := m.selectedRepo(); got == nil || got.FullName != "acme/bravo" {
-		t.Fatalf("selected repository before sorting = %v, want acme/bravo", got)
+	m := model{focus: 0, cursor: 0, repos: repos}
+	if got := m.selectedRepo(); got == nil || got.FullName != "acme/alpha" {
+		t.Fatalf("selected repository before sorting = %v, want acme/alpha", got)
 	}
 	m.sortOverviewColumn("issues")
-	if got := m.selectedRepo(); got == nil || got.FullName != "acme/bravo" {
-		t.Fatalf("selection changed after sorting: got %v, want acme/bravo", got)
+	if got := m.selectedRepo(); got == nil || got.FullName != "acme/alpha" {
+		t.Fatalf("selection changed after sorting: got %v, want acme/alpha", got)
 	}
 	var copied string
 	m.clipboardCopy = func(value string) error { copied = value; return nil }
 	m.copySelectedRepository()
-	if copied != "https://github.com/acme/bravo" || !strings.Contains(m.copyNotice, "acme/bravo") {
+	if copied != "https://github.com/acme/alpha" || !strings.Contains(m.copyNotice, "acme/alpha") {
 		t.Fatalf("copied wrong repository after sorting: copied=%q notice=%q", copied, m.copyNotice)
 	}
 }
