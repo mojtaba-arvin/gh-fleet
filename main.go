@@ -2411,7 +2411,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.login = msg.login
 			m.lastRepos = time.Now()
 			m.lastErr = ""
-			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
+			m.cursor = min(m.cursor, max(0, len(m.selectableRepos())-1))
 			saveCache(m)
 		}
 	case branchesMsg:
