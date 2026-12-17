@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,6 +173,43 @@ func TestClickingOverviewHeaderSortsSelectedColumn(t *testing.T) {
 	}
 	if selected := got.selectedRepo(); selected == nil || selected.FullName != "acme/alpha" {
 		t.Fatalf("header click changed selected repository: %+v", selected)
+	}
+}
+
+func TestCIRunCountsUseExactJobCountSnapshot(t *testing.T) {
+	now := time.Now()
+	repo := repository{
+		RunningWorkflowCount: 3, RunningWorkflowCountKnown: true,
+		QueuedWorkflowCount: 5, QueuedWorkflowCountKnown: true,
+		Runs: []run{
+			{Status: "in_progress", StartedAt: now.Format(time.RFC3339)},
+			{Status: "queued", CreatedAt: now.Format(time.RFC3339)},
+		},
+	}
+	running, queued := repoCIRunCounts(repo, now)
+	if running != 3 || queued != 5 {
+		t.Fatalf("exact job counts = running %d queued %d, want 3 and 5", running, queued)
+	}
+}
+
+func TestOSC52ClipboardEncodesCopyableText(t *testing.T) {
+	const want = "https://github.com/acme/api"
+	var output bytes.Buffer
+	if err := writeOSC52Clipboard(&output, want); err != nil {
+		t.Fatal(err)
+	}
+	sequence := output.String()
+	const prefix = "\x1b]52;c;"
+	if !strings.HasPrefix(sequence, prefix) || !strings.HasSuffix(sequence, "\a") {
+		t.Fatalf("invalid OSC 52 clipboard sequence: %q", sequence)
+	}
+	encoded := strings.TrimSuffix(strings.TrimPrefix(sequence, prefix), "\a")
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatalf("decode OSC 52 payload: %v", err)
+	}
+	if string(decoded) != want {
+		t.Fatalf("clipboard payload = %q, want %q", decoded, want)
 	}
 }
 

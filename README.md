@@ -14,7 +14,7 @@ The dashboard shows repositories pushed within the last seven days only, with th
 | Issues | Exact number of open issues in the repository |
 | PRs | Exact number of open pull requests in the repository |
 
-The row values count the active workflow-run records in the repository snapshot, not individual jobs. Each run is classified once as Running or Queued, and the header totals sum those same per-repository values across the filtered table. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
+The row values count actual job records from each active workflow run's latest attempt, not workflow-run records. Jobs with `in_progress` status count as Running; `queued` and `waiting` jobs count as Queued. The header totals sum those same per-repository job counts across the filtered table. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
 
 ## Requirements
 
@@ -55,7 +55,7 @@ See [RELEASES.md](RELEASES.md) for the Semantic Versioning policy and reproducib
 | `q` | Quit |
 | `C` | Clear the local cache |
 
-The header's RUNNING and QUEUED values are calculated by summing the corresponding numeric columns across the currently filtered repository table. They use the same per-repository count function as the table rows, so the totals cannot drift from the displayed rows. Click an Overview column header to sort by that column; click it again to reverse the order. Use keyboard navigation and the `c` shortcut to copy a repository URL.
+The header's RUNNING and QUEUED values are calculated by summing the corresponding numeric columns across the currently filtered repository table. They use the same per-repository count function as the table rows, so the totals cannot drift from the displayed rows. Click an Overview column header to sort by that column; click it again to reverse the order. Use keyboard navigation and the `c` shortcut to copy the selected repository URL. Clipboard copying uses the operating system clipboard utility when available and falls back to the OSC 52 terminal clipboard protocol when it is not.
 
 ## Data collection and API budget
 
