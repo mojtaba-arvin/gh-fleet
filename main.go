@@ -4826,6 +4826,26 @@ func (m model) visibleCIRunTotals() (running, queued int) {
 	}
 	return running, queued
 }
+
+func (m model) runningCI() int {
+	running, _ := m.allCIRunTotals()
+	return running
+}
+
+func (m model) queuedCI() int {
+	_, queued := m.allCIRunTotals()
+	return queued
+}
+
+func (m model) allCIRunTotals() (running, queued int) {
+	now := time.Now()
+	for _, repo := range m.repos {
+		repoRunning, repoQueued := repoCIRunCounts(repo, now)
+		running += repoRunning
+		queued += repoQueued
+	}
+	return running, queued
+}
 func countFmt(n int) string {
 	if n > 999 {
 		return "999+"
