@@ -2283,7 +2283,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "end", "G":
 			switch m.focus {
 			case 0:
-				m.cursor = max(0, len(m.selectableRepos())-1)
+				m.cursor = max(0, len(m.visibleRepos())-1)
 			case 1:
 				if m.detail {
 					if r := m.selectedRepo(); r != nil {
@@ -2324,7 +2324,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.overviewBatchSize = overviewGraphQLBatchSize()
 			m.overviewLoading = len(msg.repos) > 0
 			m.lastErr = ""
-			m.cursor = min(m.cursor, max(0, len(m.selectableRepos())-1))
+			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
 			cmds := m.startOverviewBatches()
 			if len(cmds) > 0 {
 				return m, tea.Batch(cmds...)
@@ -2411,7 +2411,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.login = msg.login
 			m.lastRepos = time.Now()
 			m.lastErr = ""
-			m.cursor = min(m.cursor, max(0, len(m.selectableRepos())-1))
+			m.cursor = min(m.cursor, max(0, len(m.visibleRepos())-1))
 			saveCache(m)
 		}
 	case branchesMsg:
@@ -2559,7 +2559,7 @@ func (m *model) logScroll(n int) {
 func (m *model) move(n int) {
 	switch m.focus {
 	case 0:
-		m.cursor = max(0, min(len(m.selectableRepos())-1, m.cursor+n))
+		m.cursor = max(0, min(len(m.visibleRepos())-1, m.cursor+n))
 	case 1:
 		if m.detail {
 			if r := m.selectedRepo(); r != nil {
