@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -1152,5 +1153,55 @@ func TestRepositoryMonitorKeepsSingleViewRegardlessOfLegacyFocus(t *testing.T) {
 	view := m.viewContent()
 	if !strings.Contains(view, "REPOSITORY MONITOR") || strings.Contains(view, "IN FLIGHT / WAITING") {
 		t.Fatalf("legacy focus escaped the single monitor view: %s", view)
+	}
+}
+
+func TestRepositorySortUsesNumericValuesAndKeepsUnknownLast(t *testing.T) {
+	now := time.Now().UTC()
+	repos := []repository{
+		{FullName: "owner/unknown"},
+		{FullName: "owner/three", Issues: 3, OverviewCountsKnown: true, OverviewCountsFetchedAt: now},
+		{FullName: "owner/one", Issues: 1, OverviewCountsKnown: true, OverviewCountsFetchedAt: now},
+	}
+	sort.SliceStable(repos, func(i, j int) bool {
+		return repositorySortLess(repos[i], repos[j], "issues", true)
+	})
+	if repos[0].FullName != "owner/three" || repos[1].FullName != "owner/one" || repos[2].FullName != "owner/unknown" {
+		t.Fatalf("descending issue sort = %v, want 3, 1, unknown", []string{repos[0].FullName, repos[1].FullName, repos[2].FullName})
+	}
+	sort.SliceStable(repos, func(i, j int) bool {
+		return repositorySortLess(repos[i], repos[j], "issues", false)
+	})
+	if repos[0].FullName != "owner/one" || repos[1].FullName != "owner/three" || repos[2].FullName != "owner/unknown" {
+		t.Fatalf("ascending issue sort = %v, want 1, 3, unknown", []string{repos[0].FullName, repos[1].FullName, repos[2].FullName})
+	}
+}
+
+func TestOverviewHeaderClickSortsAndTogglesDirection(t *testing.T) {
+	now := time.Now().UTC()
+	m := model{
+		width: 100, height: 24, focus: 0,
+		repos: []repository{
+			{FullName: "owner/one", Name: "one", Issues: 1, OverviewCountsKnown: true, OverviewCountsFetchedAt: now},
+			{FullName: "owner/three", Name: "three", Issues: 3, OverviewCountsKnown: true, OverviewCountsFetchedAt: now},
+		},
+		cursor: 0,
+	}
+	selected := m.selectedRepo().FullName
+	headerY := lipgloss.Height(m.renderHeader(m.width)) + 1
+	if !m.handleOverviewHeaderClick(1, headerY) {
+		t.Fatal("clicking the Repository header was not handled")
+	}
+	if m.overviewSortKey != "repo" || m.overviewSortDescending {
+		t.Fatalf("first Repository sort = %q descending=%v, want ascending", m.overviewSortKey, m.overviewSortDescending)
+	}
+	if got := m.selectedRepo().FullName; got != selected {
+		t.Fatalf("selected repository changed after sorting: got %q, want %q", got, selected)
+	}
+	if !m.handleOverviewHeaderClick(1, headerY) || !m.overviewSortDescending {
+		t.Fatal("second click on the same header did not toggle descending order")
+	}
+	if m.View().MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("mouse cell mode is not enabled in the rendered view")
 	}
 }

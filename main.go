@@ -1723,6 +1723,8 @@ type model struct {
 	animationFrame            int
 	animationEnabled          bool
 	animationActive           bool
+	overviewSortKey           string
+	overviewSortDescending    bool
 }
 
 func (m *model) startOverviewBatches() []tea.Cmd {
@@ -2011,6 +2013,10 @@ func (m model) Init() tea.Cmd {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			m.handleOverviewHeaderClick(msg.X, msg.Y)
+		}
 	case keyboardSupportTimeoutMsg:
 		if !m.keyboardEnhancementsKnown {
 			m.keyboardEnhancementsKnown = true
@@ -2799,6 +2805,59 @@ func (m model) repoByName(name string) *repository {
 	}
 	return nil
 }
+func compareRepositorySort(a, b repository, key string) (int, bool, bool) {
+	switch key {
+	case "repo":
+		return strings.Compare(strings.ToLower(a.FullName), strings.ToLower(b.FullName)), true, true
+	case "push":
+		at, bt := parseTime(a.PushedAt), parseTime(b.PushedAt)
+		return at.Compare(bt), !at.IsZero(), !bt.IsZero()
+	case "running":
+		ak, bk := a.RunningWorkflowCountKnown && !a.CIRunsTruncated, b.RunningWorkflowCountKnown && !b.CIRunsTruncated
+		return compareInt(a.RunningWorkflowCount, b.RunningWorkflowCount), ak, bk
+	case "queued":
+		ak, bk := a.QueuedWorkflowCountKnown && !a.CIRunsTruncated, b.QueuedWorkflowCountKnown && !b.CIRunsTruncated
+		return compareInt(a.QueuedWorkflowCount, b.QueuedWorkflowCount), ak, bk
+	case "branches":
+		return compareInt(a.BranchN, b.BranchN), !a.BranchesFetched.IsZero(), !b.BranchesFetched.IsZero()
+	case "issues":
+		knownA, knownB := overviewCountsAvailable(&a), overviewCountsAvailable(&b)
+		return compareInt(a.Issues, b.Issues), knownA, knownB
+	case "prs":
+		knownA, knownB := overviewCountsAvailable(&a), overviewCountsAvailable(&b)
+		return compareInt(a.PRs, b.PRs), knownA, knownB
+	default:
+		return 0, false, false
+	}
+}
+
+func compareInt(a, b int) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+func repositorySortLess(a, b repository, key string, descending bool) bool {
+	comparison, aKnown, bKnown := compareRepositorySort(a, b, key)
+	if aKnown != bKnown {
+		return aKnown
+	}
+	if !aKnown {
+		return a.FullName < b.FullName
+	}
+	if comparison == 0 {
+		return a.FullName < b.FullName
+	}
+	if descending {
+		return comparison > 0
+	}
+	return comparison < 0
+}
+
 func (m model) visibleRepos() []*repository {
 	out := make([]*repository, 0, len(m.repos))
 	for i := range m.repos {
@@ -2808,6 +2867,9 @@ func (m model) visibleRepos() []*repository {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if m.focus == 0 && m.overviewSortKey != "" {
+			return repositorySortLess(*out[i], *out[j], m.overviewSortKey, m.overviewSortDescending)
+		}
 		if m.focus == 0 {
 			a, b := parseTime(out[i].PushedAt), parseTime(out[j].PushedAt)
 			if !a.Equal(b) {
@@ -2828,6 +2890,53 @@ func (m model) visibleRepos() []*repository {
 		return out[i].FullName < out[j].FullName
 	})
 	return out
+}
+
+func (m *model) sortOverviewColumn(key string) {
+	if key == "" {
+		return
+	}
+	selected := ""
+	if repo := m.selectedRepo(); repo != nil {
+		selected = repo.FullName
+	}
+	if m.overviewSortKey == key {
+		m.overviewSortDescending = !m.overviewSortDescending
+	} else {
+		m.overviewSortKey = key
+		m.overviewSortDescending = key != "repo"
+	}
+	if selected != "" {
+		for i, repo := range m.visibleRepos() {
+			if repo.FullName == selected {
+				m.cursor = i
+				break
+			}
+		}
+	}
+}
+
+func (m *model) handleOverviewHeaderClick(x, y int) bool {
+	if m.focus != 0 || m.detail || m.filtering || m.showHelp || m.logMode || m.templateEditing {
+		return false
+	}
+	headerY := lipgloss.Height(m.renderHeader(m.width)) + 1
+	if y != headerY || x < 1 {
+		return false
+	}
+	w := m.width - 2
+	nameW := max(8, w-61)
+	widths := []int{nameW, 8, 7, 6, 8, 7, 7}
+	keys := []string{"repo", "push", "running", "queued", "branches", "issues", "prs"}
+	columnStart := 1
+	for i, columnWidth := range widths {
+		if x >= columnStart && x < columnStart+columnWidth {
+			m.sortOverviewColumn(keys[i])
+			return true
+		}
+		columnStart += columnWidth + 3
+	}
+	return false
 }
 
 func (m model) overviewVisibleRepos() []*repository {
@@ -3225,6 +3334,7 @@ func (m model) View() tea.View {
 	view.KeyboardEnhancements.ReportEventTypes = true
 	view.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	view.KeyboardEnhancements.ReportAssociatedText = true
+	view.MouseMode = tea.MouseModeCellMotion
 	return view
 }
 
@@ -3878,8 +3988,23 @@ func (m model) renderAttentionRows(w, h int) []string {
 	widths := []int{nameW, 8, 7, 6, 8, 7, 7}
 	headers := []string{"REPO", "PUSH AGE", "RUNNING", "QUEUED", "BRANCHES", "ISSUES", "PRS"}
 	cells := make([]string, len(headers))
+	keys := []string{"repo", "push", "running", "queued", "branches", "issues", "prs"}
 	for i, header := range headers {
-		cells[i] = overviewColumnCell(header, widths[i], false)
+		label := header
+		if m.overviewSortKey == keys[i] {
+			arrow := "▲"
+			if m.overviewSortDescending {
+				arrow = "▼"
+			}
+			label = header + " " + arrow
+			if lipgloss.Width(label) > widths[i] {
+				short := []string{"REPO", "PUSH", "RUN", "QUEUE", "BR", "ISS", "PR"}
+				label = short[i] + arrow
+			}
+			cells[i] = titleStyle.Render(overviewColumnCell(label, widths[i], false))
+		} else {
+			cells[i] = mutedStyle.Render(overviewColumnCell(label, widths[i], false))
+		}
 	}
 	rows := []string{mutedStyle.Render(strings.Join(cells, " │ "))}
 	if len(repos) == 0 {
@@ -5565,7 +5690,7 @@ func stateStyle(r run) lipgloss.Style {
 	}
 }
 func (m model) renderFooter(w int) string {
-	left := "↑/↓ ←/→ j/k Tab select · 1–4 jump · Home/End · Enter/l/o open · Space refresh · / filter · c copy · ? help · q quit"
+	left := "Click headers sort · ↑/↓ j/k select · 1–4 jump · Enter open · Space refresh · / filter · c copy · ? help · q quit"
 	right := ""
 	if m.lastErr != "" {
 		right = badStyle.Render("⚠ " + m.lastErr)
@@ -5719,6 +5844,8 @@ func (m model) helpView() string {
 		"  RUNNING      Exact count of GitHub Actions jobs in progress",
 		"  QUEUED       Exact count of queued or waiting GitHub Actions jobs",
 		"  BRANCHES     Exact count of remote Git branches", "",
+		"  MOUSE        Click an Overview column header to sort; click again to reverse",
+		"               Numeric counts sort numerically; unavailable values stay last.", "",
 		"  ↑ / ↓, ← / →, j / k, Tab / Shift+Tab  Previous / next repository",
 		"  1 / 2 / 3 / 4    Jump to one of the first four repositories",
 		"  Home / End       First / last repository",
