@@ -1201,8 +1201,8 @@ func TestOverviewHeaderClickSortsAndTogglesDirection(t *testing.T) {
 	if !m.handleOverviewHeaderClick(1, headerY) || !m.overviewSortDescending {
 		t.Fatal("second click on the same header did not toggle descending order")
 	}
-	if m.View().MouseMode != tea.MouseModeNone {
-		t.Fatal("mouse reporting must remain disabled so terminal text selection works")
+	if m.View().MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("mouse cell mode must be enabled so overview header clicks are delivered")
 	}
 }
 
