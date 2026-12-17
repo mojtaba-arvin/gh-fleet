@@ -14,7 +14,7 @@ The dashboard shows repositories pushed within the last seven days only, with th
 | Issues | Exact number of open issues in the repository |
 | PRs | Exact number of open pull requests in the repository |
 
-These are **individual job counts**, not workflow-run counts. The monitor discovers active workflow runs, then reads each run's latest-attempt job list and counts the actual job records. Job lists are paginated when necessary. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
+The row values count the active workflow-run records in the repository snapshot, not individual jobs. Each run is classified once as Running or Queued, and the header totals sum those same per-repository values across the filtered table. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
 
 ## Requirements
 
