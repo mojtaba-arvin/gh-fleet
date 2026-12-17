@@ -4051,7 +4051,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			mutedStyle.Render("│") + " " + branchStyle.Render(lineCells[4]) + " " +
 			mutedStyle.Render("│") + " " + numberStyle.Render(lineCells[5]) + " " +
 			mutedStyle.Render("│") + " " + numberStyle.Render(lineCells[6])
-		if i == m.cursor {
+		if selected := m.selectedRepo(); selected != nil && selected.FullName == repo.FullName {
 			line = selectedRow(line, w)
 		}
 		rows = append(rows, fit(line, w))
