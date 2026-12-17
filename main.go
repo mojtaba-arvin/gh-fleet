@@ -2238,7 +2238,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.showHelp = true
 		case "1", "2", "3", "4":
 			m.focus = 0
-			m.cursor = min(int(msg.String()[0]-'1'), max(0, len(m.selectableRepos())-1))
+			m.cursor = min(int(msg.String()[0]-'1'), max(0, len(m.visibleRepos())-1))
 		case "left", "shift+tab":
 			m.focus = 0
 			m.move(-1)
@@ -2907,7 +2907,7 @@ func (m *model) sortOverviewColumn(key string) {
 		m.overviewSortDescending = key != "repo"
 	}
 	if selected != "" {
-		for i, repo := range m.overviewVisibleRepos() {
+		for i, repo := range m.visibleRepos() {
 			if repo.FullName == selected {
 				m.cursor = i
 				break
@@ -2953,17 +2953,8 @@ func (m model) overviewVisibleRepos() []*repository {
 	return out
 }
 
-// selectableRepos must match the exact repository slice rendered by the active
-// repository selector. The Overview table intentionally filters old pushes.
-func (m model) selectableRepos() []*repository {
-	if m.focus == 0 {
-		return m.overviewVisibleRepos()
-	}
-	return m.visibleRepos()
-}
-
 func (m model) selectedRepo() *repository {
-	rows := m.selectableRepos()
+	rows := m.visibleRepos()
 	if len(rows) == 0 {
 		return nil
 	}
@@ -4060,7 +4051,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 			mutedStyle.Render("│") + " " + branchStyle.Render(lineCells[4]) + " " +
 			mutedStyle.Render("│") + " " + numberStyle.Render(lineCells[5]) + " " +
 			mutedStyle.Render("│") + " " + numberStyle.Render(lineCells[6])
-		if i == m.cursor {
+		if selected := m.selectedRepo(); selected != nil && selected.FullName == repo.FullName {
 			line = selectedRow(line, w)
 		}
 		rows = append(rows, fit(line, w))
