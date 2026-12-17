@@ -1206,13 +1206,12 @@ func TestOverviewHeaderClickSortsAndTogglesDirection(t *testing.T) {
 	}
 }
 
-
 func TestCopyUsesSelectedRepositoryAfterOverviewSort(t *testing.T) {
 	now := time.Now().UTC()
 	repos := []repository{
 		{FullName: "acme/alpha", URL: "https://github.com/acme/alpha", PushedAt: now.Add(-time.Hour).Format(time.RFC3339), Issues: 5},
-		{FullName: "acme/bravo", URL: "https://github.com/acme/bravo", PushedAt: now.Add(-2*time.Hour).Format(time.RFC3339), Issues: 20},
-		{FullName: "acme/charlie", URL: "https://github.com/acme/charlie", PushedAt: now.Add(-8*24*time.Hour).Format(time.RFC3339), Issues: 100},
+		{FullName: "acme/bravo", URL: "https://github.com/acme/bravo", PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339), Issues: 20},
+		{FullName: "acme/charlie", URL: "https://github.com/acme/charlie", PushedAt: now.Add(-8 * 24 * time.Hour).Format(time.RFC3339), Issues: 100},
 	}
 	m := model{focus: 0, cursor: 0, repos: repos}
 	if got := m.selectedRepo(); got == nil || got.FullName != "acme/alpha" {
