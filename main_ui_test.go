@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "github.com/charmbracelet/lipgloss"
 )
 
 func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
