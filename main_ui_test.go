@@ -147,10 +147,10 @@ func TestOverviewTracePanelUsesRemainingTerminalHeight(t *testing.T) {
 	}
 }
 
-func TestViewEnablesMouseClicksForOverviewSorting(t *testing.T) {
+func TestViewLeavesMouseReportingDisabledForNativeTextSelection(t *testing.T) {
 	m := model{width: 100, height: 24}
-	if got := m.View().MouseMode; got != tea.MouseModeCellMotion {
-		t.Fatalf("mouse mode = %v, want cell reporting so header clicks are delivered", got)
+	if got := m.View().MouseMode; got != tea.MouseModeNone {
+		t.Fatalf("mouse mode = %v, want mouse reporting disabled so the terminal can select text", got)
 	}
 }
 
