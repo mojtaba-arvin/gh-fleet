@@ -3342,7 +3342,7 @@ func box(title string, content []string, w, h int, active bool) string {
 func (m model) View() tea.View {
 	view := tea.NewView(m.viewContent())
 	view.AltScreen = true
-	view.MouseMode = tea.MouseModeCellMotion
+	// Leave mouse reporting disabled so the terminal can perform native text selection.
 	view.KeyboardEnhancements.ReportEventTypes = true
 	view.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	view.KeyboardEnhancements.ReportAssociatedText = true
@@ -5891,7 +5891,7 @@ func (m model) helpView() string {
 		"  RUNNING      Exact count of GitHub Actions jobs in progress",
 		"  QUEUED       Exact count of queued or waiting GitHub Actions jobs",
 		"  BRANCHES     Exact count of remote Git branches", "",
-		"  TEXT         Mouse selection and terminal copy are available.", "",
+		"  TEXT         Drag with the mouse to select; use your terminal copy shortcut.", "",
 		"  ↑ / ↓, ← / →, j / k, Tab / Shift+Tab  Previous / next repository",
 		"  1 / 2 / 3 / 4    Jump to one of the first four repositories",
 		"  Home / End       First / last repository",
