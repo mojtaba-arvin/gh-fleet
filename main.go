@@ -2825,6 +2825,11 @@ func compareRepositorySort(a, b repository, key string) (int, bool, bool) {
 	case "push":
 		at, bt := parseTime(a.PushedAt), parseTime(b.PushedAt)
 		return at.Compare(bt), !at.IsZero(), !bt.IsZero()
+	case "finished":
+		at, bt := parseTime(a.OverviewLatestFinished.UpdatedAt), parseTime(b.OverviewLatestFinished.UpdatedAt)
+		ak := a.OverviewLatestFinishedKnown && a.OverviewLatestFinished.Status == "completed" && !at.IsZero()
+		bk := b.OverviewLatestFinishedKnown && b.OverviewLatestFinished.Status == "completed" && !bt.IsZero()
+		return at.Compare(bt), ak, bk
 	case "running":
 		ak, bk := a.RunningWorkflowCountKnown && !a.CIRunsTruncated, b.RunningWorkflowCountKnown && !b.CIRunsTruncated
 		return compareInt(a.RunningWorkflowCount, b.RunningWorkflowCount), ak, bk
