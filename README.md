@@ -8,13 +8,14 @@ The dashboard shows repositories pushed within the last seven days only, with th
 | --- | --- |
 | Repository | Repository name |
 | Push age | Time since the repository's latest push |
+| Finished | Age of the latest completed default-branch GitHub Actions run; green for success, red for failure, gray for skipped |
 | Running | Number of active GitHub Actions entries shown in the Running column |
 | Queued | Number of waiting GitHub Actions entries shown in the Queued column |
 | Branches | Exact number of remote branches in the repository |
 | Issues | Exact number of open issues in the repository |
 | PRs | Exact number of open pull requests in the repository |
 
-The row values count actual job records from each active workflow run's latest attempt, not workflow-run records. Jobs with `in_progress` status count as Running; `queued` and `waiting` jobs count as Queued. The header totals sum those same per-repository job counts across the filtered table. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
+The Finished column shows how long ago the latest completed GitHub Actions run on the default branch finished. It uses the run completion timestamp and is colored green for success, red for failure, and gray for skipped (other or unavailable conclusions remain muted). The column is independent of the Running and Queued job counts. The row values count actual job records from each active workflow run's latest attempt, not workflow-run records. Jobs with `in_progress` status count as Running; `queued` and `waiting` jobs count as Queued. The header totals sum those same per-repository job counts across the filtered table. A successful count remains visible across the adaptive polling interval (up to two hours); if GitHub cannot provide a complete snapshot or the last successful count is older than that, the monitor shows a muted `-` instead of `?` or a misleading zero. Counts are plain numbers with no lower-bound prefix.
 
 ## Requirements
 
