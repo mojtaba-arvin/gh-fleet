@@ -63,7 +63,7 @@ func TestOverviewFinishedColumnDoesNotUseAnActiveRunAsCompletion(t *testing.T) {
 		OverviewLatestCheckKnown:     true,
 		OverviewLatestCheckFetchedAt: now,
 		OverviewLatestFinishedKnown:  true,
-		OverviewLatestFinished: run{Status: "in_progress", UpdatedAt: now.Format(time.RFC3339)},
+		OverviewLatestFinished:       run{Status: "in_progress", UpdatedAt: now.Format(time.RFC3339)},
 	}
 	if got := overviewFinishedAge(&repo, now); got != "—" {
 		t.Fatalf("finished age for non-completed run = %q, want em dash", got)
