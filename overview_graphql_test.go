@@ -741,8 +741,11 @@ func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing
 	var requests atomic.Int32
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		requests.Add(1)
+		if req.Method == http.MethodGet && req.URL.Query().Get("status") == "completed" {
+			return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
+		}
 		if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
-			t.Fatalf("expected GraphQL CI snapshot POST, got %s %s", req.Method, req.URL)
+			t.Fatalf("expected GraphQL CI snapshot POST or completed-runs GET, got %s %s", req.Method, req.URL)
 		}
 		body, _ := io.ReadAll(req.Body)
 		if !strings.Contains(string(body), "checkSuites") {
