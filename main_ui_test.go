@@ -279,3 +279,23 @@ func TestHeaderTotalsMatchVisibleRunningAndQueuedColumns(t *testing.T) {
 		t.Fatalf("visible totals = running %d queued %d, want 2 and 2", running, queued)
 	}
 }
+
+func TestLatestCompletedWorkflowRunUsesDefaultBranchAndCompletionTime(t *testing.T) {
+	runs := []run{
+		{ID: 1, Branch: "main", Status: "completed", Conclusion: "success", UpdatedAt: "2026-12-18T02:00:00Z"},
+		{ID: 2, Branch: "feature", Status: "completed", Conclusion: "failure", UpdatedAt: "2026-12-18T04:00:00Z"},
+		{ID: 3, Branch: "main", Status: "in_progress", UpdatedAt: "2026-12-18T05:00:00Z"},
+		{ID: 4, Branch: "main", Status: "completed", Conclusion: "failure", UpdatedAt: "2026-12-18T03:30:00Z"},
+	}
+	got, ok := latestCompletedWorkflowRun(runs, "main")
+	if !ok || got.ID != 4 || got.Conclusion != "failure" {
+		t.Fatalf("latest completed default-branch run = %+v, found=%v; want run 4", got, ok)
+	}
+}
+
+func TestLatestCompletedWorkflowRunReportsNoCompletedRun(t *testing.T) {
+	runs := []run{{ID: 1, Branch: "main", Status: "in_progress"}}
+	if got, ok := latestCompletedWorkflowRun(runs, "main"); ok || got.ID != 0 {
+		t.Fatalf("latest completed run = %+v, found=%v; want no run", got, ok)
+	}
+}

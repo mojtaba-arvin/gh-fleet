@@ -82,8 +82,11 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithSelectiveCIQue
 		token: "test",
 		http: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			requests.Add(1)
+			if req.Method == http.MethodGet && req.URL.Query().Get("status") == "completed" {
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"total_count":1,"workflow_runs":[{"id":99,"status":"completed","head_branch":"main","updated_at":"2026-12-09T00:00:00Z","conclusion":"success"}]}`)), Request: req}, nil
+			}
 			if req.Method != http.MethodPost || req.URL.String() != graphQLURL {
-				t.Fatalf("expected GraphQL POST, got %s %s", req.Method, req.URL)
+				t.Fatalf("expected GraphQL POST or completed-runs GET, got %s %s", req.Method, req.URL)
 			}
 			graphqlRequests.Add(1)
 			body, _ := io.ReadAll(req.Body)
@@ -113,8 +116,8 @@ func TestGraphQLSnapshotFeedsOverviewAndInFlightAcrossBranchesWithSelectiveCIQue
 	if err != nil {
 		t.Fatalf("fetchRepositories: %v", err)
 	}
-	if requests.Load() != 2 || graphqlRequests.Load() != 2 {
-		t.Fatalf("requests=%d GraphQL=%d; want exactly two GraphQL requests and no REST calls", requests.Load(), graphqlRequests.Load())
+	if requests.Load() != 3 || graphqlRequests.Load() != 2 {
+		t.Fatalf("requests=%d GraphQL=%d; want two GraphQL requests and one completed-runs REST call", requests.Load(), graphqlRequests.Load())
 	}
 	if len(repos) != 1 || len(repos[0].Runs) != 3 {
 		t.Fatalf("deduplicated cross-branch workflow runs = %+v, want exactly 3", repos)
