@@ -144,8 +144,8 @@ type repository struct {
 	OverviewCountsError          string               `json:"overview_counts_error,omitempty"`
 	OverviewLatestCheck          run                  `json:"overview_latest_check"`
 	OverviewLatestCheckKnown     bool                 `json:"overview_latest_check_known"`
-	OverviewLatestFinished      run                  `json:"overview_latest_finished"`
-	OverviewLatestFinishedKnown bool                 `json:"overview_latest_finished_known"`
+	OverviewLatestFinished       run                  `json:"overview_latest_finished"`
+	OverviewLatestFinishedKnown  bool                 `json:"overview_latest_finished_known"`
 	OverviewLatestCheckFetchedAt time.Time            `json:"overview_latest_check_fetched_at,omitempty"`
 	OverviewLatestCheckError     string               `json:"overview_latest_check_error,omitempty"`
 	ActionsLastProbeAt           time.Time            `json:"actions_last_probe_at,omitempty"`
