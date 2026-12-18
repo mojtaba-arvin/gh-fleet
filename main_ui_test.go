@@ -30,6 +30,47 @@ func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
 	}
 }
 
+
+func TestOverviewFinishedColumnShowsLatestCompletedCICompletionAge(t *testing.T) {
+	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	repo := repository{
+		FullName: "acme/api",
+		Name: "api",
+		PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339),
+		OverviewLatestCheckKnown: true,
+		OverviewLatestCheckFetchedAt: now,
+		OverviewLatestFinishedKnown: true,
+		OverviewLatestFinished: run{
+			Status: "completed",
+			Conclusion: "success",
+			UpdatedAt: now.Add(-90 * time.Minute).Format(time.RFC3339),
+		},
+	}
+	m := model{width: 120, repos: []repository{repo}}
+	rows := strings.Join(m.renderAttentionRows(118, 3), "\n")
+	for _, want := range []string{"PUSH AGE", "FINISHED", "RUNNING", "1h ago", "acme/api"} {
+		if !strings.Contains(rows, want) {
+			t.Errorf("overview rows missing %q: %q", want, rows)
+		}
+	}
+	if got := overviewFinishedAge(&repo, now); got != "1h ago" {
+		t.Fatalf("finished age = %q, want %q", got, "1h ago")
+	}
+}
+
+func TestOverviewFinishedColumnDoesNotUseAnActiveRunAsCompletion(t *testing.T) {
+	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	repo := repository{
+		OverviewLatestCheckKnown: true,
+		OverviewLatestCheckFetchedAt: now,
+		OverviewLatestFinishedKnown: true,
+		OverviewLatestFinished: run{Status: "in_progress", UpdatedAt: now.Format(time.RFC3339)},
+	}
+	if got := overviewFinishedAge(&repo, now); got != "—" {
+		t.Fatalf("finished age for non-completed run = %q, want em dash", got)
+	}
+}
+
 func TestOverviewViewIncludesRequestTraceBelowRepositoryTable(t *testing.T) {
 	client := &apiClient{startedAt: time.Now()}
 	m := model{width: 100, height: 24, api: client}
