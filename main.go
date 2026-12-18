@@ -2938,7 +2938,7 @@ func (m *model) handleOverviewHeaderClick(x, y int) bool {
 		return false
 	}
 	w := m.width - 2
-	nameW := max(8, w-70)
+	nameW := max(8, w-72)
 	widths := []int{nameW, 8, 8, 7, 6, 8, 7, 7}
 	keys := []string{"repo", "push", "finished", "running", "queued", "branches", "issues", "prs"}
 	columnStart := 1
@@ -4041,7 +4041,7 @@ func (m model) renderAttentionRows(w, h int) []string {
 		return nil
 	}
 	// Keep metric columns stable and give the repository name the remaining width.
-	nameW := max(8, w-70)
+	nameW := max(8, w-72)
 	widths := []int{nameW, 8, 8, 7, 6, 8, 7, 7}
 	headers := []string{"REPO", "PUSH AGE", "FINISHED", "RUNNING", "QUEUED", "BRANCHES", "ISSUES", "PRS"}
 	cells := make([]string, len(headers))
