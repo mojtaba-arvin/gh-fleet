@@ -763,8 +763,8 @@ func TestRepositoryCISnapshotPreservesSuccessfulAliasesOnGraphQLError(t *testing
 	if err == nil {
 		t.Fatal("expected the partial GraphQL error to be reported")
 	}
-	if requests.Load() != 1 || len(updated) != 2 {
-		t.Fatalf("requests=%d updated=%d; want one request and both repository results", requests.Load(), len(updated))
+	if requests.Load() != 2 || len(updated) != 2 {
+		t.Fatalf("requests=%d updated=%d; want one GraphQL request, one completed-runs lookup, and both repository results", requests.Load(), len(updated))
 	}
 	if !updated[0].RunningWorkflowCountKnown || updated[0].RunningWorkflowCount != 1 || !updated[0].QueuedWorkflowCountKnown || updated[0].QueuedWorkflowCount != 1 {
 		t.Fatalf("successful alias was not applied: %+v", updated[0])
