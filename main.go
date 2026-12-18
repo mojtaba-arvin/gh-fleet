@@ -1064,7 +1064,7 @@ func (c *apiClient) fetchLatestCompletedWorkflowRun(ctx context.Context, repo re
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return run{}, false, fmt.Errorf("decode completed workflow runs for %s: %w", repo.FullName, err)
 	}
-	latest, found := latestCompletedWorkflowRun(result.WorkflowRuns, repo.Default)
+	latest, _ := latestCompletedWorkflowRun(result.WorkflowRuns, repo.Default)
 	return latest, true, nil
 }
 
