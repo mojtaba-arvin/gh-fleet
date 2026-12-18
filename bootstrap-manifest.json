@@ -2316,5 +2316,49 @@
   },
   "migration_state": {
     "history": []
+  },
+  "repository_administration": {
+    "contract_version": 1,
+    "desired": null,
+    "observed": {
+      "status": "NOT_CONFIGURED",
+      "observed_at": "2026-12-18T08:05:45.071812Z",
+      "settings": {
+        "allow_auto_merge": true,
+        "delete_branch_on_merge": true,
+        "allow_merge_commit": true,
+        "allow_rebase_merge": true,
+        "allow_squash_merge": true
+      },
+      "rulesets": "PRESERVED",
+      "evidence": {
+        "source_merged_pr_number": 137,
+        "source_merge_sha": "90268831f8cdd04372d579964dcd80752180c6a6",
+        "audit_request_id": "gateway-20261218-audit-retry2-gh-fleet",
+        "audit_idempotency_key": "7c7e2e81bed7d44bdeec92a3298d8c72e6f59e19adce4228cc803f06ad526f5a",
+        "manifest_blob_sha": "7aad37f5156fbacb278961c5121c142cf86aba93",
+        "target_repository_id": 1465399843,
+        "gateway_sha": "e9b2b6a3c0cca83d2a3c1aac96b8f1399598c251",
+        "rulesets_sha256": "3607de310f46ead1aee396e9012e47b619a390caf79532b180ffa7c10f539564",
+        "branch_protection_state": "NOT_CONFIGURED"
+      }
+    },
+    "reconciliation": {
+      "status": "NOT_REQUESTED",
+      "gateway_operation": "NOT_APPLICABLE",
+      "request_id": null,
+      "readback": "UNAVAILABLE",
+      "terminal_evidence": {
+        "request_id": null,
+        "issue_number": null,
+        "terminal_status": "NOT_REQUESTED",
+        "run_url": null,
+        "result_url": null,
+        "result_sha256": null,
+        "readback_value": null,
+        "readback_at": null,
+        "authorization_issue_number": null
+      }
+    }
   }
 }
