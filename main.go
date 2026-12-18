@@ -425,7 +425,9 @@ func (c *apiClient) request(ctx context.Context, method, rawURL string, body io.
 			switch {
 			case len(parts) == 5 && parts[0] == "repos" && parts[1] != "" && parts[2] != "" && parts[3] == "actions" && parts[4] == "runs":
 				status := query.Get("status")
-				if len(query) != 3 || len(query["status"]) != 1 || (status != "in_progress" && status != "queued" && status != "waiting") ||
+				activeQuery := len(query) == 3 && (status == "in_progress" || status == "queued" || status == "waiting")
+				finishedQuery := len(query) == 4 && status == "completed" && len(query["branch"]) == 1 && strings.TrimSpace(query.Get("branch")) != ""
+				if len(query["status"]) != 1 || (!activeQuery && !finishedQuery) ||
 					!validPerPage || len(query["page"]) != 1 || !validPage() {
 					return nil, fmt.Errorf("unsupported GitHub Actions workflow-run query")
 				}
@@ -1032,6 +1034,49 @@ func applyRepositoryCISnapshot(repo repository, snapshot *repositoryCISnapshot, 
 	return repo
 }
 
+func (c *apiClient) fetchLatestCompletedWorkflowRun(ctx context.Context, repo repository) (run, bool, error) {
+	if repo.Default == "" || !repo.HasCI {
+		return run{}, false, nil
+	}
+	parts := strings.SplitN(repo.FullName, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return run{}, false, fmt.Errorf("invalid repository name %q", repo.FullName)
+	}
+	query := url.Values{}
+	query.Set("branch", repo.Default)
+	query.Set("status", "completed")
+	query.Set("per_page", "100")
+	query.Set("page", "1")
+	endpoint := "https://api.github.com/repos/" + parts[0] + "/" + parts[1] + "/actions/runs?" + query.Encode()
+	resp, err := c.request(ctx, http.MethodGet, endpoint, nil, "")
+	if err != nil {
+		return run{}, false, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err = responseError(resp)
+		resp.Body.Close()
+		return run{}, false, err
+	}
+	defer resp.Body.Close()
+	var result struct {
+		WorkflowRuns []run `json:"workflow_runs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return run{}, false, fmt.Errorf("decode completed workflow runs for %s: %w", repo.FullName, err)
+	}
+	var latest run
+	found := false
+	for _, item := range result.WorkflowRuns {
+		if item.Status != "completed" || (item.Branch != "" && item.Branch != repo.Default) {
+			continue
+		}
+		if !found || runUpdatedAt(item).After(runUpdatedAt(latest)) {
+			latest, found = item, true
+		}
+	}
+	return latest, true, nil
+}
+
 func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []repository) ([]repository, error) {
 	query, err := buildRepositoryCISnapshotQuery(requested)
 	if err != nil {
@@ -1082,6 +1127,16 @@ func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []r
 			continue
 		}
 		enriched := applyRepositoryCISnapshot(repo, snapshot, time.Now())
+		if repo.HasCI {
+			finished, known, finishedErr := c.fetchLatestCompletedWorkflowRun(ctx, repo)
+			if finishedErr != nil {
+				enriched.OverviewLatestFinished = repo.OverviewLatestFinished
+				enriched.OverviewLatestFinishedKnown = repo.OverviewLatestFinishedKnown
+			} else {
+				enriched.OverviewLatestFinished = finished
+				enriched.OverviewLatestFinishedKnown = known
+			}
+		}
 		running, queued := 0, 0
 		for _, item := range enriched.Runs {
 			switch strings.ToLower(item.Status) {
@@ -3987,7 +4042,7 @@ func latestWorkflowCompactLabel(repo *repository, now time.Time) string {
 }
 
 func overviewFinishedAge(repo *repository, now time.Time) string {
-	if !repo.OverviewLatestFinishedKnown || !repo.OverviewLatestCheckKnown {
+	if !repo.OverviewLatestFinishedKnown {
 		return "—"
 	}
 	item := repo.OverviewLatestFinished
@@ -4002,7 +4057,7 @@ func overviewFinishedAge(repo *repository, now time.Time) string {
 }
 
 func overviewFinishedStyle(repo *repository, now time.Time) lipgloss.Style {
-	if !repo.OverviewLatestFinishedKnown || !repo.OverviewLatestCheckKnown ||
+	if !repo.OverviewLatestFinishedKnown ||
 		repo.OverviewLatestCheckFetchedAt.IsZero() ||
 		repo.OverviewLatestCheckFetchedAt.After(now.Add(time.Minute)) ||
 		now.Sub(repo.OverviewLatestCheckFetchedAt) > allRefreshInterval {
