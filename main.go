@@ -1064,17 +1064,22 @@ func (c *apiClient) fetchLatestCompletedWorkflowRun(ctx context.Context, repo re
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return run{}, false, fmt.Errorf("decode completed workflow runs for %s: %w", repo.FullName, err)
 	}
+	latest, found := latestCompletedWorkflowRun(result.WorkflowRuns, repo.Default)
+	return latest, true, nil
+}
+
+func latestCompletedWorkflowRun(runs []run, defaultBranch string) (run, bool) {
 	var latest run
 	found := false
-	for _, item := range result.WorkflowRuns {
-		if item.Status != "completed" || (item.Branch != "" && item.Branch != repo.Default) {
+	for _, item := range runs {
+		if item.Status != "completed" || (item.Branch != "" && item.Branch != defaultBranch) {
 			continue
 		}
 		if !found || runUpdatedAt(item).After(runUpdatedAt(latest)) {
 			latest, found = item, true
 		}
 	}
-	return latest, true, nil
+	return latest, found
 }
 
 func (c *apiClient) fetchRepositoryCISnapshot(ctx context.Context, requested []repository) ([]repository, error) {
