@@ -30,20 +30,19 @@ func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
 	}
 }
 
-
 func TestOverviewFinishedColumnShowsLatestCompletedCICompletionAge(t *testing.T) {
 	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
 	repo := repository{
-		FullName: "acme/api",
-		Name: "api",
-		PushedAt: now.Add(-2 * time.Hour).Format(time.RFC3339),
-		OverviewLatestCheckKnown: true,
+		FullName:                     "acme/api",
+		Name:                         "api",
+		PushedAt:                     now.Add(-2 * time.Hour).Format(time.RFC3339),
+		OverviewLatestCheckKnown:     true,
 		OverviewLatestCheckFetchedAt: now,
-		OverviewLatestFinishedKnown: true,
+		OverviewLatestFinishedKnown:  true,
 		OverviewLatestFinished: run{
-			Status: "completed",
+			Status:     "completed",
 			Conclusion: "success",
-			UpdatedAt: now.Add(-90 * time.Minute).Format(time.RFC3339),
+			UpdatedAt:  now.Add(-90 * time.Minute).Format(time.RFC3339),
 		},
 	}
 	m := model{width: 120, repos: []repository{repo}}
@@ -61,9 +60,9 @@ func TestOverviewFinishedColumnShowsLatestCompletedCICompletionAge(t *testing.T)
 func TestOverviewFinishedColumnDoesNotUseAnActiveRunAsCompletion(t *testing.T) {
 	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
 	repo := repository{
-		OverviewLatestCheckKnown: true,
+		OverviewLatestCheckKnown:     true,
 		OverviewLatestCheckFetchedAt: now,
-		OverviewLatestFinishedKnown: true,
+		OverviewLatestFinishedKnown:  true,
 		OverviewLatestFinished: run{Status: "in_progress", UpdatedAt: now.Format(time.RFC3339)},
 	}
 	if got := overviewFinishedAge(&repo, now); got != "—" {
