@@ -31,7 +31,7 @@ func TestOverviewRowsDisplayExactRemoteBranchCount(t *testing.T) {
 }
 
 func TestOverviewFinishedColumnShowsLatestCompletedCICompletionAge(t *testing.T) {
-	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 	repo := repository{
 		FullName:                     "acme/api",
 		Name:                         "api",
