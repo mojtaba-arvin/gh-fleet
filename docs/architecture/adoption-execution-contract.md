@@ -1,9 +1,9 @@
 # Adoption execution contract v1
 
-- **Status:** Connector/CLI contract implemented in Bootstrap; Gateway adapter remains pending implementation and live acceptance in [Gateway #660](https://github.com/mojtaba-arvin/github-agent-gateway/issues/660). Historical design work: [Bootstrap #172](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/172) and [Bootstrap #173](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/173).
+- **Status:** Bootstrap exposes an injected credential-agnostic GitHub API client; the explicit local CLI adapter is optional. Gateway App-backed object injection and live acceptance are tracked in [Gateway #1204](https://github.com/mojtaba-arvin/github-agent-gateway/issues/1204). Historical design work: [Bootstrap #172](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/172) and [Bootstrap #173](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/173).
 - **Canonical semantics:** `github-repository-bootstrap`.
 - **Transport protocol:** GitHub Agent Gateway Protocol v1 when Gateway is selected.
-- **Implementation note:** the agent-side Connector adapter remains responsible for combining the Bootstrap planner and Gateway child planner. The local CLI is Bootstrap-only until it implements the same composite plan; it must not claim Gateway-complete adoption.
+- **Implementation note:** all Bootstrap GitHub reads and writes go through the caller-injected `GitHubApiClient` protocol in `scripts/github-repository-bootstrap/github_api_client.py`. The caller binds one client with `use_github_api_client(client)` for the complete operation. Bootstrap does not create tokens, read secrets, or select an implicit identity. `CliGitHubApiClient` is an explicit local-maintainer adapter (`--client cli`) only; Gateway must inject its own target-scoped App-backed client and must not rely on destination `github.token`.
 - **Schema:** `schemas/adoption-execution-v1.schema.json`.
 
 ## Purpose
@@ -16,7 +16,7 @@ The Bootstrap planner remains authoritative for source selection, manifest routi
 
 The standard-agent Bootstrap adoption entry point includes Gateway installation; it is not an optional, separately invoked user step. The required child invocation mode is `BOOTSTRAP_CHILD`, not standalone `INSTALL`. At the pinned Bootstrap source commit, the adapter reads `.github/agent-gateway.json` and `.github/agent-gateway-skill.json`, verifies the repository/ref/lock fields, and fetches `skills/github-agent-gateway/SKILL.md` plus `VERSION` from that exact Gateway commit. The Skill version must equal the lock version. The agent loads that immutable canonical Skill and delegates Gateway bundle qualification and installation to it. The child returns a read-only file plan and must not create its own Issue, branch, commit, PR, workflow run, or merge. It must not copy the Skill markdown into the consumer or maintain a second Gateway installer.
 
-The combined Preview includes Bootstrap-owned paths plus the Gateway child's qualified target bundle, config, and lock. All Gateway-owned consumer files are marked `externally-managed`; the Bootstrap updater must never overwrite them. The generated consumer lock points to the exact Gateway repository/ref. The same issue-linked adoption PR carries the non-conflicting Bootstrap and Gateway file changes. The Gateway App, credentials, permissions, Actions enablement, and trusted actor authorization are not repository files and are never provisioned by adoption.
+The combined Preview includes Bootstrap-owned paths plus the Gateway child's qualified target bundle, config, and lock. All Gateway-owned consumer files are marked `externally-managed`; the Bootstrap updater must never overwrite them. The generated consumer lock points to the exact Gateway repository/ref. The same issue-linked adoption PR carries the non-conflicting Bootstrap and Gateway file changes. The Gateway App, credentials, permissions, Actions enablement, and trusted actor authorization are not repository files and are never provisioned by adoption. Repository administration is represented by the optional schema-v2 `repository_administration` block, separate from `desired_state.managed_paths`. It declares the default requirement (`allow_auto_merge=true`, `delete_branch_on_merge=true`) while preserving the destination's merge-method and ruleset configuration. Preview is read-only. The post-merge administrative reconciliation records observed values and uses only the configured, qualified Gateway GH-024 operation for Auto-merge when the deployed operation contract and pinned Skill compatibility are verified and an administrator explicitly authorizes it. The operation must be followed by independent read-back; unavailable permissions or evidence produce `FORBIDDEN`/`UNKNOWN`, never a successful adoption claim.
 
 The configured Gateway repository is resolved from the pinned Bootstrap configuration. Do not ask the user to supply `OWNER/REPOSITORY` again, infer a different repository, or use a floating branch/tag. If the pinned source config/lock is absent, inconsistent, unreachable, or invalid, Preview is `BLOCKED` and no destination writes occur.
 
@@ -79,6 +79,17 @@ The schema defines these statuses:
 
 A dispatch, created Issue, created branch, or unverified PR is never an `APPLIED` result.
 
+## GitHub API client injection
+
+The canonical transport contract is deliberately small:
+
+- `GitHubApiClient.graphql(query, variables)` for bounded repository GraphQL operations.
+- `GitHubApiClient.rest(method, endpoint, payload)` for the reviewed Git Database writes and PR creation required by the engine.
+- `use_github_api_client(client)` binds the caller-owned implementation for one execution context; calls without an injected client fail closed.
+- The optional `CliGitHubApiClient` is selected only by an explicit local-maintainer `--client cli` argument. Bootstrap never runs `gh auth status` or silently selects the current CLI identity.
+
+The Gateway adapter constructs and owns the App-backed client after qualifying the exact target and minting the minimum-permission installation token. It passes the client object into the Bootstrap engine. The token, JWT, and private key never enter Bootstrap source files, manifests, request payloads, result payloads, logs, or artifacts. The Gateway integration and live acceptance are tracked in [Gateway #1204](https://github.com/mojtaba-arvin/github-agent-gateway/issues/1204).
+
 ## Direct Connector adapter
 
 The agent-side Connector adapter follows this order:
@@ -109,7 +120,7 @@ Gateway must:
 - reject private/internal/unknown targets before any public Gateway Inbox write;
 - fetch source artifacts only from the fixed Bootstrap repository at the supplied immutable SHA;
 - execute the same versioned plan semantics and validate the plan digest;
-- scope the App token to the exact target repository and minimum Contents/Issues/Pull requests permissions;
+- scope the App token to the exact target repository and minimum Contents/Workflows/Issues/Pull requests permissions;
 - serialize or reconcile concurrent/replayed Apply requests;
 - recheck the exact destination base immediately before writes;
 - create one issue-linked branch/commit/PR and read back the exact result;
@@ -120,7 +131,7 @@ The Gateway capability must be implemented and registered before it is advertise
 ## Safety invariants
 
 - No writes to the destination default branch.
-- No force push, ref force update, ruleset bypass, auto-merge, or required-check weakening.
+- No force push, ref force update, ruleset bypass, direct merge, per-PR Auto-merge mutation inside the adoption Apply transaction, or required-check weakening. After Apply verifies the exact PR head, the invoking agent may separately enable Auto-merge on that exact PR only when the repository-level setting is enabled and all destination-required checks, reviews, protections, and merge-queue rules remain enforced.
 - No repository settings, secrets, variables, environments, App installations, collaborators, rulesets, or branch protection mutations.
 - No target-side Gateway credential or PAT.
 - No trust allowlist enrollment as part of adoption; Task-v1 remains inactive by default.
@@ -159,14 +170,14 @@ The Gateway Skill runs in `BOOTSTRAP_CHILD` mode and is strictly read-only. Its 
 - `source_qualification.status=VERIFIED` and `target_scope.status=VERIFIED`;
 - exact target repository, default branch and destination base SHA;
 - exactly three allowed Gateway-owned artifacts, with source paths, `externally-managed` ownership, regular-file modes, base64 content and SHA-256 digests;
-- locator/lock parity with the pinned Gateway source; a capability migration base selected from the destination's exact immutable Skill-lock ref (`gateway-capabilities-v1` at `1e7789d9948655adafc62615d00926d4049377cb` or `gateway-capabilities-v2` at `bf0f9a8904b66ce827e7790f3b22be2c32b8b141` or `615e6e0984dedf5e53482ea3496f52fda0089c64` (the template blob is byte-identical));
+- locator/lock parity with the pinned Gateway source; a capability migration base selected only from the destination's exact immutable Skill-lock ref and version through `GATEWAY_CAPABILITY_BASES`; the registry pins exact `templates/agent-capabilities.md` bytes and SHA-256 for each supported historical commit, while the returned child capability document must match the current pinned source SHA-256. Unknown refs, mismatched versions, and locally customized routing sections fail closed.
 
 `build_gateway_child_plan` validates the child response and plans only the three Gateway-owned paths. `combine_composite_plan` rejects path ownership overlap and binds both plans, reconciliation evidence, file owners, before/after hashes and modes, routing-section digest, and compact AGENTS evidence. `canonical_plan_document` refuses to produce a digest unless the child result and AGENTS integration are both READY. The digest is computed over canonical UTF-8 JSON with sorted keys and compact separators.
 
 Apply must receive the same child result and expected Preview ID. It rereads the destination default-branch SHA, rebuilds both child plans and the composite digest, and writes one reviewable PR only if the recomputed plan is identical. The child itself never creates a branch, issue, commit, PR, workflow run or merge.
 
 
-For the legacy consumer AGENTS layout, the exact known Gateway operations pointer can be compacted without touching surrounding project instructions. The replacement explicitly directs agents to read the Gateway lock/config through the canonical capability document and preserves the existing capability-status pointer and read-only task restriction. Any edited/unknown line is left untouched; no general-purpose text shortening is allowed. The 6500-character ceiling is checked after the exact replacement.
+For the legacy consumer AGENTS layout, the exact known Gateway operations pointer can be compacted without touching surrounding project instructions. The replacement explicitly directs agents to read the Gateway lock/config through the canonical capability document and preserves the existing capability-status pointer and read-only task restriction. Any edited/unknown line is left untouched; no general-purpose text shortening is allowed. The 6500-character ceiling remains absolute for new files and existing files that begin within the ceiling. If an existing repository-owned AGENTS.md already exceeds 6500 characters, Bootstrap may preserve it and add only the bounded canonical pointer/guidance (at most 512 characters), or perform an exact known-pointer replacement that does not increase its length. This exception never truncates, summarizes, or rewrites unrelated local instructions; unknown routing boundaries remain BLOCKED.
 
 
 Gateway-backed adoption must complete GH-022 (`gateway.instance.qualify`) before GH-021 Preview. The qualification attestation is `GATEWAY_INSTANCE_QUALIFIED`; the `required_permissions` evidence must match the requested operation. A missing or stale qualification blocks execution.
@@ -176,4 +187,8 @@ Gateway-backed adoption must complete GH-022 (`gateway.instance.qualify`) before
 
 The Gateway adapter must return a schema-versioned wrapper with `mode: BOOTSTRAP_CHILD` and `status: READY` only after GH-022 qualification succeeds and all child files are validated. Include the sanitized `qualification` object with `status: GATEWAY_INSTANCE_QUALIFIED`, exact Gateway and target repository identities, verified App ID and installation ID, granted permissions, and `required_permissions: {"contents":"read"}`. Also include matching `source_qualification`, `target_scope` (including target repository ID, visibility, installation ID, and the Preview's exact destination SHA), `target` (default branch and destination SHA), and the pinned `source` identity.
 
-The `files` array must contain exactly the three `bootstrap_child_files` destinations from the pinned Gateway manifest. Each entry carries the exact source path, destination path, parent-manifest ownership (`externally-managed`), Git mode, SHA-256, and base64-encoded bytes. The result also includes an `execution` object proving that it created no Issue, branch, commit, PR, workflow run, or merge. Bootstrap independently validates this contract and includes the qualification evidence, file digests, migration-base choice, and complete AGENTS routing integration in the composite digest. Any missing field, permission mismatch, target mismatch, or write-capable child execution blocks Preview and Apply.
+The `files` array must contain exactly the three `bootstrap_child_files` destinations from the pinned Gateway manifest. Each entry carries the exact source path, destination path, parent-manifest ownership (`externally-managed`), Git mode, SHA-256, and base64-encoded bytes. The result also includes an `execution` object proving that it created no Issue, branch, commit, PR, workflow run, or merge. Bootstrap independently validates this contract and includes the qualification evidence, file digests, migration-base choice, and complete AGENTS routing integration in the composite digest. Any missing field, permission mismatch, target mismatch, or write-capable child execution blocks Preview and Apply. The BOOTSTRAP_CHILD qualification is deliberately limited to `contents:read`: the child only reads the pinned Gateway source and returns a verified file plan. This read-only qualification is sufficient for child reconciliation even when the destination manifest records target-local `inspect`, `test`, or `build` task types. Those task types do not imply central workflow dispatch and must not cause Template Update to require `actions:write`. A separate operation that actually dispatches a workflow must qualify `actions:write` at that operation's execution boundary.
+
+The immutable Gateway child-capability base registry includes Gateway `0.1.1-rc.1` at `8aaf71fd9bdbef1464c23f9057afc19cbfd6e281`, verified against Skill blob `4d22631db96e7bffef8ec7e5cb10c30560e030a4` and capability-catalog blob `66a3344912f9dcff353b2ae66fd0e1fbb0c5c8ec`. The registered capability snapshot is preserved as an immutable migration base; destination-local edits still pass through the existing three-way merge and overlapping changes remain blocked. Unknown or mismatched locator/lock/version tuples continue to fail closed.
+
+The current desired Gateway child pin is Gateway `0.1.1-rc.3` at `ffb4ad06a19341c4f072181ba2191e0209228769`, with Skill blob `a0514cae514076e849711391f86855068751f2d1`, capability-template blob `66a3344912f9dcff353b2ae66fd0e1fbb0c5c8ec`, and installed routing-document blob `15a4ff3dc494e0c0838f67dd2218ecf3ad892066` (SHA-256 `c8919cde179c72956381d3fd174ed891494125863c8110f0a18fd33e38003ea0`). The Gateway RC2 and RC1 immutable commits remain supported historical migration bases. The compatibility matrix permits Bootstrap `0.1.0` with Gateway `0.1.1-rc.3` and retains the RC2 pairing for existing adopters, preventing Template Update from proposing a downgrade to Gateway `0.1.0`.
