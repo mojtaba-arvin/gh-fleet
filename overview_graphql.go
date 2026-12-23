@@ -489,9 +489,11 @@ func (c *apiClient) fetchRepositoryJobCounts(ctx context.Context, repo repositor
 	}
 	now := time.Now()
 	repo = applyOverviewWorkflowCounts(repo, running, queued, now)
-	// FINISHED is a separate signal from active job counts. Refresh it in the
-	// same repository probe so Space refresh and adaptive polling update it too.
-	// A failed completed-runs lookup must not erase the last known completion.
+	// FINISHED is independent of active job counts. Reset the live-check view,
+	// then refresh FINISHED through the separately allowlisted completed-run query.
+	repo.OverviewLatestCheck = run{}
+	repo.OverviewLatestCheckKnown = false
+	// Preserve both the last successful completion and its timestamp on failure.
 	if finished, known, finishedErr := c.fetchLatestCompletedWorkflowRun(ctx, repo); finishedErr == nil {
 		repo.OverviewLatestFinished = finished
 		repo.OverviewLatestFinishedKnown = known
@@ -505,10 +507,6 @@ func (c *apiClient) fetchRepositoryJobCounts(ctx context.Context, repo repositor
 	repo.ActionsCountVersion = overviewActionsCountVersion
 	repo.CIRunsTruncated = false
 	repo.Runs = nil
-	repo.OverviewLatestCheck = run{}
-	repo.OverviewLatestCheckKnown = false
-	repo.OverviewLatestCheckFetchedAt = now
-	repo.OverviewLatestCheckError = ""
 	repo.CIFetchedAt = now
 	repo.Fetched = now
 	repo.CIKnown = true
