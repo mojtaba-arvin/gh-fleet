@@ -898,7 +898,7 @@ func TestOverviewBatchPreservesFinishedValueWhenCompletedRunLookupFails(t *testi
 	requested := []repository{{
 		FullName: "acme/api", Default: "main", CIKnown: true, HasCI: true,
 		ActionsCountVersion: overviewActionsCountVersion,
-		PushedAt:               pushed, ActionsLastProbePushAt: pushed,
+		PushedAt:            pushed, ActionsLastProbePushAt: pushed,
 		ActionsLastProbeAt:     now.Add(-10 * time.Minute),
 		OverviewLatestFinished: previous, OverviewLatestFinishedKnown: true,
 	}}
