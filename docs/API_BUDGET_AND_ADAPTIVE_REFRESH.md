@@ -2,7 +2,7 @@
 
 ## Display contract
 
-The home table displays only repositories pushed within the last seven days, sorted newest push first, with exactly seven columns: Repository, Push age, Running, Queued, Branches, Issues, and PRs.
+The home table displays only repositories pushed within the last seven days, sorted newest push first, with exactly eight columns: Repository, Push age, Finished, Running, Queued, Branches, Issues, and PRs. Finished is the age of the latest completed GitHub Actions run on the exact default branch, colored by its conclusion and independent of Running/Queued job counts.
 
 - **Running** is the exact number of job records whose status is `in_progress`.
 - **Queued** is the exact number of job records whose status is `queued` or `waiting`.
