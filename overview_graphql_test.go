@@ -844,7 +844,6 @@ func TestOverviewRefreshContinuesAfterRepositoryFailure(t *testing.T) {
 	}
 }
 
-
 func TestOverviewBatchRefreshesLatestCompletedDefaultBranchRun(t *testing.T) {
 	now := time.Now().UTC()
 	pushed := now.Add(-time.Hour).Format(time.RFC3339)
@@ -865,8 +864,9 @@ func TestOverviewBatchRefreshesLatestCompletedDefaultBranchRun(t *testing.T) {
 	requested := []repository{{
 		FullName: "acme/api", Default: "main", CIKnown: true, HasCI: true,
 		ActionsCountVersion: overviewActionsCountVersion,
-		PushedAt: pushed, ActionsLastProbePushAt: pushed,
-		ActionsLastProbeAt: now.Add(-10 * time.Minute),
+		PushedAt:              pushed,
+		ActionsLastProbePushAt: pushed,
+		ActionsLastProbeAt:     now.Add(-10 * time.Minute),
 	}}
 	updated, err := client.fetchOverviewBatch(context.Background(), requested)
 	if err != nil {
