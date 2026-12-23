@@ -18,21 +18,21 @@ The home table displays only repositories pushed within the last seven days, sor
 
 The former GraphQL sampler inspected only a small set of CheckSuites on the default branch and recent commits on up to ten branch refs. That sample could miss active runs on older commits, additional branches, or busy repositories. It also counted workflow runs rather than individual jobs. It could not support the requested fleet job monitor.
 
-The new path enumerates active workflow runs, then reads each run's latest-attempt jobs and counts job-level statuses. A workflow run is never treated as a job.
+The new path enumerates active workflow runs, then reads each run's latest-attempt jobs and counts job-level statuses. A separate, default-branch-only completed-run query refreshes FINISHED; completed workflow runs are never treated as jobs.
 
 ## Request plan
 
 - Discovery: one GraphQL request per page of up to 50 repositories.
 - Discovery fields: repository identity, visibility, latest push time, exact remote branch count (the `refs` connection's `totalCount`), open issue count, open pull request count, workflow-file presence, and default branch. Branch, issue, and PR totals are returned in the same paginated discovery query; no per-repository branch/issue/PR list request is needed.
 - Repositories without workflow files require no Actions requests.
-- Each CI-enabled repository uses three filtered workflow-run listings: `in_progress`, `queued`, and `waiting`, with `per_page=100`.
+- Each CI-enabled repository uses three filtered workflow-run listings for `in_progress`, `queued`, and `waiting`, with `per_page=100`, plus one completed-run listing scoped to its exact default branch for FINISHED (`status=completed`, `branch=<default>`, `per_page=100`, `page=1`).
 - Each returned workflow run uses the jobs endpoint with `filter=latest` and `per_page=100`. Job pages are fetched until the endpoint's `total_count` is fully covered.
 - Only job records with status `in_progress` are counted as Running; `queued` and `waiting` are counted as Queued.
 - GitHub caps status-filtered workflow-run searches at 1,000 results. If a repository exceeds that cap, the snapshot fails closed and preserves the previous values rather than presenting a partial count.
 - Only repositories with a push timestamp in the last seven days are eligible for Actions probes; older or undated repositories are skipped before REST requests. The shared scheduler admits up to 50 eligible repositories per fleet refresh.
 - Four repository workers share the API client's global maximum of four concurrent requests and 100 ms minimum request-start spacing.
 
-A fleet with 30 CI-enabled repositories and no active workflow runs uses 90 Actions requests for the initial exact snapshot. Each active workflow run adds one jobs-list request per 100-job page. The monitor does not download logs, artifacts, or job details beyond status.
+A fleet with 30 CI-enabled repositories and no active workflow runs uses 120 Actions requests for the initial exact snapshot: three active-state listings and one bounded FINISHED listing per repository. Each active workflow run adds one jobs-list request per 100-job page. The monitor does not download logs, artifacts, or job details beyond status.
 
 ## Adaptive refresh
 
@@ -52,7 +52,8 @@ The first exact-job probe is forced for cached repositories using the old sample
 All requests use one shared authenticated HTTP client.
 
 - GraphQL: POST only to the exact `https://api.github.com/graphql` URL, for repository discovery.
-- Workflow runs: GET only to `/repos/{owner}/{repo}/actions/runs`, with status `in_progress`, `queued`, or `waiting`, `per_page=100`, and a positive page number.
+- Active workflow runs: GET only to `/repos/{owner}/{repo}/actions/runs`, with status `in_progress`, `queued`, or `waiting`, `per_page=100`, and a positive page number.
+- FINISHED: GET only to the same workflow-runs path with `status=completed`, exactly one non-empty `branch` equal to the repository's default branch, `per_page=100`, and `page=1`. This query is used only for the FINISHED signal and never contributes to Running/Queued counts.
 - Workflow jobs: GET only to `/repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, with `filter=latest`, `per_page=100`, and a positive page number.
 - Other GitHub REST paths, hosts, methods, query parameters, and arbitrary endpoints are rejected.
 - No write-capable Actions permission is requested or used.
