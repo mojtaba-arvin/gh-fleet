@@ -333,6 +333,7 @@ func applyOverviewNoCI(repo repository, now time.Time) repository {
 	repo.QueuedWorkflowCount, repo.QueuedWorkflowCountKnown = 0, true
 	repo.QueuedWorkflowFetchedAt, repo.QueuedWorkflowError = now, ""
 	repo.OverviewLatestCheck, repo.OverviewLatestCheckKnown = run{}, true
+	repo.OverviewLatestFinished, repo.OverviewLatestFinishedKnown = run{}, false
 	repo.OverviewLatestCheckFetchedAt, repo.OverviewLatestCheckError = now, ""
 	repo.CIRunsTruncated = false
 	repo.Runs = nil
@@ -488,6 +489,17 @@ func (c *apiClient) fetchRepositoryJobCounts(ctx context.Context, repo repositor
 	}
 	now := time.Now()
 	repo = applyOverviewWorkflowCounts(repo, running, queued, now)
+	// FINISHED is a separate signal from active job counts. Refresh it in the
+	// same repository probe so Space refresh and adaptive polling update it too.
+	// A failed completed-runs lookup must not erase the last known completion.
+	if finished, known, finishedErr := c.fetchLatestCompletedWorkflowRun(ctx, repo); finishedErr == nil {
+		repo.OverviewLatestFinished = finished
+		repo.OverviewLatestFinishedKnown = known
+		repo.OverviewLatestCheckFetchedAt = now
+		repo.OverviewLatestCheckError = ""
+	} else {
+		repo.OverviewLatestCheckError = finishedErr.Error()
+	}
 	repo.ActionsLastProbeAt = now
 	repo.ActionsLastProbePushAt = repo.PushedAt
 	repo.ActionsCountVersion = overviewActionsCountVersion
