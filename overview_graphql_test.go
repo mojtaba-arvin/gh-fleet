@@ -118,7 +118,7 @@ func overviewJobsPayload(runID string) string {
 func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
 	var discoveryRequests, runListRequests, jobRequests atomic.Int32
-	statusRequests := map[string]*atomic.Int32{"in_progress": new(atomic.Int32), "queued": new(atomic.Int32), "waiting": new(atomic.Int32)}
+	statusRequests := map[string]*atomic.Int32{"in_progress": new(atomic.Int32), "queued": new(atomic.Int32), "waiting": new(atomic.Int32), "completed": new(atomic.Int32)}
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost && req.URL.String() == graphQLURL {
 			discoveryRequests.Add(1)
@@ -155,6 +155,9 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			if !ok || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
 				t.Fatalf("unexpected workflow-run query: %s", req.URL)
 			}
+			if status == "completed" && req.URL.Query().Get("branch") != "main" {
+				t.Fatalf("completed-run query must be scoped to the default branch: %s", req.URL)
+			}
 			counter.Add(1)
 			return overviewResponse(req, http.StatusOK, overviewRunListPayload(status), nil), nil
 		}
@@ -172,8 +175,8 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 	if err != nil {
 		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
-	if discoveryRequests.Load() != 1 || runListRequests.Load() != 36 || jobRequests.Load() != 36 {
-		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,36,36", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
+	if discoveryRequests.Load() != 1 || runListRequests.Load() != 48 || jobRequests.Load() != 36 {
+		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,48,36", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
 	}
 	if len(repos) != 12 {
 		t.Fatalf("repositories=%d, want 12", len(repos))
