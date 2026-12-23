@@ -912,7 +912,7 @@ func TestOverviewBatchPreservesFinishedValueWhenCompletedRunLookupFails(t *testi
 	if len(updated) != 1 || !updated[0].OverviewLatestFinishedKnown || updated[0].OverviewLatestFinished.ID != previous.ID {
 		t.Fatalf("last known FINISHED value was not preserved: %+v", updated)
 	}
-	if !strings.Contains(updated[0].OverviewLatestCheckError, "403") {
+	if !strings.Contains(updated[0].OverviewLatestCheckError, "Actions access denied") {
 		t.Fatalf("completed-run lookup error was not exposed: %q", updated[0].OverviewLatestCheckError)
 	}
 }
