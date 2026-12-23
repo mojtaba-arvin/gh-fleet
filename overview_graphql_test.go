@@ -863,8 +863,8 @@ func TestOverviewBatchRefreshesLatestCompletedDefaultBranchRun(t *testing.T) {
 	client.resetOverviewActionsBudget(1)
 	requested := []repository{{
 		FullName: "acme/api", Default: "main", CIKnown: true, HasCI: true,
-		ActionsCountVersion: overviewActionsCountVersion,
-		PushedAt:              pushed,
+		ActionsCountVersion:    overviewActionsCountVersion,
+		PushedAt:               pushed,
 		ActionsLastProbePushAt: pushed,
 		ActionsLastProbeAt:     now.Add(-10 * time.Minute),
 	}}
