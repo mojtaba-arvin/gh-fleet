@@ -1,5 +1,9 @@
 name: Branch name enforcement
 
+concurrency:
+  group: branch-name-enforcement-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: false
+
 on:
   create:
   pull_request:
@@ -12,6 +16,7 @@ jobs:
   enforce:
     if: github.event_name == 'pull_request' || github.event.ref_type == 'branch'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
