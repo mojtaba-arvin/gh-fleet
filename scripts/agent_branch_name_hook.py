@@ -6,7 +6,24 @@ from pathlib import Path
 from typing import Any
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
-from check_branch_name import valid_name  # noqa: E402
+from branch_name_policy import BranchPolicyError, load_branch_name_policy  # noqa: E402
+def valid_name(name:str,repository_root:Path=ROOT)->bool:
+    """Compatibility predicate backed by the resolved repository policy."""
+    return load_branch_name_policy(repository_root).accepts(name)
+
+
+def validate_requested_branch(name:str,repository_root:Path=ROOT)->tuple[bool,str|None]:
+    try:
+        policy=load_branch_name_policy(repository_root)
+        accepted=policy.accepts(name)
+    except BranchPolicyError as exc:
+        return False,f"Could not safely load the target branch policy: {exc}. No branch was created."
+    if accepted:return True,None
+    return False,(
+        f"{name!r} is rejected by {policy.source}. Use <type>/issue-N or "
+        "<type>/issue-N-recovery-K; follow the target repository's branch naming "
+        "policy and executable validator, deriving the type from the linked Issue title."
+    )
 MARKERS=("create_branch","createbranch","create_ref","createref","create_git_ref","creategitref")
 def _ref_name(value:Any)->str|None:
     if not isinstance(value,str) or not value:return None
@@ -116,8 +133,8 @@ def main()->int:
     creation,name,error=inspect_event(event)
     if not creation:print("{}");return 0
     if error:print(json.dumps(_deny(host,f"Branch creation blocked: {error}")));return 0
-    if not valid_name(name or ""):
-        reason=(f"Branch creation blocked: {name!r} does not match the repository policy. Use exactly <type>/issue-N or <same-type>/issue-N-recovery-K; allowed types: feat, fix, test, docs, refactor, perf, ci, build, chore, audit, quality. No slug is allowed. Derive the type from the linked Issue title, correct the name, and retry.")
-        print(json.dumps(_deny(host,reason)));return 0
+    accepted,reason=validate_requested_branch(name or "",ROOT)
+    if not accepted:
+        print(json.dumps(_deny(host,f"Branch creation blocked: {reason}")));return 0
     print("{}");return 0
 if __name__=="__main__":raise SystemExit(main())

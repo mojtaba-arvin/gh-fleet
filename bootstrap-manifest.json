@@ -1282,9 +1282,9 @@
     "components": {
       "github-repository-bootstrap": {
         "repository": "mojtaba-arvin/github-repository-bootstrap",
-        "version": "1.0.13",
+        "version": "1.0.14",
         "channel": "stable",
-        "commit": "e137d7e8a411b4c0768ee9c2f780803548e28d20",
+        "commit": "99ea6c215c817d4fe8bd4d0667cc02095e9576fb",
         "contracts": {
           "manifest_schemas": [
             2
@@ -1766,7 +1766,7 @@
       },
       ".agents/skills/branch-naming/SKILL.md": {
         "owner": "bootstrap-managed",
-        "sha256": "7beb6eb568fb2e0279f5791fbefee6dae26ae12763c18a2e37d53ecc581b297e",
+        "sha256": "284eb821205a630b4a72dd849048ccbb9fa249ad2e6ff6637a9ebfd493e045bf",
         "source_path": ".agents/skills/branch-naming/SKILL.md"
       },
       ".codex/hooks.json": {
@@ -1781,22 +1781,22 @@
       },
       ".github/workflows/branch-name-enforcement.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "8f4942ce150771c3518d5586c7d0fd45b8a093c2fde4239d2ada30a25c5abf9c",
+        "sha256": "9c167e017bf9b26330188afba538ebb03f5244ea123ae8f2c0f87e9893c39d36",
         "source_path": ".github/workflows/branch-name-enforcement.yml"
       },
       "docs/architecture/branch-naming-agent-enforcement.md": {
         "owner": "bootstrap-managed",
-        "sha256": "eed038bd3dd15b08521ed38ad337980a6b8003730a82f91e43a74ba0c7f1ad0c",
+        "sha256": "53c6625be3fae70bf0a02cb493b0e5a0d1f15120e10d2a155d2d6700d4651fd7",
         "source_path": "docs/architecture/branch-naming-agent-enforcement.md"
       },
       "docs/branch-naming-policy.md": {
         "owner": "bootstrap-managed",
-        "sha256": "99a9feb973421328c3ed1b3d41cc7529ef0a68405f9c9e7a5d9f1833ff8d60fb",
+        "sha256": "deef1b9d9911c90f6455070b75d55c81473876140877fcf6b3110ea6424b0251",
         "source_path": "docs/branch-naming-policy.md"
       },
       "scripts/agent_branch_name_hook.py": {
         "owner": "bootstrap-managed",
-        "sha256": "cb3bb2d9d8fcf05526a74609a423e6d7efb093396a564ad8c2f08e5fa9378d11",
+        "sha256": "464ebd6cf57f57fffb21a8779499f43b162153da4cb9a8530e38cdd6b66f3feb",
         "source_path": "scripts/agent_branch_name_hook.py"
       },
       "scripts/check_branch_name.py": {
@@ -1806,8 +1806,13 @@
       },
       "scripts/enforce_branch_name.py": {
         "owner": "bootstrap-managed",
-        "sha256": "8defe075c28a8496e83e3b6db64ccf42c0046bfd3e5473203a4fdeb552dca1f2",
+        "sha256": "9a8367a7f9f52abb8f123a1e4a51b9fa5b880a143f81919cec685b9a3bd97bbe",
         "source_path": "scripts/enforce_branch_name.py"
+      },
+      "scripts/branch_name_policy.py": {
+        "owner": "bootstrap-managed",
+        "sha256": "2bd5bf9072b4e451de89a62c96da00e4d4a6b453593683aeef7b72fdcf5f01a8",
+        "source_path": "scripts/branch_name_policy.py"
       }
     }
   },
@@ -2187,164 +2192,50 @@
   "applied_state": {
     "status": "APPLIED",
     "source_repository": "mojtaba-arvin/github-repository-bootstrap",
-    "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
-    "destination_base_sha": "da29aac0e021bab29e538ce090750d721ba20e67",
+    "source_commit": "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
+    "destination_base_sha": "135ab63f217b3e93246630b3e9656bc5c81d4973",
     "operations": [
       {
-        "path": ".agents/skills/README.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "2ece08e52c557c6c01909cc7808322265d23224cfcce4cc2c7d48d393fdb0257"
-      },
-      {
-        "path": ".agents/skills/branch-lifecycle/SKILL.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "42905b2f104e8fa7ffd68fbd772da2e6349745ec2d62b7e3c62da1848d427b28"
-      },
-      {
         "path": ".agents/skills/branch-naming/SKILL.md",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "7beb6eb568fb2e0279f5791fbefee6dae26ae12763c18a2e37d53ecc581b297e"
-      },
-      {
-        "path": ".agents/skills/branch-policy-implementation/SKILL.md",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "6573bfe19b4eaad2ae3d452f1f3ca5428bdebbd8ba90d51797a06ea66e9745dc"
-      },
-      {
-        "path": ".agents/skills/ci-optimization/references/actionlint-concurrency-queue.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "3fb0519ccd28efa25e82822fbfce94f2d2cfa9cf60f95648f77ccd104736e9b6"
-      },
-      {
-        "path": ".agents/skills/github-operation-routing/SKILL.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "bcf0abd3dbeb832886a8588dc9f4357e8cd13c39715c3393116663596ad2ec8e"
-      },
-      {
-        "path": ".agents/skills/issue-naming/SKILL.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "ce86fca495a761b755a1154e9f95b66a7854b2462aaf6673d69db25fdc062f04"
-      },
-      {
-        "path": ".agents/skills/issue-naming/scripts/check_issue_title.py",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "482e68a3fe404bb232b0a0c33c34da26fdc1131b5e614142928ef0aba46c7334"
-      },
-      {
-        "path": ".agents/skills/versioning-and-release-engineering/references/release-lifecycle.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "8ca2451da702e99bff67ddfd474e289f942a312985b63ec39d23debb184502f2"
-      },
-      {
-        "path": ".codex/hooks.json",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "03becbafbaa417140ca130dcd4b15eb9f8a0ef9ea33bdaafe42b4e126e50b087"
-      },
-      {
-        "path": ".github/hooks/branch-name-enforcement.json",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "376e430de468b0f2712c3d55812a06b5e39e43b6813f5d157d7b85c85fa41c20"
+        "expected_sha256": "284eb821205a630b4a72dd849048ccbb9fa249ad2e6ff6637a9ebfd493e045bf"
       },
       {
         "path": ".github/workflows/branch-name-enforcement.yml",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "8f4942ce150771c3518d5586c7d0fd45b8a093c2fde4239d2ada30a25c5abf9c"
-      },
-      {
-        "path": "bootstrap-manifest.schema.json",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "b961b14ff67cdb61669120b3826929d356c1eedf90d897eabdadd25a66e84ee0"
-      },
-      {
-        "path": "docs/architecture/adoption-execution-contract.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "05f0ee4fd47c9d8afa66c3f32fd88179afa8261048ef2248ea67cc4c9ecbbeeb"
-      },
-      {
-        "path": "docs/architecture/agent-skill-host-compatibility.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "0ac0b7aecfe8ae20bd490c21afe24540096e112073a57b885177180b2c939449"
-      },
-      {
-        "path": "docs/architecture/bootstrap-adoption-architecture.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "9b1e933b595fa32f6ba3d484857bc2970d59278703ef8aa4d19092d39d2d0307"
+        "expected_sha256": "9c167e017bf9b26330188afba538ebb03f5244ea123ae8f2c0f87e9893c39d36"
       },
       {
         "path": "docs/architecture/branch-naming-agent-enforcement.md",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "eed038bd3dd15b08521ed38ad337980a6b8003730a82f91e43a74ba0c7f1ad0c"
-      },
-      {
-        "path": "docs/architecture/pending-work-recovery.md",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "0ff2685389d6880b6464440d5377e80a20023b19431171191153554c01044921"
-      },
-      {
-        "path": "docs/architecture/repository-administration-reconciliation.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "530016e7a5f24808743b1c398d0e1f272932f4bc1b9b4c0f62ecd1d839a00eb3"
-      },
-      {
-        "path": "docs/architecture/template-maintenance.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "defb82b0a47b5ce6da5f1826f142ed5d375ab3880d0494e756225472ed7824df"
+        "expected_sha256": "53c6625be3fae70bf0a02cb493b0e5a0d1f15120e10d2a155d2d6700d4651fd7"
       },
       {
         "path": "docs/branch-naming-policy.md",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "99a9feb973421328c3ed1b3d41cc7529ef0a68405f9c9e7a5d9f1833ff8d60fb"
-      },
-      {
-        "path": "schemas/pending-actions-v2.schema.json",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "7da93e04f9c800d8dd93ea15ea156ed2ce095323b8537081bfea04d66d437c8d"
+        "expected_sha256": "deef1b9d9911c90f6455070b75d55c81473876140877fcf6b3110ea6424b0251"
       },
       {
         "path": "scripts/agent_branch_name_hook.py",
-        "action": "create",
+        "action": "replace",
         "status": "applied",
-        "expected_sha256": "cb3bb2d9d8fcf05526a74609a423e6d7efb093396a564ad8c2f08e5fa9378d11"
+        "expected_sha256": "464ebd6cf57f57fffb21a8779499f43b162153da4cb9a8530e38cdd6b66f3feb"
       },
       {
-        "path": "scripts/check_branch_name.py",
+        "path": "scripts/branch_name_policy.py",
         "action": "create",
         "status": "applied",
-        "expected_sha256": "4ab807c1d15007972ec8e9d8c65673a7f815051469fa05154053490c456a62ca"
+        "expected_sha256": "2bd5bf9072b4e451de89a62c96da00e4d4a6b453593683aeef7b72fdcf5f01a8"
       },
       {
         "path": "scripts/enforce_branch_name.py",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "8defe075c28a8496e83e3b6db64ccf42c0046bfd3e5473203a4fdeb552dca1f2"
-      },
-      {
-        "path": "scripts/github-repository-bootstrap/pending_actions.py",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "3020c5f8d9c7626a3de2f1ddf401d83cf55a89ed77d1fe418e5170813b881e94"
+        "expected_sha256": "9a8367a7f9f52abb8f123a1e4a51b9fa5b880a143f81919cec685b9a3bd97bbe"
       }
     ]
   },
