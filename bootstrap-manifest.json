@@ -1282,9 +1282,9 @@
     "components": {
       "github-repository-bootstrap": {
         "repository": "mojtaba-arvin/github-repository-bootstrap",
-        "version": "1.0.14",
+        "version": "1.0.15",
         "channel": "stable",
-        "commit": "99ea6c215c817d4fe8bd4d0667cc02095e9576fb",
+        "commit": "927998dcbba02cde41cd09ac926191abb6296069",
         "contracts": {
           "manifest_schemas": [
             2
@@ -1585,7 +1585,7 @@
       },
       "docs/architecture/template-maintenance.md": {
         "owner": "bootstrap-managed",
-        "sha256": "defb82b0a47b5ce6da5f1826f142ed5d375ab3880d0494e756225472ed7824df",
+        "sha256": "69f33526b40d3696d56f31f353f0887718594fcba702e9beccae9f7361a00f1f",
         "source_path": "docs/architecture/template-maintenance.md"
       },
       "policies/engineering-baseline/v1/ISSUE-LIFECYCLE.md": {
@@ -1781,7 +1781,7 @@
       },
       ".github/workflows/branch-name-enforcement.yml": {
         "owner": "bootstrap-managed",
-        "sha256": "9c167e017bf9b26330188afba538ebb03f5244ea123ae8f2c0f87e9893c39d36",
+        "sha256": "9a2cb0746287a6dbd1a2ebea6e689cc672d61ce1a52d66800ab2963cca37cf92",
         "source_path": ".github/workflows/branch-name-enforcement.yml"
       },
       "docs/architecture/branch-naming-agent-enforcement.md": {
@@ -2192,50 +2192,20 @@
   "applied_state": {
     "status": "APPLIED",
     "source_repository": "mojtaba-arvin/github-repository-bootstrap",
-    "source_commit": "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
-    "destination_base_sha": "135ab63f217b3e93246630b3e9656bc5c81d4973",
+    "source_commit": "9e297a267ea102606bc31cdea201d23c57e8c0a8",
+    "destination_base_sha": "a57289a11adc5ac1e961f1ad1ddad94180477f2e",
     "operations": [
-      {
-        "path": ".agents/skills/branch-naming/SKILL.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "284eb821205a630b4a72dd849048ccbb9fa249ad2e6ff6637a9ebfd493e045bf"
-      },
       {
         "path": ".github/workflows/branch-name-enforcement.yml",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "9c167e017bf9b26330188afba538ebb03f5244ea123ae8f2c0f87e9893c39d36"
+        "expected_sha256": "9a2cb0746287a6dbd1a2ebea6e689cc672d61ce1a52d66800ab2963cca37cf92"
       },
       {
-        "path": "docs/architecture/branch-naming-agent-enforcement.md",
+        "path": "docs/architecture/template-maintenance.md",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "53c6625be3fae70bf0a02cb493b0e5a0d1f15120e10d2a155d2d6700d4651fd7"
-      },
-      {
-        "path": "docs/branch-naming-policy.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "deef1b9d9911c90f6455070b75d55c81473876140877fcf6b3110ea6424b0251"
-      },
-      {
-        "path": "scripts/agent_branch_name_hook.py",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "464ebd6cf57f57fffb21a8779499f43b162153da4cb9a8530e38cdd6b66f3feb"
-      },
-      {
-        "path": "scripts/branch_name_policy.py",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "2bd5bf9072b4e451de89a62c96da00e4d4a6b453593683aeef7b72fdcf5f01a8"
-      },
-      {
-        "path": "scripts/enforce_branch_name.py",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "9a8367a7f9f52abb8f123a1e4a51b9fa5b880a143f81919cec685b9a3bd97bbe"
+        "expected_sha256": "69f33526b40d3696d56f31f353f0887718594fcba702e9beccae9f7361a00f1f"
       }
     ]
   },
