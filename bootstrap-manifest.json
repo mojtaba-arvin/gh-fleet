@@ -1282,9 +1282,9 @@
     "components": {
       "github-repository-bootstrap": {
         "repository": "mojtaba-arvin/github-repository-bootstrap",
-        "version": "1.0.15",
+        "version": "1.1.3",
         "channel": "stable",
-        "commit": "927998dcbba02cde41cd09ac926191abb6296069",
+        "commit": "80f02e80e00934e672d614608c3f5565108ccd50",
         "contracts": {
           "manifest_schemas": [
             2
@@ -1495,6 +1495,7 @@
         "owner": "bootstrap-managed",
         "sha256": "5832f9fb8b2a68e017b2db428b358c0569d866defdf109e5b2214b02d4a4ad48",
         "source_path": ".github/agent-policy.json",
+        "source_sha256": "3d69b216de4471775ecb00a542654b53bd670db2e194776f39d79fc99b6f6e32",
         "reconciliation": {
           "version": 1,
           "migration_id": "legacy-agent-policy-v1",
@@ -1585,7 +1586,7 @@
       },
       "docs/architecture/template-maintenance.md": {
         "owner": "bootstrap-managed",
-        "sha256": "69f33526b40d3696d56f31f353f0887718594fcba702e9beccae9f7361a00f1f",
+        "sha256": "e74238b2c4aebf15cf3efc999af398c4e7259def42cda754b162c50eccb27665",
         "source_path": "docs/architecture/template-maintenance.md"
       },
       "policies/engineering-baseline/v1/ISSUE-LIFECYCLE.md": {
@@ -1756,7 +1757,7 @@
       },
       "bootstrap-manifest.schema.json": {
         "owner": "bootstrap-managed",
-        "sha256": "b961b14ff67cdb61669120b3826929d356c1eedf90d897eabdadd25a66e84ee0",
+        "sha256": "e0c5b2a57c88752431afe28dcf162d3daac5ed69697dd83dff0e4d62d0be384c",
         "source_path": "bootstrap-manifest.schema.json"
       },
       "scripts/github-repository-bootstrap/task_owner_authorization.py": {
@@ -2192,20 +2193,20 @@
   "applied_state": {
     "status": "APPLIED",
     "source_repository": "mojtaba-arvin/github-repository-bootstrap",
-    "source_commit": "9e297a267ea102606bc31cdea201d23c57e8c0a8",
-    "destination_base_sha": "a57289a11adc5ac1e961f1ad1ddad94180477f2e",
+    "source_commit": "944e2a687ca46dd47eab3f801056e1f9c04024bc",
+    "destination_base_sha": "37e43234e37f717956430f76d40d9a46f919430c",
     "operations": [
       {
-        "path": ".github/workflows/branch-name-enforcement.yml",
+        "path": "bootstrap-manifest.schema.json",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "9a2cb0746287a6dbd1a2ebea6e689cc672d61ce1a52d66800ab2963cca37cf92"
+        "expected_sha256": "e0c5b2a57c88752431afe28dcf162d3daac5ed69697dd83dff0e4d62d0be384c"
       },
       {
         "path": "docs/architecture/template-maintenance.md",
         "action": "replace",
         "status": "applied",
-        "expected_sha256": "69f33526b40d3696d56f31f353f0887718594fcba702e9beccae9f7361a00f1f"
+        "expected_sha256": "e74238b2c4aebf15cf3efc999af398c4e7259def42cda754b162c50eccb27665"
       }
     ]
   },

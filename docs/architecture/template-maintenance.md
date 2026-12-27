@@ -85,6 +85,14 @@ Planning is all-or-nothing. For a tracked path, current content equal to the old
 
 The updater creates a destination tracking Issue because this template's branch policy requires an open linked Issue. For a consumer, the deterministic branch is `chore/issue-N-bootstrap-update-SOURCE12`; the descriptive source suffix is deliberately consumer-facing and does not change Bootstrap's own no-slug issue-branch policy. Self-adoption remains on Bootstrap's canonical `chore/issue-N` branch. Generated PR bodies include one explicit `Issue: #N` field plus GitHub's `Closes #N` merge directive. The branch is derived from the tracking Issue number and immutable source SHA. On retry, an existing branch is reused only if its first parent is the exact current destination base and its content matches the plan; an existing PR is reused only after the same checks. A partial branch with different content is never force-updated. The default branch is rechecked before branch creation and PR creation. A race after the final check can still make a PR require an update/re-run; the destination branch is never written directly.
 
+## Safe reconciliation of previously applied drift
+
+For a previously applied destination, the exact `applied_state.source_commit` is the candidate three-way base. Preview verifies that commit is an ancestor of the new immutable source commit and that each base file's bytes match the destination manifest's recorded source digest. Legacy manifests may use the existing managed-file digest only when it exactly matches those base bytes. The destination's resulting content digest and the new pristine source digest are stored separately, so a prior disjoint merge does not erase the next release's merge baseline.
+
+Only disjoint UTF-8 line edits are combined. Overlapping edits, missing or unverifiable bases, binary/oversized files, unsafe modes, and unknown path ownership fail closed. No conflict markers or one-sided conflict resolution are written.
+
+An untracked destination file is never overwritten. Recognized branch-governance files are instead retained byte-for-byte and explicitly recorded as `repository-owned` in the proposed destination manifest and ownership evidence. All other untracked collisions remain blocking until their ownership is resolved.
+
 ## Compatibility and migration
 
 - Manifest schema v2 is the current destination contract. Schema v1 is accepted only as migration input through the explicit v1-to-v2 migration.
