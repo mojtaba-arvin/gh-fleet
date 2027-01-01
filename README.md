@@ -62,11 +62,12 @@ The header's RUNNING and QUEUED values are calculated by summing the correspondi
 
 - One GraphQL discovery page returns up to 50 repositories, their latest push timestamps, visibility, default branch, exact remote branch count, and workflow-file presence.
 - Repositories without workflow files are resolved to exact zero without Actions requests.
-- For each CI-enabled repository, the monitor retrieves the workflow-run snapshot used by its Running and Queued columns.
+- For each CI-enabled repository, the monitor retrieves three active workflow-run listings for Running/Queued and a separate, bounded completed-run listing for the exact default branch to refresh Finished.
+- The Finished lookup uses `status=completed`, `branch=<default>`, `per_page=100`, and `page=1`; it is independent of Running/Queued job counts and preserves the last successful value when the lookup fails.
 - Running and Queued row values are computed from the same workflow-run records; the header sums those row values over the filtered repository table.
 - Four workers share one HTTP client, with at most four concurrent requests and at least 100 ms between request starts.
 - Only repositories pushed within the last seven days are displayed or probed for Actions counts. Older repositories are skipped before any Actions REST request, reducing the fleet request budget. A refresh can probe up to 50 eligible repositories. Active repositories are rechecked every three minutes; recent repositories use longer adaptive intervals; repositories older than seven days are not probed.
 - The previous sampled-count cache is automatically migrated: repositories with an older count-method version are eligible for a fresh exact job probe.
 - Rate-limit responses, incomplete pagination, and permission failures never become zero. The last successful snapshot is retained.
 
-The HTTP client permits only GraphQL repository discovery and two narrowly scoped, read-only Actions endpoint families: active workflow-run listing and latest-attempt job listing. It does not expose a generic REST client, write permissions, or arbitrary API paths.
+The HTTP client permits only GraphQL repository discovery and three narrowly scoped, read-only Actions endpoint families: active workflow-run listing, completed default-branch workflow-run listing for Finished, and latest-attempt job listing. It does not expose a generic REST client, write permissions, or arbitrary API paths.

@@ -28,17 +28,18 @@ These references inform interaction patterns; gh-fleet remains an opinionated de
 
 ### 1. Overview is a compact, exact repository inventory
 
-The default home table includes only repositories pushed within the last seven days, sorted newest push first. It has exactly seven columns:
+The default home table includes only repositories pushed within the last seven days, sorted newest push first. It has exactly eight columns:
 
 - Repository
 - Push age
+- Finished
 - Running
 - Queued
 - Branches
 - Issues
 - PRs
 
-Running and Queued count individual job records from the latest attempt of active workflow runs, not workflow runs themselves. Running counts status `in_progress`; Queued counts `queued` and `waiting`. Every matching workflow-run listing and every returned job list is paginated. A repository without workflow files has exact zero Actions counts.
+Finished is the age of the latest completed default-branch workflow run, colored by conclusion and independent of active job counts. A failed completed-run lookup preserves the last known Finished value and exposes its diagnostic. Running and Queued count individual job records from the latest attempt of active workflow runs, not workflow runs themselves. Running counts status `in_progress`; Queued counts `queued` and `waiting`. Every matching workflow-run listing and every returned job list is paginated. A repository without workflow files has exact zero Actions counts.
 
 Known zero Running/Queued values use a muted dash in the compact table. Known zero Branches, Issues, and PRs values display as `0`. Unknown or unavailable values display as a muted `-`; they are never converted to zero, `?`, `ERR`, or a lower-bound `≥` value. If pagination is incomplete or GitHub's 1,000-result filtered workflow-run cap is reached, affected job counts remain unavailable rather than showing partial totals.
 
@@ -71,7 +72,7 @@ The app is network-silent on startup, cache load, and tab navigation. Space is t
 
 Repository discovery uses GraphQL pages of up to 50 repositories. The discovery query returns repository identity, visibility, latest push time, exact remote branch count, open issue count, open pull request count, workflow-file presence, and default branch. Only repositories pushed within the last seven days are displayed or probed for Actions counts.
 
-For each eligible repository with workflow files, gh-fleet lists workflow runs in `in_progress`, `queued`, and `waiting` states using 100 records per page. It then reads each returned run's latest-attempt jobs using `filter=latest`, also paginating 100 records per page. Counts come from actual job records, never from sampled CheckSuites or workflow-run totals.
+For each eligible repository with workflow files, gh-fleet lists workflow runs in `in_progress`, `queued`, and `waiting` states using 100 records per page. It also makes one bounded `status=completed` listing for the exact default branch (`branch=<default>`, `per_page=100`, `page=1`) solely to refresh Finished. It then reads each returned active run's latest-attempt jobs using `filter=latest`, also paginating 100 records per page. Counts come from actual job records, never from sampled CheckSuites or workflow-run totals.
 
 Four repository workers share one HTTP client with a maximum of four concurrent requests and at least 100 ms between request starts. The scheduler admits up to 50 eligible repositories per fleet refresh. Adaptive probes use the latest observed evidence: changed pushes immediately; known running/queued jobs every three minutes; recent completed CI activity (within 24 hours) every 15 minutes; pushes within three days every five minutes; pushes within seven days but older than three days every hour; older or undated repositories are not probed.
 

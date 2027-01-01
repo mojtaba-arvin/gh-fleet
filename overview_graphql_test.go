@@ -118,7 +118,7 @@ func overviewJobsPayload(runID string) string {
 func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testing.T) {
 	t.Setenv("GH_FLEET_GRAPHQL_BATCH_SIZE", "5")
 	var discoveryRequests, runListRequests, jobRequests atomic.Int32
-	statusRequests := map[string]*atomic.Int32{"in_progress": new(atomic.Int32), "queued": new(atomic.Int32), "waiting": new(atomic.Int32)}
+	statusRequests := map[string]*atomic.Int32{"in_progress": new(atomic.Int32), "queued": new(atomic.Int32), "waiting": new(atomic.Int32), "completed": new(atomic.Int32)}
 	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost && req.URL.String() == graphQLURL {
 			discoveryRequests.Add(1)
@@ -155,6 +155,9 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 			if !ok || req.URL.Query().Get("per_page") != "100" || req.URL.Query().Get("page") != "1" {
 				t.Fatalf("unexpected workflow-run query: %s", req.URL)
 			}
+			if status == "completed" && req.URL.Query().Get("branch") != "main" {
+				t.Fatalf("completed-run query must be scoped to the default branch: %s", req.URL)
+			}
 			counter.Add(1)
 			return overviewResponse(req, http.StatusOK, overviewRunListPayload(status), nil), nil
 		}
@@ -172,8 +175,8 @@ func TestOverviewDiscoveryIsLightweightAndActionsPollingHasFleetBudget(t *testin
 	if err != nil {
 		t.Fatalf("fetchOverviewRepositories: %v", err)
 	}
-	if discoveryRequests.Load() != 1 || runListRequests.Load() != 36 || jobRequests.Load() != 36 {
-		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,36,36", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
+	if discoveryRequests.Load() != 1 || runListRequests.Load() != 48 || jobRequests.Load() != 36 {
+		t.Fatalf("requests: discovery=%d run-lists=%d jobs=%d; want 1,48,36", discoveryRequests.Load(), runListRequests.Load(), jobRequests.Load())
 	}
 	if len(repos) != 12 {
 		t.Fatalf("repositories=%d, want 12", len(repos))
@@ -841,5 +844,75 @@ func TestOverviewRefreshContinuesAfterRepositoryFailure(t *testing.T) {
 	if !healthy.RunningWorkflowCountKnown || healthy.RunningWorkflowCount != 2 ||
 		!healthy.QueuedWorkflowCountKnown || healthy.QueuedWorkflowCount != 4 {
 		t.Fatalf("later repository did not receive exact counts: %+v", healthy)
+	}
+}
+
+func TestOverviewBatchRefreshesLatestCompletedDefaultBranchRun(t *testing.T) {
+	now := time.Now().UTC()
+	pushed := now.Add(-time.Hour).Format(time.RFC3339)
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet {
+			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+		}
+		if req.URL.Query().Get("status") == "completed" {
+			if req.URL.Query().Get("branch") != "main" {
+				t.Fatalf("completed-runs query branch=%q, want main", req.URL.Query().Get("branch"))
+			}
+			return overviewResponse(req, http.StatusOK,
+				`{"total_count":1,"workflow_runs":[{"id":456,"head_branch":"main","status":"completed","conclusion":"success","updated_at":"2026-12-23T12:00:00Z"}]}`, nil), nil
+		}
+		return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
+	})
+	client.resetOverviewActionsBudget(1)
+	requested := []repository{{
+		FullName: "acme/api", Default: "main", CIKnown: true, HasCI: true,
+		ActionsCountVersion:    overviewActionsCountVersion,
+		PushedAt:               pushed,
+		ActionsLastProbePushAt: pushed,
+		ActionsLastProbeAt:     now.Add(-10 * time.Minute),
+	}}
+	updated, err := client.fetchOverviewBatch(context.Background(), requested)
+	if err != nil {
+		t.Fatalf("fetchOverviewBatch: %v", err)
+	}
+	if len(updated) != 1 || !updated[0].OverviewLatestFinishedKnown {
+		t.Fatalf("latest completed run was not marked known: %+v", updated)
+	}
+	got := updated[0].OverviewLatestFinished
+	if got.ID != 456 || got.Status != "completed" || got.Conclusion != "success" || got.Branch != "main" {
+		t.Fatalf("FINISHED run = %+v; want latest completed main run", got)
+	}
+	if updated[0].OverviewLatestCheckFetchedAt.IsZero() {
+		t.Fatal("FINISHED refresh did not update its fetch timestamp")
+	}
+}
+
+func TestOverviewBatchPreservesFinishedValueWhenCompletedRunLookupFails(t *testing.T) {
+	now := time.Now().UTC()
+	pushed := now.Add(-time.Hour).Format(time.RFC3339)
+	previous := run{ID: 99, Branch: "main", Status: "completed", Conclusion: "failure", UpdatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)}
+	client := overviewTestClient(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("status") == "completed" {
+			return overviewResponse(req, http.StatusForbidden, `{"message":"Actions access denied"}`, nil), nil
+		}
+		return overviewResponse(req, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil), nil
+	})
+	client.resetOverviewActionsBudget(1)
+	requested := []repository{{
+		FullName: "acme/api", Default: "main", CIKnown: true, HasCI: true,
+		ActionsCountVersion: overviewActionsCountVersion,
+		PushedAt:            pushed, ActionsLastProbePushAt: pushed,
+		ActionsLastProbeAt:     now.Add(-10 * time.Minute),
+		OverviewLatestFinished: previous, OverviewLatestFinishedKnown: true,
+	}}
+	updated, err := client.fetchOverviewBatch(context.Background(), requested)
+	if err != nil {
+		t.Fatalf("completed-run lookup failure must not fail the job-count refresh: %v", err)
+	}
+	if len(updated) != 1 || !updated[0].OverviewLatestFinishedKnown || updated[0].OverviewLatestFinished.ID != previous.ID {
+		t.Fatalf("last known FINISHED value was not preserved: %+v", updated)
+	}
+	if !strings.Contains(updated[0].OverviewLatestCheckError, "Actions access denied") {
+		t.Fatalf("completed-run lookup error was not exposed: %q", updated[0].OverviewLatestCheckError)
 	}
 }
