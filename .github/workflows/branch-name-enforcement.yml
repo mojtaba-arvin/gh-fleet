@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   enforce:
-    if: github.event_name == 'pull_request' || github.event.ref_type == 'branch'
+    if: (github.event_name == 'pull_request' || github.event.ref_type == 'branch') && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
