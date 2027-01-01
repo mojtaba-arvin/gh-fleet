@@ -13,6 +13,7 @@
     ".github/workflows/branch-name-enforcement.yml": "9a2cb0746287a6dbd1a2ebea6e689cc672d61ce1a52d66800ab2963cca37cf92",
     "docs/branch-naming-policy.md": "deef1b9d9911c90f6455070b75d55c81473876140877fcf6b3110ea6424b0251",
     "scripts/agent_branch_name_hook.py": "464ebd6cf57f57fffb21a8779499f43b162153da4cb9a8530e38cdd6b66f3feb",
+    "scripts/branch_name_policy.py": "2bd5bf9072b4e451de89a62c96da00e4d4a6b453593683aeef7b72fdcf5f01a8",
     "scripts/check_branch_name.py": "4ab807c1d15007972ec8e9d8c65673a7f815051469fa05154053490c456a62ca",
     "scripts/enforce_branch_name.py": "9a8367a7f9f52abb8f123a1e4a51b9fa5b880a143f81919cec685b9a3bd97bbe",
     "scripts/github-repository-bootstrap/pending_actions.py": "3020c5f8d9c7626a3de2f1ddf401d83cf55a89ed77d1fe418e5170813b881e94"
