@@ -18,6 +18,15 @@ go vet ./...
 go build ./...
 ```
 
+Install the advisory commit-message hook once per clone and run the policy tests:
+
+```sh
+git config core.hooksPath .githooks
+make test-commit-messages
+```
+
+The canonical commit grammar and breaking-change rules are in [docs/commit-message-policy.md](docs/commit-message-policy.md). The hook is local feedback; the required PR gate is the merge control.
+
 Pull requests should describe the change, how it was checked, and any terminal or GitHub API behavior that reviewers should verify manually.
 
 ## Project conventions

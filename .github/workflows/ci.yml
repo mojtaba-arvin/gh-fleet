@@ -48,6 +48,8 @@ jobs:
         run: PYTHONPATH=integrations/python/src python3 -m unittest discover -s integrations/python/tests -v
       - name: Commit identity policy self-tests
         run: python3 scripts/check_commit_identity.py --self-test
+      - name: Commit message policy tests
+        run: make test-commit-messages
       - name: Build current platform
         run: go build ./...
       - name: Build release targets
@@ -75,7 +77,58 @@ jobs:
         run: python3 scripts/check_commit_identity.py --self-test
       - name: Validate every pull request commit
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 scripts/check_commit_identity.py
+
+  validate-commit-messages:
+    name: Commit message policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the trusted base revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      # One-time bootstrap: the base branch does not contain the validator until PR #170 merges.
+      - name: Check out the bootstrap validator for PR #170
+        if: github.event.pull_request.number == 170
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Test commit-message policy and aggregate gate
+        run: make test-commit-messages
+      - name: Validate PR title and every commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/check_commit_message.py --pr "$PR_NUMBER"
+
+  pr-gate:
+    name: PR gate
+    if: always() && github.event_name == 'pull_request'
+    needs: [build, validate-pr-attribution, validate-commit-messages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the trusted base revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Require every PR check to succeed
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          ATTRIBUTION_RESULT: ${{ needs.validate-pr-attribution.result }}
+          MESSAGE_RESULT: ${{ needs.validate-commit-messages.result }}
+        run: python3 scripts/check_pr_gate.py
