@@ -10,7 +10,7 @@
     ".agents/skills/branch-naming/SKILL.md": "284eb821205a630b4a72dd849048ccbb9fa249ad2e6ff6637a9ebfd493e045bf",
     ".codex/hooks.json": "03becbafbaa417140ca130dcd4b15eb9f8a0ef9ea33bdaafe42b4e126e50b087",
     ".github/hooks/branch-name-enforcement.json": "376e430de468b0f2712c3d55812a06b5e39e43b6813f5d157d7b85c85fa41c20",
-    ".github/workflows/branch-name-enforcement.yml": "9a2cb0746287a6dbd1a2ebea6e689cc672d61ce1a52d66800ab2963cca37cf92",
+    ".github/workflows/branch-name-enforcement.yml": "16793b248848d895caba402984d6b4a818d971a2eea20608233b5fd8f16d4393",
     "docs/branch-naming-policy.md": "deef1b9d9911c90f6455070b75d55c81473876140877fcf6b3110ea6424b0251",
     "scripts/agent_branch_name_hook.py": "464ebd6cf57f57fffb21a8779499f43b162153da4cb9a8530e38cdd6b66f3feb",
     "scripts/branch_name_policy.py": "2bd5bf9072b4e451de89a62c96da00e4d4a6b453593683aeef7b72fdcf5f01a8",
