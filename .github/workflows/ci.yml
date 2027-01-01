@@ -96,6 +96,13 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
+      # One-time bootstrap: the base branch does not contain the validator until PR #170 merges.
+      - name: Check out the bootstrap validator for PR #170
+        if: github.event.pull_request.number == 170
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
       - name: Test commit-message policy and aggregate gate
         run: make test-commit-messages
       - name: Validate PR title and every commit
